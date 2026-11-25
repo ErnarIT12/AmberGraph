@@ -5,16 +5,16 @@ Lightweight board until GitHub Issues are used. Claim format:
 One owner per file area. Move items between sections as they progress, and tick an item when its PR is merged.
 
 ## Now
-- Nothing in progress. Take the next item from Next.
+- [ ] Concept extraction: turn imported sources into concepts with citation anchors, confirmed by the user, using the default AI model (design: `docs/architecture/concepts.md`) — owner: claude — claude/elegant-wright-r80rdz
 
 ## Next
 - [ ] Library follow-ups: FTS snippets get an ellipsis (`…`) when a match starts mid-sentence (Rust `snippet()`); Markdown rendering in the note reader; the reader as its own route — owner: claude —
 - [ ] Native window material (macOS vibrancy, Windows Mica) in the Tauri shell — owner: claude —
-- [ ] Concept extraction: turn imported sources into concepts with citation anchors, confirmed by the user, using the default AI model — owner: claude —
 - [ ] Learning session state machine (Recall → Explain → Connect → Retain) — owner: — —
+- [ ] Memory graph on real concepts (layout, edges from `requires`, retention from reviews) — owner: claude —
 
 ## Later
-- [ ] Memory graph view on real data
+- [ ] Manual concepts from a text selection (works without AI)
 - [ ] Exam packs (ЕНТ/ЕГЭ/IELTS)
 - [ ] Sync
 - [ ] Mobile

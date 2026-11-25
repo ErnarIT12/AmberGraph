@@ -7,6 +7,7 @@
 | [i18n-review.md](i18n-review.md) | Translation review notes for EN / RU / KZ. |
 | [architecture/library-core.md](architecture/library-core.md) | Vault, document import, SQLite FTS5 search. |
 | [architecture/ai-providers.md](architecture/ai-providers.md) | Model providers, key storage, streaming chat commands. |
+| [architecture/concepts.md](architecture/concepts.md) | Concept files, extraction with the default model, review before saving. |
 | [architecture/review-journal.md](architecture/review-journal.md) | How review history is stored on disk. |
 | [research/reference-analysis.md](research/reference-analysis.md) | Main analysis of reference products (RU). |
 | [research/notes/](research/notes/) | Supporting notes: LearnHarness, Obsidian, NotebookLM, tech stack, learning methods and market. |
