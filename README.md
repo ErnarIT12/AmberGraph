@@ -1,12 +1,25 @@
 # Amber
 
-**Learn it once. Keep it.** · **Учись один раз — помни всегда.** · **Бір рет үйрен — мәңгі есте сақта.**
+**Learn it once. Keep it.**
+**Учись один раз — помни всегда.**
+**Бір рет үйрен — мәңгі есте сақта.**
 
-Amber is a local-first AI learning app for the desktop. It turns your own materials (notes, textbooks, lectures, exam syllabi) into a knowledge graph. Every concept in the graph links back to the passage it came from and has its own review schedule. You can always see what you know, what is starting to fade and what to review next.
+Amber is a local-first AI learning desktop app. It turns your own materials (notes, textbooks, lectures) into a concept graph. Every concept links back to its source passage and has its own spaced-repetition schedule, so you can see what you know and what to review next.
 
-> **Status:** research and design phase. No app code yet. See the [reference analysis](reports/Анализ%20референсов%20для%20Amber.md).
+## Status: pre-alpha
 
-## Learning method: Recall → Explain → Connect → Retain
+- Done: macOS-native UI shell (Today, Library, Review, Graph, Settings; EN/RU/KZ; light/dark).
+- Done: FSRS-6 review scheduler (Rust).
+- Done: Library core in Rust (vault, MD/TXT/PDF import, SQLite FTS5 search with RU/KZ support). The UI is not wired to it yet; that is next.
+- Next: see [docs/TASKS.md](docs/TASKS.md).
+
+## Screenshots
+
+![Today, light, Russian](docs/screenshots/today-light-ru.png)
+![Today with demo data, dark, English](docs/screenshots/today-demo-dark-en.png)
+![Settings, dark, Kazakh](docs/screenshots/settings-general-dark-kk.png)
+
+## How it works: Recall → Explain → Connect → Retain
 
 | Step | RU | KZ | What happens |
 |---|---|---|---|
@@ -17,20 +30,72 @@ Amber is a local-first AI learning app for the desktop. It turns your own materi
 
 The Kazakh step names are drafts and still need a native speaker's review.
 
-## Principles
+Principles: your notes stay plain Markdown on your device; bring your own AI (own API keys, or local Ollama / LM Studio / llama.cpp; keys live in the OS keychain); reviews work offline.
 
-- **Your files, your device.** Notes are stored as plain Markdown. The index can be rebuilt from them at any time.
-- **Bring your own AI.** Use your own API keys for OpenAI, Anthropic, Gemini, OpenRouter, YandexGPT or GigaChat, or run models locally with Ollama, LM Studio or llama.cpp. Keys are kept in the OS keychain.
-- **Works offline.** Reviews, the graph and quizzes work without any AI model.
-- **Trilingual from day one:** English, Russian and Kazakh.
+## Tech stack
 
-## Planned stack
+- Tauri 2 with a Rust core (storage, FSRS, keychain)
+- React 19, Vite, TypeScript (strict), Tailwind v4, zustand, i18next
+- SQLite with FTS5 (vector search planned)
+- Vitest and Playwright for tests
 
-Tauri 2, React 19, Vite, TypeScript, Tailwind and shadcn/ui, with a Rust core. Data lives in SQLite with FTS5 full-text search and sqlite-vec vector search. Reviews are scheduled with FSRS, and the interface is translated with i18next.
+## Getting started
 
-## References
+Prerequisites: Node 22+, pnpm 10, Rust 1.96+ and the [Tauri 2 system dependencies](https://tauri.app/start/prerequisites/).
 
-Amber's product ideas draw on [LearnHarness](https://github.com/amosblomqvist/learnharness), [Obsidian](https://obsidian.md) and NotebookLM (now Gemini Notebook). **No code, prompts or assets are copied from these projects.** LearnHarness is AGPL-3.0, and anything in Amber that resembles it has to be written from scratch.
+Install dependencies:
+
+```bash
+pnpm install
+```
+
+Run the desktop app:
+
+```bash
+pnpm tauri dev
+```
+
+Run the UI in a browser only (add `?demo=1` to the URL for demo data):
+
+```bash
+pnpm dev
+```
+
+Typecheck, lint and unit tests:
+
+```bash
+pnpm check
+```
+
+End-to-end tests:
+
+```bash
+pnpm test:e2e
+```
+
+Rust tests:
+
+```bash
+cd src-tauri && cargo test
+```
+
+## Project structure
+
+```text
+src/          React app (screens, components, store, i18n, locales)
+src-tauri/    Rust core (library, scheduler)
+e2e/          Playwright tests
+docs/         Task board, design system, architecture, research (see docs/README.md)
+public/       Static app assets
+assets/       Brand assets
+.claude/      Claude agents and skills
+```
+
+## How we work
+
+Ernar ([@ErnarIT12](https://github.com/ErnarIT12)) is the product owner and merges PRs. Claude is the lead and reviewer. Codex is the implementer. Every change goes through a PR into `main`. See [AGENTS.md](AGENTS.md) and [docs/TASKS.md](docs/TASKS.md).
+
+Amber's ideas draw on [LearnHarness](https://github.com/amosblomqvist/learnharness), [Obsidian](https://obsidian.md) and NotebookLM. No code, prompts or assets are copied from them; see [docs/research](docs/research/reference-analysis.md).
 
 ## License
 

@@ -12,12 +12,13 @@ Shared guide for every AI agent (Codex, Claude, others). Read fully each session
 ## Repo map
 - `src/` React 19 + Vite + TS strict (Tailwind v4, zustand, i18next). `src/locales/{en,ru,kk}/common.json`
 - `src-tauri/` Rust core (storage, FSRS, keychain, providers)
-- `e2e/` Playwright tests · `docs/` design-system.md, TASKS.md, i18n-review.md · `reports/` research
+- `e2e/` Playwright tests · `public/` static app assets (icon)
+- `docs/` index in `docs/README.md`: `TASKS.md`, `design-system.md`, `i18n-review.md`, `architecture/` (library core, review journal), `research/` (reference analysis + notes), `screenshots/`
 - `.claude/` Claude agents and skills · `assets/` brand
 
 ## Commands (pnpm)
 `dev` · `build` · `preview` · `tauri` · `typecheck` · `lint` · `format` · `test` (vitest) · `test:e2e` (playwright, always `--trace off`) · `check` (typecheck+lint+test)
-Rust: `cd src-tauri && cargo test && cargo clippy -- -D warnings`
+Rust: `cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings`
 
 ## Code conventions
 - TypeScript strict, no `any`. Functional React components and hooks only.

@@ -15,7 +15,7 @@ description: Which test to write and how to run it in Amber (vitest, Playwright,
 ## Commands
 - `pnpm check` = typecheck + lint + vitest. Run before every commit.
 - `pnpm test:e2e --trace off` (always `--trace off`).
-- `cd src-tauri && cargo test && cargo clippy -- -D warnings`
+- `cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings`
 
 ## Playwright in the cloud container
 - Chromium is pre-installed. Never run `playwright install`.

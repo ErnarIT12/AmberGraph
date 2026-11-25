@@ -5,8 +5,8 @@ import { cn } from '@/lib/cn';
  * macOS push button. prominent = accent fill, bordered = surface + hairline,
  * plain = accent text, danger = bordered with destructive text.
  */
-export type ButtonVariant = 'prominent' | 'bordered' | 'plain' | 'danger';
-export type ButtonSize = 'sm' | 'md' | 'lg';
+type ButtonVariant = 'prominent' | 'bordered' | 'plain' | 'danger';
+type ButtonSize = 'sm' | 'md' | 'lg';
 
 const BORDERED =
   'border-[0.5px] border-border bg-btn shadow-button hover:bg-btn-hover active:bg-btn-active disabled:shadow-none';
@@ -26,7 +26,7 @@ const sizes: Record<ButtonSize, string> = {
   lg: 'h-9 gap-2 px-5 text-body',
 };
 
-export interface ButtonProps extends ComponentProps<'button'> {
+interface ButtonProps extends ComponentProps<'button'> {
   variant?: ButtonVariant;
   size?: ButtonSize;
   /** Optional leading icon (16px lucide icon). */

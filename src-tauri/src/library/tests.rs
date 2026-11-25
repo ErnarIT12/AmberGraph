@@ -366,8 +366,8 @@ fn non_utf8_and_unreadable_entries_are_reported() {
     let dir = vault.join("locked");
     ensure_dir(&dir).unwrap();
     let file = write(&vault, "locked.md", b"locked");
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0)).unwrap();
-    fs::set_permissions(&file, fs::Permissions::from_mode(0)).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
     let restricted = File::open(&file).is_err();
     let result = lib.rebuild(&vault);
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();

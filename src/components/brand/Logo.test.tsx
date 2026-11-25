@@ -17,9 +17,7 @@ function references(root: HTMLElement): string[] {
   return found;
 }
 
-describe.each([
-  ['Logo', Logo],
-])('%s', (_name, Component) => {
+describe.each([['Logo', Logo]])('%s', (_name, Component) => {
   it('can render twice with no duplicate ids and every url(#id) resolves', () => {
     const { container } = render(
       <>
@@ -52,4 +50,3 @@ describe('Logo animation', () => {
     expect(container.querySelector('.amb-core-glow')).not.toBeNull();
   });
 });
-

@@ -6,15 +6,15 @@ import kk from '@/locales/kk/common.json';
 
 export const SUPPORTED_LANGUAGES = ['en', 'ru', 'kk'] as const;
 export type Language = (typeof SUPPORTED_LANGUAGES)[number];
-export const FALLBACK_LANGUAGE: Language = 'en';
-export const LANGUAGE_STORAGE_KEY = 'amber.language';
+const FALLBACK_LANGUAGE: Language = 'en';
+const LANGUAGE_STORAGE_KEY = 'amber.language';
 
 function isLanguage(value: string | null | undefined): value is Language {
   return !!value && (SUPPORTED_LANGUAGES as readonly string[]).includes(value);
 }
 
 /** Saved setting first, then navigator languages, then English. */
-export function detectLanguage(): Language {
+function detectLanguage(): Language {
   try {
     const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
     if (isLanguage(saved)) return saved;

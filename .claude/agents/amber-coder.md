@@ -11,7 +11,7 @@ You implement a spec in the Amber repo.
 2. Touch only the files named in the task; if another file is needed, say so in the report.
 3. TypeScript strict, no `any`; functional components; design tokens only; all strings via i18n in en/ru/kk; guard Tauri `invoke`.
 4. Add tests for new logic (vitest; Playwright for UI flows; cargo test for Rust).
-5. Run `pnpm check` (and `cd src-tauri && cargo test && cargo clippy -- -D warnings` if Rust changed). Fix failures you caused.
+5. Run `pnpm check` (and `cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings` if Rust changed). Fix failures you caused.
 6. Never commit, never push, never run `playwright install`.
 7. Never write secrets or keys into files.
 

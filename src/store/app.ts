@@ -13,7 +13,7 @@ export type StartRoute = (typeof START_ROUTES)[number];
 export const SETTINGS_SECTIONS = ['general', 'appearance', 'ai', 'privacy', 'about'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
-export const START_ROUTE_STORAGE_KEY = 'amber.startRoute';
+const START_ROUTE_STORAGE_KEY = 'amber.startRoute';
 
 function readStartRoute(): StartRoute {
   try {

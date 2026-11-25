@@ -13,7 +13,7 @@
 ## Checks
 - [ ] `pnpm check`
 - [ ] `pnpm test:e2e`
-- [ ] `cargo test` and `cargo clippy -- -D warnings` (if Rust changed)
+- [ ] `cargo test` and `cargo clippy --all-targets -- -D warnings` (if Rust changed)
 - [ ] Strings added in en, ru and kk; unsure Kazakh strings logged in `docs/i18n-review.md`
 - [ ] No secrets and no copied third-party code
 
