@@ -34,6 +34,8 @@ interface AppState {
   paletteOpen: boolean;
   /** Cards due today. Stays 0 until the FSRS queue exists (12 in demo mode). */
   dueCount: number;
+  /** Bumps on every `navigate`, even to the screen already open (sidebar re-click resets it). */
+  navCount: number;
   navigate: (route: Route) => void;
   openSettings: (section?: SettingsSection) => void;
   setStartRoute: (route: StartRoute) => void;
@@ -54,7 +56,8 @@ export const useAppStore = create<AppState>((set, get) => {
     sidebarOpen: true,
     paletteOpen: false,
     dueCount: isDemo() ? DEMO_DUE : 0,
-    navigate: (route) => set({ route }),
+    navCount: 0,
+    navigate: (route) => set((s) => ({ route, navCount: s.navCount + 1 })),
     openSettings: (section) =>
       set((s) => ({ route: 'settings', settingsSection: section ?? s.settingsSection })),
     setStartRoute: (next) => {

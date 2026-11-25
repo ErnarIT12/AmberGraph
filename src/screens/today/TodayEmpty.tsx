@@ -1,20 +1,28 @@
 import { ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { DropZone, useImportNote } from '@/components/ui/DropZone';
+import { DropZone } from '@/components/ui/DropZone';
 import { Card } from '@/components/ui/Card';
+import { useFileDrop } from '@/lib/useFileDrop';
 import { useAppStore } from '@/store/app';
+import { useLibraryStore } from '@/store/library';
+import { ImportStatus } from '../library/ImportStatus';
 
 /** First run: one onboarding card, no stats. */
 export function TodayEmpty() {
   const { t } = useTranslation();
   const openSettings = useAppStore((s) => s.openSettings);
-  const { noted, trigger } = useImportNote();
+  const navigate = useAppStore((s) => s.navigate);
+  const importPaths = useLibraryStore((s) => s.importPaths);
+  const pickAndImport = useLibraryStore((s) => s.pickAndImport);
+  const dragging = useFileDrop((paths, rejected) => void importPaths(paths, rejected));
   return (
     <Card>
       <div className="p-6">
         <h2 className="text-title3 text-fg">{t('today.empty.title')}</h2>
         <p className="mt-1 text-body text-fg-muted">{t('today.empty.body')}</p>
-        <DropZone className="mt-5" noted={noted} onImport={trigger} />
+        <DropZone className="mt-5" dragging={dragging} onImport={() => void pickAndImport()}>
+          <ImportStatus onOpenLibrary={() => navigate('library')} />
+        </DropZone>
       </div>
       <button
         type="button"

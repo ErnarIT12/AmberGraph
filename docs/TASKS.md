@@ -5,9 +5,10 @@ Lightweight board until GitHub Issues are used. Claim format:
 One owner per file area. Move items between sections as they progress, and tick an item when its PR is merged.
 
 ## Now
-- [ ] Wire the Library UI (file dialog, drag & drop, list, search, open note at a citation, skipped-notes banner, vault folder) to the Rust commands in `src/lib/api/library.ts` — owner: claude — claude/elegant-wright-r80rdz
+- Nothing in progress. Take the next item from Next.
 
 ## Next
+- [ ] Library follow-ups: FTS snippets get an ellipsis (`…`) when a match starts mid-sentence (Rust `snippet()`); Markdown rendering in the note reader; the reader as its own route — owner: claude —
 - [ ] Native window material (macOS vibrancy, Windows Mica) in the Tauri shell — owner: claude —
 - [ ] Provider settings + OS keychain — owner: — —
 - [ ] Learning session state machine (Recall → Explain → Connect → Retain) — owner: — —
@@ -19,6 +20,7 @@ One owner per file area. Move items between sections as they progress, and tick 
 - [ ] Mobile
 
 ## Done
+- [x] Library UI wired to the Rust core: file dialog, drag & drop, document list, search with highlighted snippets, note reader with citation highlight, skipped-files banner, library folder in Settings — claude (#6)
 - [x] Library core polish: BOM-safe offsets, persisted skipped notes (`list_skipped`), narrower corrupt-index detection, original wins over a copy, `read_note` for citations — claude (#6), taken over from Codex
 - [x] Repository tidy-up: docs layout, README, CI runs once per change and lints tests — claude (#5)
 - [x] Library core review fixes (skip bad notes, lazy Documents dir, corrupt index rebuild, UTF-16 offsets, safe vault scope) — codex (#4)

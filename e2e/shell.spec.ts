@@ -96,10 +96,10 @@ test('Ctrl+, opens Settings', async ({ page }) => {
   await expect(nav(page, 'Settings')).toHaveAttribute('aria-current', 'page');
 });
 
-test('dropping a file or pressing Import… shows the inline note and imports nothing', async ({
+test('dropping a file or pressing Import… shows the inline note outside the desktop app', async ({
   page,
 }) => {
-  const note = page.getByRole('status').filter({ hasText: 'Import arrives in the next update' });
+  const note = page.getByRole('status').filter({ hasText: 'Import works in the desktop app' });
   await expect(note).toHaveCount(0);
   await page.getByRole('button', { name: 'Import…' }).click();
   await expect(note).toBeVisible();

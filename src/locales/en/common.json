@@ -39,7 +39,7 @@
     },
     "palette": {
       "open": "Open command palette",
-      "label": "Search"
+      "label": "Commands"
     }
   },
   "palette": {
@@ -60,7 +60,18 @@
   "import": {
     "action": "Import…",
     "drop": "Drop PDFs, notes or text files here",
-    "soon": "Import arrives in the next update"
+    "browser": "Import works in the desktop app",
+    "importing": "Importing…",
+    "summary": {
+      "imported": "{{count}} imported",
+      "existing": "{{count}} already in library",
+      "failed": "{{count}} failed"
+    },
+    "openLibrary": "Open Library",
+    "details": "Details",
+    "failure": "{{name}}: {{reason}}",
+    "rejected_one": "{{count}} file skipped: only PDF, Markdown and text files can be imported",
+    "rejected_other": "{{count}} files skipped: only PDF, Markdown and text files can be imported"
   },
   "today": {
     "empty": {
@@ -104,6 +115,39 @@
       "label": "View",
       "list": "As list",
       "grid": "As grid"
+    },
+    "skipped_one": "{{count}} file was skipped",
+    "skipped_other": "{{count}} files were skipped",
+    "search": {
+      "label": "Search library",
+      "placeholder": "Search",
+      "clear": "Clear search",
+      "empty": "No results for “{{query}}”",
+      "results_one": "{{count}} result",
+      "results_other": "{{count}} results"
+    },
+    "note": {
+      "back": "Back to Library",
+      "untitled": "Untitled note"
+    },
+    "error": {
+      "no_default_vault": "Amber couldn’t find a default library folder. Choose one in Settings.",
+      "not_found": "This file or note couldn’t be found.",
+      "permission_denied": "Amber doesn’t have permission to access this.",
+      "invalid_path": "This path can’t be used.",
+      "unsupported_format": "Unsupported file type. Use Markdown, text or PDF.",
+      "too_large": "The file is larger than 50 MB.",
+      "invalid_text": "The file isn’t valid UTF-8 text.",
+      "invalid_pdf": "The PDF couldn’t be read.",
+      "no_text": "This PDF has no text layer. It may be a scan.",
+      "invalid_note": "The note’s header is damaged.",
+      "conflicting_id": "Another note already uses this ID.",
+      "io": "The file couldn’t be read or written.",
+      "corrupt_index": "The search index is damaged. Amber will rebuild it.",
+      "database": "The library index reported an error.",
+      "invalid_query": "This search can’t be run. Try different words.",
+      "worker": "A background task stopped unexpectedly.",
+      "unknown": "Something went wrong."
     }
   },
   "review": {
@@ -252,6 +296,11 @@
       "copyright": "© 2026 Ernar and the Amber contributors",
       "license": "License",
       "version": "Version"
+    },
+    "library": {
+      "label": "Library folder",
+      "change": "Change…",
+      "unavailable": "Available in the desktop app"
     }
   },
   "demo": {
