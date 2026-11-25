@@ -3,6 +3,7 @@ import { isTauri } from '../tauri';
 
 export type LibraryError =
   | 'no_default_vault'
+  | 'not_found'
   | 'permission_denied'
   | 'invalid_path'
   | 'unsupported_format'
@@ -35,12 +36,17 @@ export interface SearchHit {
   title: string;
   chunk_id: string;
   snippet: string;
-  /** UTF-8 bytes from the start of the entire saved note (including frontmatter). */
+  /** UTF-8 byte offsets into the file bytes (a BOM, if present, is counted). */
   start: number;
   end: number;
-  /** Use note.slice(start_utf16, end_utf16) on the complete decoded file. */
+  /** UTF-16 offsets into the text from `readNote` (BOM stripped, frontmatter included). */
   start_utf16: number;
   end_utf16: number;
+}
+
+export interface SkippedNote {
+  path: string;
+  error: LibraryError;
 }
 
 function call<T>(command: string, args?: Record<string, unknown>): Promise<T | null> {
@@ -52,4 +58,7 @@ export const setVault = (path: string) => call<string>('set_vault', { path });
 export const importFiles = (paths: string[]) => call<ImportResult[]>('import_files', { paths });
 export const listDocuments = () => call<LibraryDocument[]>('list_documents');
 export const search = (query: string, limit = 20) => call<SearchHit[]>('search', { query, limit });
-export const rebuildIndex = () => call<{ path: string; error: LibraryError }[]>('rebuild_index');
+export const rebuildIndex = () => call<SkippedNote[]>('rebuild_index');
+export const listSkipped = () => call<SkippedNote[]>('list_skipped');
+/** Full note text without BOM; slice with `start_utf16`/`end_utf16` from search hits. */
+export const readNote = (id: string) => call<string>('read_note', { documentId: id });

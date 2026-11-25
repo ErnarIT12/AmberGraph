@@ -144,7 +144,7 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
     // The vault is authoritative. The persisted dirty flag covers a crash
     // between publishing the note and committing its derived rows.
     let tx = db.transaction()?;
-    index::insert(&tx, vault, &target, &note)?;
+    index::insert(&tx, vault, &target, &note, 0)?;
     atomic_write(&target, note.as_bytes(), false)?;
     tx.commit()?;
     Ok(Outcome::Imported {

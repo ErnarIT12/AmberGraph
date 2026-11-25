@@ -29,7 +29,7 @@ Source of truth for UI decisions. Tokens live in `src/styles/tokens.css` as CSS 
 
 ```
 ┌────────────┐ ┌──────────────────────────────────────────┐
-│ glass      │ │ toolbar 52  [title once scrolled] [actions][Search]
+│ glass      │ │ toolbar 52  [title once scrolled] [actions][Commands]
 │ sidebar    │ │                                          │
 │ Amber  [⊟] │ │ 32 ▸ Large title                         │
 │ Today      │ │      secondary line                      │
@@ -42,7 +42,7 @@ Source of truth for UI decisions. Tokens live in `src/styles/tokens.css` as CSS 
 ```
 
 - **Sidebar:** Today, Library, Review (count badge only when > 0), Graph; Settings alone at the bottom. A 28px spacer on top is reserved for the traffic lights. `Ctrl/Cmd+\` collapses it; the toggle then moves into the toolbar.
-- **Toolbar:** transparent at rest, blurs with a hairline once content scrolls under it. It shows the page title only after the large title has left the viewport (IntersectionObserver in `PageHeader`). Right side: the screen's own actions (`ToolbarActions` portal) and the Search capsule (`Ctrl/Cmd+K`).
+- **Toolbar:** transparent at rest, blurs with a hairline once content scrolls under it. It shows the page title only after the large title has left the viewport (IntersectionObserver in `PageHeader`). Right side: the screen's own actions (`ToolbarActions` portal) and the Commands capsule (lucide `Command` icon) (`Ctrl/Cmd+K`).
 - **Settings** (`Ctrl/Cmd+,`) is a two-pane view: category list (General, Appearance, AI models, Privacy, About) with small solid icon tiles, and a detail pane of grouped forms. Appearance uses three window thumbnails.
 - **Graph** is full-bleed: no page padding, floating glass legend (bottom-left) and zoom (bottom-right).
 - **Empty states** are one focused card or one centred message, never a row of cards. Populated states exist as components behind `?demo=1` until data does.
@@ -99,6 +99,7 @@ System stack first (`-apple-system`, SF Pro, Segoe UI Variable), then bundled In
 | `text-headline` | 14 / 20 | 600 | group headers, toolbar title |
 | `text-body` | 14 / 20 | 400 | default text, rows, buttons |
 | `text-callout` | 13 / 18 | 400 | supporting lines, small buttons, table cells |
+| `text-reading` | 16 / 1.65 | 400 | note reader body (`font-serif`, Literata) |
 | `text-footnote` | 12 / 16 | 400–500 | footers, badges |
 | `text-caption` | 11 / 14 | 500 | key caps |
 
@@ -118,7 +119,9 @@ Primary text is `--fg`; `--fg-muted` is only for supporting lines. Reading conte
 - **ToolbarButton, IconButton `glass`:** the only capsule buttons.
 - **SegmentedControl:** grey track, raised thumb. **Select:** native `<select>` styled as a pop-up button.
 - **Group / GroupRow / RowText:** grouped list, rows ≥ 44px, inset hairlines. **Card:** group surface.
-- **DropZone:** dashed target with Import…; no backend yet, so drop or click shows the inline note "Import arrives in the next update".
+- **DropZone:** dashed target with Import…; it lights up (accent border, soft fill) while a supported file is dragged over the window (`useFileDrop`, native Tauri drop). Click opens the file picker; status (`ImportStatus`) sits inside. In a plain browser it says "Import works in the desktop app".
+- **Library:** Finder-style rows on the page gutter (icon, title, vault-relative path, kind badge), hover fill reaching past the gutter. Toolbar: capsule search field (`Ctrl/Cmd+F`) and Import…. Search results replace the list; matches are `<mark>` (`accent-soft`). Skipped notes: one disclosure card above the list.
+- **Note reader:** a sub-view of Library. Large title, then plain text in Literata `text-reading` (16/1.65), `white-space: pre-wrap`, max 68ch; frontmatter hidden; the cited range is a `<mark>` scrolled into view. Back is a toolbar capsule.
 - **PageHeader + Page:** large title, optional secondary line, 32px gutter, column widths above.
 - **MemoryDot, Badge, Kbd, Tooltip, Dialog** (sheet and palette).
 - **Settings tiles:** 24px rounded squares, solid token fills with a glyph (neutral, ink, accent, success).

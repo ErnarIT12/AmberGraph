@@ -1,4 +1,4 @@
-import { PanelLeft, Search } from 'lucide-react';
+import { Command, PanelLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/ui/IconButton';
 import { Shortcut } from '@/components/ui/Kbd';
@@ -73,7 +73,7 @@ export function Toolbar({ slotRef }: { slotRef: (node: HTMLDivElement | null) =>
           aria-label={t('header.palette.open')}
           className="focus-ring glass-chip flex h-8 items-center gap-2 rounded-full pl-3 pr-2 text-callout text-fg-muted transition-colors duration-120 ease-out hover:bg-hover hover:text-fg"
         >
-          <Search {...ICON} size={14} />
+          <Command {...ICON} size={14} />
           <span className="hidden sm:inline">{t('header.palette.label')}</span>
           <Shortcut keys={[mod, 'K']} />
         </button>

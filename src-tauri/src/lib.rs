@@ -20,6 +20,7 @@ fn app_info() -> AppInfo {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             app_info,
             library::get_vault,
@@ -28,6 +29,8 @@ pub fn run() {
             library::list_documents,
             library::search,
             library::rebuild_index,
+            library::list_skipped,
+            library::read_note,
             scheduler::get_card_state,
             scheduler::record_review
         ])

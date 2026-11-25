@@ -1,6 +1,6 @@
 use super::*;
 use notes::Metadata;
-use rusqlite::{params, Connection, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 
 const SCHEMA: &str = "
@@ -8,7 +8,7 @@ PRAGMA user_version=2;
 CREATE TABLE catalog(vault TEXT NOT NULL, dirty INTEGER NOT NULL);
 CREATE TABLE documents(id TEXT PRIMARY KEY, title TEXT NOT NULL, path TEXT NOT NULL UNIQUE,
  kind TEXT NOT NULL, source_sha256 TEXT);
-CREATE TABLE skipped_paths(path TEXT NOT NULL, reason TEXT NOT NULL);
+CREATE TABLE skipped_paths(path TEXT NOT NULL, error TEXT NOT NULL);
 CREATE INDEX documents_sha ON documents(source_sha256);
 CREATE TABLE chunks(id INTEGER PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents,
  start INTEGER NOT NULL, end INTEGER NOT NULL, start_utf16 INTEGER NOT NULL,end_utf16 INTEGER NOT NULL, lang TEXT NOT NULL, text TEXT NOT NULL);
@@ -36,6 +36,23 @@ pub fn list(db: &Connection) -> Result<Vec<Document>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+pub fn skipped(db: &Connection) -> Result<Vec<scan::Skipped>> {
+    let mut statement = db.prepare("SELECT path,error FROM skipped_paths ORDER BY path")?;
+    let rows = statement.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    rows.map(|row| {
+        let (path, error) = row?;
+        let error = serde_json::from_str(&error).map_err(|_| Error::CorruptIndex)?;
+        Ok(scan::Skipped { path, error })
+    })
+    .collect()
+}
+
+pub fn path(db: &Connection, id: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row("SELECT path FROM documents WHERE id=?", [id], |r| r.get(0))
+        .optional()?)
+}
+
 // Return the header and the absolute byte position of the first body character.
 fn frontmatter(note: &str) -> Option<(&str, usize)> {
     let mut lines = note.split_inclusive('\n');
@@ -53,7 +70,13 @@ fn frontmatter(note: &str) -> Option<(&str, usize)> {
     None
 }
 
-pub(super) fn insert(tx: &Transaction, vault: &Path, file: &Path, note: &str) -> Result<()> {
+pub(super) fn insert(
+    tx: &Transaction,
+    vault: &Path,
+    file: &Path,
+    note: &str,
+    bom: usize,
+) -> Result<()> {
     let path = file
         .strip_prefix(vault)
         .map_err(|_| Error::InvalidPath)?
@@ -109,8 +132,8 @@ pub(super) fn insert(tx: &Transaction, vault: &Path, file: &Path, note: &str) ->
         let end_utf16 = start_utf16 + text.encode_utf16().count();
         chunk.execute(params![
             id,
-            from as i64,
-            to as i64,
+            (bom + from) as i64,
+            (bom + to) as i64,
             start_utf16 as i64,
             end_utf16 as i64,
             lang,
@@ -150,22 +173,41 @@ pub(super) fn inventory_matches(db: &Connection, vault: &Path) -> Result<bool> {
     Ok(actual == expected)
 }
 
-fn cached_connection(path: &Path, vault: &Path) -> rusqlite::Result<Option<Connection>> {
+// A missing or malformed catalog table means the cache is unusable.
+fn cached_connection(path: &Path, vault: &Path) -> Result<Option<Connection>> {
     let db = Connection::open(path)?;
     let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version != 2 {
         return Ok(None);
     }
-    let valid = db.query_row(
-        "SELECT vault=? AND dirty=0 FROM catalog",
-        [vault.to_str()],
-        |r| r.get::<_, bool>(0),
-    )?;
+    let valid = db
+        .query_row(
+            "SELECT vault=? AND dirty=0 FROM catalog",
+            [vault.to_str()],
+            |r| r.get::<_, bool>(0),
+        )
+        .map_err(|e| match e.sqlite_error_code() {
+            Some(rusqlite::ErrorCode::Unknown) | None => Error::CorruptIndex,
+            Some(_) => Error::from(e),
+        })?;
+    let tables: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name IN
+             ('catalog','documents','skipped_paths','chunks','terms')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(Error::from)?;
+    if tables != 5 {
+        return Err(Error::CorruptIndex);
+    }
     Ok(valid.then_some(db))
 }
 
 impl Library {
     pub(super) fn rebuild(&self, vault: &Path) -> Result<Vec<scan::Skipped>> {
+        // An unreadable root must fail, not become a skipped "" path.
+        fs::read_dir(vault)?;
         ensure_dir(&self.cache)?;
         let temp = NamedTempFile::new_in(&self.cache)?;
         let mut db = Connection::open(temp.path())?;
@@ -177,7 +219,9 @@ impl Library {
         )?;
         let mut scan = scan::markdown(vault);
         for file in std::mem::take(&mut scan.files) {
-            match scan::read_note(&file).and_then(|note| insert(&tx, vault, &file, &note)) {
+            match scan::read_note(&file)
+                .and_then(|(note, bom)| insert(&tx, vault, &file, &note, bom))
+            {
                 Ok(()) => (),
                 Err(error @ (Error::Database | Error::CorruptIndex)) => return Err(error),
                 Err(error) => scan.skip(vault, &file, error),
@@ -187,7 +231,7 @@ impl Library {
         for item in &scan.skipped {
             let reason = serde_json::to_string(&item.error).map_err(|_| Error::Database)?;
             tx.execute(
-                "INSERT INTO skipped_paths(path,reason) VALUES (?,?)",
+                "INSERT INTO skipped_paths(path,error) VALUES (?,?)",
                 params![item.path, reason],
             )?;
         }
@@ -220,16 +264,32 @@ impl Library {
         if path.try_exists()? {
             match cached_connection(&path, vault) {
                 Ok(Some(db)) => return Ok(db),
-                Ok(None) | Err(rusqlite::Error::QueryReturnedNoRows) => (),
-                Err(e) => {
-                    let error = Error::from(e);
-                    if error != Error::CorruptIndex {
-                        return Err(error);
-                    }
-                }
+                Ok(None) | Err(Error::CorruptIndex) => (),
+                Err(error) => return Err(error),
             }
         }
         self.rebuild(vault)?;
         Ok(Connection::open(path)?)
+    }
+}
+
+impl Library {
+    pub(super) fn read(&self, id: uuid::Uuid) -> Result<String> {
+        let vault = self.vault()?;
+        let id = id.to_string();
+        let relative = self
+            .with_index(&vault, |db| index::path(&db, &id))?
+            .ok_or(Error::NotFound)?;
+        let real = vault.join(relative).canonicalize().map_err(|e| {
+            if e.kind() == io::ErrorKind::NotFound {
+                Error::NotFound
+            } else {
+                e.into()
+            }
+        })?;
+        if !real.starts_with(&vault) {
+            return Err(Error::InvalidPath);
+        }
+        Ok(scan::read_note(&real)?.0)
     }
 }

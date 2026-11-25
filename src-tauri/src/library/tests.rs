@@ -13,7 +13,7 @@ fn setup() -> (TempDir, Library) {
         home: root.to_owned(),
         app_cache: root.join("cache"),
         config: root.join("cfg"),
-        cache: root.join("data/index-v1"),
+        cache: root.join("data/index-v2"),
     };
     (temp, lib)
 }
@@ -381,5 +381,176 @@ fn non_utf8_and_unreadable_entries_are_reported() {
                 error: Error::PermissionDenied
             }));
         }
+    }
+}
+
+#[test]
+fn only_corruption_and_bad_catalog_trigger_rebuild() {
+    let (_temp, lib) = setup();
+    let vault = lib.vault().unwrap();
+    write(&vault, "a.md", b"recovery");
+    lib.rebuild(&vault).unwrap();
+    let file = lib.cache.join("index.sqlite");
+    // A generic SQLITE_ERROR during a normal query is a plain database error.
+    let result = lib.with_index(&vault, |db| {
+        db.execute("SELECT * FROM nothing", [])?;
+        Ok(())
+    });
+    assert_eq!(result, Err(Error::Database));
+    let unknown = rusqlite::Connection::open_in_memory()
+        .unwrap()
+        .execute("SELECT * FROM nothing", [])
+        .unwrap_err();
+    assert_eq!(Error::from(unknown), Error::Database);
+    // A missing catalog table rebuilds the cache.
+    rusqlite::Connection::open(&file)
+        .unwrap()
+        .execute_batch("DROP TABLE catalog")
+        .unwrap();
+    let hits = lib
+        .with_index(&vault, |db| search::find(&db, "recovery", 10))
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+}
+
+#[test]
+fn bom_does_not_shift_offsets() {
+    let (_temp, lib) = setup();
+    let vault = lib.vault().unwrap();
+    let text = "---\ntitle: Т\n---\n# Память\nПовторение материала.";
+    let mut bytes = b"\xEF\xBB\xBF".to_vec();
+    bytes.extend_from_slice(text.as_bytes());
+    write(&vault, "bom.md", &bytes);
+    let db = lib.connection(&vault).unwrap();
+    let hit = &search::find(&db, "повторение", 5).unwrap()[0];
+    assert_eq!(
+        &bytes[hit.start as usize..hit.end as usize],
+        "# Память\nПовторение материала.".as_bytes()
+    );
+    let id = hit.document_id.parse().unwrap();
+    drop(db);
+    let read = lib.read(id).unwrap();
+    assert_eq!(read, text);
+    let units: Vec<u16> = read.encode_utf16().collect();
+    assert_eq!(
+        String::from_utf16(&units[hit.start_utf16 as usize..hit.end_utf16 as usize]).unwrap(),
+        "# Память\nПовторение материала."
+    );
+}
+
+#[test]
+fn read_note_matches_search_offsets_and_reports_missing() {
+    let (_temp, lib) = setup();
+    let vault = lib.vault().unwrap();
+    write(
+        &vault,
+        "n.md",
+        "Заметка 🦔\n# Слон\nСлоны любят воду".as_bytes(),
+    );
+    let hit = search::find(&lib.connection(&vault).unwrap(), "слоны", 5)
+        .unwrap()
+        .remove(0);
+    let text = lib.read(hit.document_id.parse().unwrap()).unwrap();
+    let units: Vec<u16> = text.encode_utf16().collect();
+    assert_eq!(
+        String::from_utf16(&units[hit.start_utf16 as usize..hit.end_utf16 as usize]).unwrap(),
+        "# Слон\nСлоны любят воду"
+    );
+    assert_eq!(lib.read(uuid::Uuid::nil()), Err(Error::NotFound));
+    fs::remove_file(vault.join("n.md")).unwrap();
+    assert_eq!(
+        lib.read(hit.document_id.parse().unwrap()),
+        Err(Error::NotFound)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn read_note_rejects_symlink_escape() {
+    let (temp, lib) = setup();
+    let vault = lib.vault().unwrap();
+    write(&vault, "n.md", b"secret");
+    let id = index::list(&lib.connection(&vault).unwrap()).unwrap()[0]
+        .id
+        .parse()
+        .unwrap();
+    let outside = write(temp.path(), "outside.md", b"outside");
+    fs::remove_file(vault.join("n.md")).unwrap();
+    std::os::unix::fs::symlink(outside, vault.join("n.md")).unwrap();
+    assert_eq!(lib.read(id), Err(Error::InvalidPath));
+}
+
+#[test]
+fn skipped_notes_persist_after_automatic_rebuild() {
+    let (temp, lib) = setup();
+    let file = write(temp.path(), "first.txt", b"first source");
+    lib.import(&[file]).unwrap();
+    let vault = lib.vault().unwrap();
+    let docs = index::list(&lib.connection(&vault).unwrap()).unwrap();
+    let original = vault.join(&docs[0].path);
+    let duplicate = original.with_file_name(format!("{} copy.md", docs[0].id));
+    fs::copy(original, &duplicate).unwrap();
+    let second = write(temp.path(), "second.txt", b"second source");
+    lib.import(&[second]).unwrap();
+    let db = lib.connection(&vault).unwrap();
+    assert_eq!(
+        index::skipped(&db).unwrap(),
+        vec![scan::Skipped {
+            path: scan::relative(&vault, &duplicate),
+            error: Error::ConflictingId
+        }]
+    );
+}
+
+#[test]
+fn oldest_copy_wins_duplicate_id_outside_sources() {
+    let (_temp, lib) = setup();
+    let vault = lib.vault().unwrap();
+    let note = |body: &str| {
+        format!(
+            "---\nid: 6f1c0a3e-0000-4000-8000-000000000001\ntitle: T\nsource_path: /x\nsource_sha256: ab\nimported_at: 1\nkind: md\n---\n{body}"
+        )
+    };
+    // The original is older by creation order and by mtime; its name sorts last.
+    let first = write(&vault, "z.md", note("original").as_bytes());
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let second = write(&vault, "a.md", note("copy").as_bytes());
+    let now = std::time::SystemTime::now();
+    File::options()
+        .write(true)
+        .open(&first)
+        .unwrap()
+        .set_modified(now - std::time::Duration::from_secs(3600))
+        .unwrap();
+    File::options()
+        .write(true)
+        .open(&second)
+        .unwrap()
+        .set_modified(now)
+        .unwrap();
+    let skipped = lib.rebuild(&vault).unwrap();
+    assert_eq!(
+        skipped,
+        vec![scan::Skipped {
+            path: "a.md".into(),
+            error: Error::ConflictingId
+        }]
+    );
+    let db = lib.connection(&vault).unwrap();
+    assert_eq!(search::find(&db, "original", 5).unwrap().len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_vault_root_is_an_error() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_temp, lib) = setup();
+    let vault = lib.vault().unwrap();
+    fs::set_permissions(&vault, fs::Permissions::from_mode(0o000)).unwrap();
+    let restricted = fs::read_dir(&vault).is_err();
+    let result = lib.rebuild(&vault);
+    fs::set_permissions(&vault, fs::Permissions::from_mode(0o700)).unwrap();
+    if restricted {
+        assert_eq!(result, Err(Error::PermissionDenied));
     }
 }

@@ -4,6 +4,7 @@ import { Select } from '@/components/ui/Select';
 import { SegmentedControl, type SegmentedOption } from '@/components/ui/SegmentedControl';
 import { SUPPORTED_LANGUAGES, type Language } from '@/i18n';
 import { START_ROUTES, useAppStore, type StartRoute } from '@/store/app';
+import { LibraryFolderRow } from './LibraryFolderRow';
 import { SettingRow, SettingsPane } from './parts';
 
 export function GeneralPane() {
@@ -42,6 +43,7 @@ export function GeneralPane() {
             ))}
           </Select>
         </SettingRow>
+        <LibraryFolderRow />
       </Group>
     </SettingsPane>
   );
