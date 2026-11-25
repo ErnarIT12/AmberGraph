@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { LogoMark } from '@/components/brand/LogoMark';
+import { CircleCheck } from 'lucide-react';
 import { Page } from '@/components/shell/Page';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { isDemo } from '@/lib/demo';
@@ -11,7 +11,7 @@ function CaughtUp() {
   const { t } = useTranslation();
   return (
     <div className="flex h-full flex-col items-center justify-center px-(--gutter) pb-(--toolbar-h) pt-(--toolbar-h) text-center">
-      <LogoMark size={64} decorative />
+      <CircleCheck size={40} strokeWidth={1.5} aria-hidden="true" className="text-fg-muted" />
       <h1 className="mt-5 text-title2 text-fg">{t('review.empty.title')}</h1>
       <p className="mt-1 text-body text-fg-muted">{t('review.empty.next')}</p>
       <p className="mt-6 max-w-[56ch] text-callout text-fg-muted">{t('review.empty.loop')}</p>

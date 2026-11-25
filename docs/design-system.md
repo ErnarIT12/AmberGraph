@@ -125,8 +125,8 @@ Primary text is `--fg`; `--fg-muted` is only for supporting lines. Reading conte
 
 ## Logo usage
 
-- Full animated logo: About only (72px) and a future splash.
-- `LogoMark` (static, ≤ 32px or as a quiet illustration): sidebar header and the Review empty state. Do not recolour it or place it on busy backgrounds. Inline SVG needs unique ids (`useId`).
+- The logo appears only as the OS app icon and in Settings › About (full animated logo, 72px).
+- Never in the sidebar, toolbar, empty states or other chrome; no "Amber" wordmark in the UI.
 
 ## Writing and localisation
 

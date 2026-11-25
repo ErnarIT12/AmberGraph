@@ -1,7 +1,6 @@
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { Logo } from './Logo';
-import { LogoMark } from './LogoMark';
 
 function ids(root: HTMLElement): string[] {
   return Array.from(root.querySelectorAll('[id]')).map((el) => el.id);
@@ -20,7 +19,6 @@ function references(root: HTMLElement): string[] {
 
 describe.each([
   ['Logo', Logo],
-  ['LogoMark', LogoMark],
 ])('%s', (_name, Component) => {
   it('can render twice with no duplicate ids and every url(#id) resolves', () => {
     const { container } = render(
@@ -55,15 +53,3 @@ describe('Logo animation', () => {
   });
 });
 
-describe('LogoMark', () => {
-  it('drops the animated parts of the full logo', () => {
-    const { container } = render(<LogoMark />);
-    expect(container.querySelector('[class*="amb-"]')).toBeNull();
-  });
-
-  it('can be decorative', () => {
-    const { container } = render(<LogoMark decorative />);
-    expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-    expect(container.querySelector('[role="img"]')).toBeNull();
-  });
-});

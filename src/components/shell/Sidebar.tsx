@@ -2,7 +2,6 @@ import type { ComponentType } from 'react';
 import { BookOpen, CalendarDays, Layers, Network, PanelLeft, Settings } from 'lucide-react';
 import type { LucideProps } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { LogoMark } from '@/components/brand/LogoMark';
 import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/cn';
 import { modKeyLabel } from '@/lib/platform';
@@ -79,11 +78,8 @@ export function Sidebar() {
       )}
     >
       <div className="glass flex h-full w-(--sidebar-w) flex-col rounded-panel">
-        {/* Room for the macOS traffic lights once the window gets native chrome. */}
-        <div className="h-7 shrink-0" aria-hidden="true" />
-        <div className="flex h-9 shrink-0 items-center gap-2.5 pl-4.5 pr-2">
-          <LogoMark size={20} decorative />
-          <span className="flex-1 text-headline text-fg">{t('app.title')}</span>
+        {/* Toolbar-height row; the left stays empty for the macOS traffic lights. */}
+        <div className="flex h-(--toolbar-h) shrink-0 items-center justify-end pl-4.5 pr-2">
           <IconButton
             label={t('header.sidebar.toggle')}
             shortcut={[modKeyLabel(), '\\']}
@@ -93,7 +89,7 @@ export function Sidebar() {
         </div>
         <nav
           aria-label={t('sidebar.nav')}
-          className="mt-3 flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2"
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2"
         >
           <ul className="flex flex-col gap-0.5">
             {MAIN_ROUTES.map((route) => (
