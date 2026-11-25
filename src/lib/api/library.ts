@@ -2,6 +2,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from '../tauri';
 
 export type LibraryError =
+  | 'no_default_vault'
+  | 'permission_denied'
   | 'invalid_path'
   | 'unsupported_format'
   | 'too_large'
@@ -11,6 +13,7 @@ export type LibraryError =
   | 'invalid_note'
   | 'conflicting_id'
   | 'io'
+  | 'corrupt_index'
   | 'database'
   | 'invalid_query'
   | 'worker';
@@ -32,8 +35,12 @@ export interface SearchHit {
   title: string;
   chunk_id: string;
   snippet: string;
+  /** UTF-8 bytes from the start of the entire saved note (including frontmatter). */
   start: number;
   end: number;
+  /** Use note.slice(start_utf16, end_utf16) on the complete decoded file. */
+  start_utf16: number;
+  end_utf16: number;
 }
 
 function call<T>(command: string, args?: Record<string, unknown>): Promise<T | null> {
@@ -45,4 +52,4 @@ export const setVault = (path: string) => call<string>('set_vault', { path });
 export const importFiles = (paths: string[]) => call<ImportResult[]>('import_files', { paths });
 export const listDocuments = () => call<LibraryDocument[]>('list_documents');
 export const search = (query: string, limit = 20) => call<SearchHit[]>('search', { query, limit });
-export const rebuildIndex = () => call<null>('rebuild_index');
+export const rebuildIndex = () => call<{ path: string; error: LibraryError }[]>('rebuild_index');
