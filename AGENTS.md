@@ -32,9 +32,17 @@ Rust: `cd src-tauri && cargo test && cargo clippy -- -D warnings`
 - The i18n parity test must pass.
 - Playwright: Chromium is pre-installed in the cloud container. Never run `playwright install`; fallback `executablePath: /opt/pw-browsers/chromium`.
 
+## Roles
+- **Ernar (@ErnarIT12): product owner.** Sets tasks and gives design feedback. Only Ernar approves and merges PRs into `main`, and his word is final.
+- **Claude: lead.** Plans the work and splits it into tasks in `docs/TASKS.md`. Reviews every Codex PR and implements its own tasks through PRs.
+- **Codex: implementer.** Takes tasks with `owner: codex` from `docs/TASKS.md` and opens a PR into `main` for each. Fixes whatever Claude's review asks for. If a task is unclear, ask in the PR or task instead of guessing.
+
 ## Git and PRs
-- Claude branches `claude/*`, Codex `codex/*`. Never push to main directly.
-- Small, focused PRs. Rebase on the latest default branch before opening.
+- `main` is the default, release-ready branch. Never push to it directly; every change goes through a PR.
+- Branches are `claude/<topic>` and `codex/<topic>`, one task per branch and PR.
+- The PR description follows `.github/pull_request_template.md`. UI PRs include screenshots in light and dark themes and in EN, RU and KZ.
+- Review flow: Claude reviews Codex PRs, Codex fixes them, and Ernar merges. Design changes are merged only after Ernar confirms the design.
+- Small, focused PRs. Rebase on the latest `main` before opening a PR.
 - Run `pnpm check` (plus cargo tests if Rust changed) before every commit.
 - Commits end with a `Co-Authored-By:` trailer for the AI that wrote them.
 
