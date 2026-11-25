@@ -4,8 +4,8 @@
     "tagline": "Local-first AI learning"
   },
   "common": {
-    "comingSoon": "Coming soon",
-    "close": "Close"
+    "close": "Close",
+    "cancel": "Cancel"
   },
   "nav": {
     "today": "Today",
@@ -239,44 +239,86 @@
       "value": "Amber"
     },
     "ai": {
-      "add": "Add model…",
-      "empty": {
-        "title": "No AI models connected",
-        "body": "Connect the model you prefer, or run one on this device. Amber has no built-in key and works without one."
+      "addKey": "Add key…",
+      "changeKey": "Change key…",
+      "check": "Check",
+      "address": "{{name}} address",
+      "desktopOnly": "Connecting models works in the desktop app.",
+      "keychain": "Keys are stored in your system keychain and sent only to the provider they belong to. Questions and excerpts go to the provider you choose as default; models on this device send nothing.",
+      "sections": {
+        "leading": "Leading providers",
+        "more": "More providers",
+        "device": "On this device",
+        "deviceFooter": "Amber talks to a server running on this computer. Nothing leaves the device."
       },
-      "keychain": "Keys are stored in your system keychain.",
+      "status": {
+        "notConnected": "Not connected",
+        "checking": "Checking…",
+        "connected_one": "Connected · {{count}} model",
+        "connected_other": "Connected · {{count}} models"
+      },
+      "default": {
+        "title": "Default model",
+        "label": "Default model",
+        "hint": "Used for answers and for the test below.",
+        "choose": "Choose a model",
+        "empty": "Connect a provider below first."
+      },
+      "tryIt": {
+        "title": "Try it",
+        "prompt": "Test prompt",
+        "sample": "Say hello in one short sentence.",
+        "send": "Send",
+        "choose": "Choose a default model to try it.",
+        "sendsTo": "This prompt is sent to {{name}}.",
+        "local": "Runs on this device. Nothing is sent anywhere.",
+        "refused": "The provider declined to answer this prompt.",
+        "stopped": "Stopped.",
+        "truncated": "The answer was cut off at the length limit."
+      },
       "sheet": {
-        "description": "Choose where Amber gets its answers from.",
-        "providers": "Providers",
-        "soon": "Setup for this provider arrives in a later update."
+        "title": "{{name}} API key",
+        "description": "Paste a key from your {{name}} account. Amber stores it in the system keychain.",
+        "keyLabel": "API key",
+        "getKey": "Get an API key",
+        "copy": "Copy",
+        "copyLink": "Copy link",
+        "copied": "Copied",
+        "sends": "When {{name}} is the default model, Amber sends it your questions and the excerpts needed to answer them.",
+        "save": "Test & Save",
+        "testing": "Testing…",
+        "remove": "Remove key"
       },
-      "local": {
-        "name": "Local — Ollama / LM Studio",
-        "desc": "Runs on this device. Nothing is sent anywhere."
+      "error": {
+        "unknown_provider": "This provider isn’t supported.",
+        "invalid_input": "This request can’t be sent. Check the message and the model.",
+        "invalid_key_format": "That doesn’t look like an API key. Paste it again without spaces.",
+        "invalid_url": "Use an http or https address on this computer, such as http://localhost:11434/v1.",
+        "keychain_unavailable": "Your system keychain isn’t available, so Amber can’t store keys. Unlock it or install a keyring service.",
+        "missing_key": "No API key is stored for this provider.",
+        "no_model": "Choose a default model first.",
+        "invalid_key": "The provider rejected this key. Check it and try again.",
+        "billing": "The provider reports a billing problem on your account.",
+        "model_not_found": "This model isn’t available for your account.",
+        "rate_limited": "Too many requests, or your quota is used up. Try again later.",
+        "provider_unavailable": "The provider is having trouble. Try again in a moment.",
+        "bad_request": "The provider didn’t accept this request.",
+        "bad_response": "The provider sent a reply Amber couldn’t read.",
+        "offline": "Can’t reach the provider. Check your connection, or that the local server is running.",
+        "timeout": "The provider took too long to respond.",
+        "io": "Amber couldn’t save its settings.",
+        "unknown": "Something went wrong."
       },
-      "openai": {
-        "desc": "GPT models with your own API key."
+      "hint": {
+        "gemini": "Free tier available — create a key in Google AI Studio"
       },
-      "anthropic": {
-        "desc": "Claude models with your own API key."
-      },
-      "gemini": {
-        "desc": "Gemini models with your own API key."
-      },
-      "openrouter": {
-        "desc": "Many models behind a single API key."
-      },
-      "yandex": {
-        "desc": "YandexGPT through Yandex Cloud."
-      },
-      "gigachat": {
-        "desc": "GigaChat from Sber with your own credentials."
-      }
+      "keychainUnavailable": "Keys can’t be saved because the system keychain isn’t available. On Linux, install and enable a Secret Service keyring such as GNOME Keyring or KWallet."
     },
     "privacy": {
       "local": {
         "title": "Local only",
-        "body": "No AI model is connected, so nothing leaves this device."
+        "body": "No AI model is connected, so nothing leaves this device.",
+        "deviceBody": "{{name}} runs on this device, so nothing leaves it."
       },
       "leaves": "What leaves the device",
       "files": {
@@ -290,6 +332,10 @@
       "keys": {
         "title": "API keys",
         "body": "They live in your system keychain and are never written to files, logs or browser storage."
+      },
+      "sends": {
+        "title": "Sends excerpts to {{name}}",
+        "body": "Your questions and the excerpts needed to answer them go to {{name}}. Choose a model on this device to keep everything local."
       }
     },
     "about": {

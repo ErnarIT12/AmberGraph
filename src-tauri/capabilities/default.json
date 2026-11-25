@@ -2,6 +2,64 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default capability for the main window",
-  "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open"]
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://platform.openai.com"
+        },
+        {
+          "url": "https://platform.openai.com/*"
+        },
+        {
+          "url": "https://platform.claude.com"
+        },
+        {
+          "url": "https://platform.claude.com/*"
+        },
+        {
+          "url": "https://aistudio.google.com"
+        },
+        {
+          "url": "https://aistudio.google.com/*"
+        },
+        {
+          "url": "https://console.x.ai"
+        },
+        {
+          "url": "https://console.x.ai/*"
+        },
+        {
+          "url": "https://platform.deepseek.com"
+        },
+        {
+          "url": "https://platform.deepseek.com/*"
+        },
+        {
+          "url": "https://openrouter.ai"
+        },
+        {
+          "url": "https://openrouter.ai/*"
+        },
+        {
+          "url": "https://ollama.com"
+        },
+        {
+          "url": "https://ollama.com/*"
+        },
+        {
+          "url": "https://lmstudio.ai"
+        },
+        {
+          "url": "https://lmstudio.ai/*"
+        }
+      ]
+    }
+  ]
 }

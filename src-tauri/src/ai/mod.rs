@@ -1,0 +1,514 @@
+mod anthropic;
+mod http;
+mod keys;
+mod openai;
+mod registry;
+mod settings;
+mod sse;
+#[cfg(test)]
+mod tests;
+
+use keys::KeyStore;
+use registry::{Kind, Protocol, Provider};
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use settings::{Selection, Settings};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tauri::{ipc::Channel, State};
+use tokio::sync::oneshot;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Error {
+    UnknownProvider,
+    InvalidInput,
+    InvalidKeyFormat,
+    InvalidUrl,
+    KeychainUnavailable,
+    MissingKey,
+    NoModel,
+    InvalidKey,
+    Billing,
+    ModelNotFound,
+    RateLimited,
+    ProviderUnavailable,
+    BadRequest,
+    BadResponse,
+    Offline,
+    Timeout,
+    Io,
+}
+type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ModelInfo {
+    pub id: String,
+    pub name: String,
+    /// Pinned first in pickers.
+    pub recommended: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    User,
+    Assistant,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Message {
+    pub role: Role,
+    pub content: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChatRequest {
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    pub messages: Vec<Message>,
+    pub system: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopReason {
+    #[default]
+    EndTurn,
+    MaxTokens,
+    /// The provider's safety system declined to answer.
+    Refused,
+    Cancelled,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Usage {
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+}
+
+#[derive(Debug, Default)]
+pub struct Finish {
+    pub usage: Option<Usage>,
+    pub stop_reason: StopReason,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ChatEvent {
+    Delta {
+        text: String,
+    },
+    Done {
+        usage: Option<Usage>,
+        stop_reason: StopReason,
+    },
+    Error {
+        error: Error,
+    },
+}
+
+/// A chat request with provider, model and defaults filled in.
+pub struct ResolvedChat {
+    pub model: String,
+    pub system: Option<String>,
+    pub messages: Vec<Message>,
+}
+
+pub struct Endpoint<'a> {
+    pub client: &'a Client,
+    pub base: &'a str,
+    pub key: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+pub struct ProviderInfo {
+    id: &'static str,
+    name: &'static str,
+    kind: Kind,
+    protocol: Protocol,
+    default_base_url: &'static str,
+    key_url: &'static str,
+    key_required: bool,
+    /// Never the key itself. False as well when the keychain cannot be read.
+    has_key: bool,
+    base_url: String,
+    enabled: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeychainStatus {
+    Ok,
+    Unavailable,
+}
+
+#[derive(Serialize)]
+pub struct ProviderList {
+    /// `unavailable` means keys cannot be stored or read; `has_key` is then false for every provider.
+    keychain: KeychainStatus,
+    providers: Vec<ProviderInfo>,
+}
+
+#[derive(Serialize)]
+pub struct TestResult {
+    models: usize,
+}
+
+const MAX_MESSAGES: usize = 200;
+const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
+
+pub struct Engine {
+    dir: PathBuf,
+    keys: Arc<dyn KeyStore>,
+    settings: Mutex<Settings>,
+    cloud: Client,
+    local: Client,
+    inflight: Mutex<HashMap<String, oneshot::Sender<()>>>,
+    idle: Duration,
+    /// Tests point providers at a mock server; production leaves this empty.
+    base_overrides: HashMap<String, String>,
+}
+
+async fn blocking<T: Send + 'static>(op: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(op)
+        .await
+        .map_err(|_| Error::Io)?
+}
+
+fn provider(id: &str) -> Result<&'static Provider> {
+    registry::find(id).ok_or(Error::UnknownProvider)
+}
+
+fn valid_model(model: &str) -> bool {
+    (1..=200).contains(&model.len()) && model.bytes().all(|b| b.is_ascii_graphic())
+}
+
+impl Engine {
+    /// Opens the settings in `dir` (the app config directory).
+    pub fn new(dir: PathBuf, keys: Arc<dyn KeyStore>) -> Self {
+        Self {
+            settings: Mutex::new(Settings::load(&dir)),
+            dir,
+            keys,
+            cloud: http::client(true),
+            local: http::client(false),
+            inflight: Mutex::default(),
+            idle: http::IDLE_TIMEOUT,
+            base_overrides: HashMap::new(),
+        }
+    }
+
+    fn read<R>(&self, f: impl FnOnce(&Settings) -> R) -> R {
+        f(&self.settings.lock().unwrap())
+    }
+
+    /// Applies `f` and persists the result; the in-memory copy changes only if the write works.
+    fn update<R>(&self, f: impl FnOnce(&mut Settings) -> R) -> Result<R> {
+        let mut guard = self.settings.lock().unwrap();
+        let mut next = guard.clone();
+        let out = f(&mut next);
+        next.save(&self.dir)?;
+        *guard = next;
+        Ok(out)
+    }
+
+    fn base_url(&self, p: &Provider) -> String {
+        self.base_overrides
+            .get(p.id)
+            .cloned()
+            .or_else(|| self.read(|s| s.base_urls.get(p.id).cloned()))
+            .unwrap_or_else(|| p.base_url.to_owned())
+    }
+
+    fn client(&self, p: &Provider) -> &Client {
+        if p.kind == Kind::Local {
+            &self.local
+        } else {
+            &self.cloud
+        }
+    }
+
+    async fn key(&self, p: &'static Provider) -> Result<Option<String>> {
+        if !p.key_required {
+            return Ok(None);
+        }
+        let keys = self.keys.clone();
+        blocking(move || keys.get(p.id))
+            .await?
+            .map(Some)
+            .ok_or(Error::MissingKey)
+    }
+
+    pub async fn providers(&self) -> ProviderList {
+        let mut out = Vec::new();
+        let mut keychain = KeychainStatus::Ok;
+        for p in &registry::PROVIDERS {
+            let keys = self.keys.clone();
+            let has_key = p.key_required
+                && match blocking(move || keys.get(p.id)).await {
+                    Ok(key) => key.is_some(),
+                    Err(_) => {
+                        keychain = KeychainStatus::Unavailable;
+                        false
+                    }
+                };
+            out.push(ProviderInfo {
+                id: p.id,
+                name: p.name,
+                kind: p.kind,
+                protocol: p.protocol,
+                default_base_url: p.base_url,
+                key_url: p.key_url,
+                key_required: p.key_required,
+                has_key,
+                base_url: self.base_url(p),
+                enabled: self.read(|s| s.is_enabled(p.id)),
+            });
+        }
+        ProviderList {
+            keychain,
+            providers: out,
+        }
+    }
+
+    pub async fn set_key(&self, id: &str, key: &str) -> Result<()> {
+        let p = provider(id)?;
+        if !p.key_required {
+            return Err(Error::InvalidInput);
+        }
+        let key = keys::clean_key(key)?;
+        let keys = self.keys.clone();
+        blocking(move || keys.set(p.id, &key)).await?;
+        self.update(|s| s.set_enabled(p.id, true))
+    }
+
+    pub async fn delete_key(&self, id: &str) -> Result<()> {
+        let p = provider(id)?;
+        let keys = self.keys.clone();
+        blocking(move || keys.delete(p.id)).await?;
+        self.update(|s| {
+            s.set_enabled(p.id, false);
+            if s.default.as_ref().is_some_and(|d| d.provider == p.id) {
+                s.default = None;
+            }
+        })
+    }
+
+    /// Local providers only; an empty URL restores the default.
+    pub fn set_base_url(&self, id: &str, url: &str) -> Result<String> {
+        let p = provider(id)?;
+        if p.kind != Kind::Local {
+            return Err(Error::InvalidInput);
+        }
+        let url = if url.trim().is_empty() {
+            None
+        } else {
+            Some(registry::validate_base_url(p, url).ok_or(Error::InvalidUrl)?)
+        };
+        self.update(|s| {
+            match &url {
+                Some(url) => s.base_urls.insert(p.id.to_owned(), url.clone()),
+                None => s.base_urls.remove(p.id),
+            };
+            s.set_enabled(p.id, false);
+        })?;
+        Ok(self.base_url(p))
+    }
+
+    pub async fn models(&self, id: &str) -> Result<Vec<ModelInfo>> {
+        let p = provider(id)?;
+        let key = self.key(p).await?;
+        let base = self.base_url(p);
+        let ep = Endpoint {
+            client: self.client(p),
+            base: &base,
+            key: key.as_deref(),
+        };
+        match p.protocol {
+            Protocol::OpenaiCompatible => openai::list_models(&ep, p).await,
+            Protocol::Anthropic => anthropic::list_models(&ep).await,
+        }
+    }
+
+    /// Lists models; a working local server counts as connected from now on.
+    pub async fn test(&self, id: &str) -> Result<TestResult> {
+        let models = self.models(id).await?;
+        let p = provider(id)?;
+        if p.kind == Kind::Local {
+            self.update(|s| s.set_enabled(p.id, true))?;
+        }
+        Ok(TestResult {
+            models: models.len(),
+        })
+    }
+
+    pub async fn set_default(&self, id: &str, model: &str) -> Result<()> {
+        let p = provider(id)?;
+        if !valid_model(model) {
+            return Err(Error::InvalidInput);
+        }
+        self.key(p).await?;
+        let selection = Selection {
+            provider: p.id.to_owned(),
+            model: model.to_owned(),
+        };
+        self.update(|s| s.default = Some(selection))
+    }
+
+    pub fn default_model(&self) -> Option<Selection> {
+        self.read(|s| s.default.clone())
+    }
+
+    fn resolve(&self, request: ChatRequest) -> Result<(&'static Provider, ResolvedChat)> {
+        let default = self.default_model();
+        let id = request
+            .provider
+            .or_else(|| default.as_ref().map(|d| d.provider.clone()))
+            .ok_or(Error::NoModel)?;
+        let p = provider(&id)?;
+        let model = request
+            .model
+            .or_else(|| default.filter(|d| d.provider == p.id).map(|d| d.model))
+            .ok_or(Error::NoModel)?;
+        let bytes: usize = request
+            .messages
+            .iter()
+            .map(|m| m.content.len())
+            .sum::<usize>()
+            + request.system.as_ref().map_or(0, String::len);
+        let valid = valid_model(&model)
+            && (1..=MAX_MESSAGES).contains(&request.messages.len())
+            && bytes <= MAX_TEXT_BYTES
+            // Providers reject a conversation that ends on the assistant (prefill).
+            && request.messages.last().is_some_and(|m| m.role == Role::User);
+        if !valid {
+            return Err(Error::InvalidInput);
+        }
+        let system = request.system.filter(|s| !s.trim().is_empty());
+        Ok((
+            p,
+            ResolvedChat {
+                model,
+                system,
+                messages: request.messages,
+            },
+        ))
+    }
+
+    /// Validates the request, then streams in a background task. Failures before the first byte
+    /// are returned; everything later arrives as events through `emit`.
+    pub async fn chat(
+        self: &Arc<Self>,
+        request: ChatRequest,
+        emit: impl Fn(ChatEvent) + Send + Sync + 'static,
+    ) -> Result<String> {
+        let (p, chat) = self.resolve(request)?;
+        let key = self.key(p).await?;
+        let id = uuid::Uuid::new_v4().to_string();
+        let (cancel, cancelled) = oneshot::channel();
+        self.inflight.lock().unwrap().insert(id.clone(), cancel);
+        let engine = self.clone();
+        let request_id = id.clone();
+        tokio::spawn(async move {
+            let base = engine.base_url(p);
+            let ep = Endpoint {
+                client: engine.client(p),
+                base: &base,
+                key: key.as_deref(),
+            };
+            let delta = |text| emit(ChatEvent::Delta { text });
+            let run = async {
+                match p.protocol {
+                    Protocol::OpenaiCompatible => {
+                        openai::stream_chat(&ep, p, &chat, engine.idle, delta).await
+                    }
+                    Protocol::Anthropic => {
+                        anthropic::stream_chat(&ep, &chat, engine.idle, delta).await
+                    }
+                }
+            };
+            let last = tokio::select! {
+                result = run => match result {
+                    Ok(finish) => ChatEvent::Done { usage: finish.usage, stop_reason: finish.stop_reason },
+                    Err(error) => ChatEvent::Error { error },
+                },
+                _ = cancelled => ChatEvent::Done { usage: None, stop_reason: StopReason::Cancelled },
+            };
+            engine.inflight.lock().unwrap().remove(&request_id);
+            emit(last);
+        });
+        Ok(id)
+    }
+
+    /// Cancelling an unknown or finished request is not an error.
+    pub fn cancel(&self, request_id: &str) {
+        if let Some(cancel) = self.inflight.lock().unwrap().remove(request_id) {
+            let _ = cancel.send(());
+        }
+    }
+}
+
+type Ai<'a> = State<'a, Arc<Engine>>;
+
+#[tauri::command]
+pub async fn list_providers(ai: Ai<'_>) -> Result<ProviderList> {
+    Ok(ai.providers().await)
+}
+#[tauri::command]
+pub async fn set_api_key(ai: Ai<'_>, provider: String, key: String) -> Result<()> {
+    ai.set_key(&provider, &key).await
+}
+#[tauri::command]
+pub async fn delete_api_key(ai: Ai<'_>, provider: String) -> Result<()> {
+    ai.delete_key(&provider).await
+}
+#[tauri::command]
+pub async fn set_base_url(ai: Ai<'_>, provider: String, base_url: String) -> Result<String> {
+    ai.set_base_url(&provider, &base_url)
+}
+#[tauri::command]
+pub async fn test_provider(ai: Ai<'_>, provider: String) -> Result<TestResult> {
+    ai.test(&provider).await
+}
+#[tauri::command]
+pub async fn list_models(ai: Ai<'_>, provider: String) -> Result<Vec<ModelInfo>> {
+    ai.models(&provider).await
+}
+#[tauri::command]
+pub async fn set_default_model(ai: Ai<'_>, provider: String, model: String) -> Result<()> {
+    ai.set_default(&provider, &model).await
+}
+#[tauri::command]
+pub async fn get_default_model(ai: Ai<'_>) -> Result<Option<Selection>> {
+    Ok(ai.default_model())
+}
+#[tauri::command]
+pub async fn chat_stream(
+    ai: Ai<'_>,
+    request: ChatRequest,
+    on_event: Channel<ChatEvent>,
+) -> Result<String> {
+    ai.inner()
+        .chat(request, move |event| {
+            let _ = on_event.send(event);
+        })
+        .await
+}
+#[tauri::command]
+pub fn cancel_chat(ai: Ai<'_>, request_id: String) {
+    ai.cancel(&request_id);
+}
+
+/// Registers the engine as Tauri state. Keys use the OS keychain.
+pub fn init(app: &tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    use tauri::Manager;
+    let dir = app.path().app_config_dir()?;
+    app.manage(Arc::new(Engine::new(dir, Arc::new(keys::Keychain))));
+    Ok(())
+}

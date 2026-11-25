@@ -4,6 +4,17 @@ export interface FakeOptions {
   /** Notes already in the library when the app starts. */
   skipped?: Array<{ path: string; error: string }>;
   seeded?: boolean;
+  /** The AI commands. Omit for a fresh install with nothing connected. */
+  ai?: {
+    /** Providers that already have a key (or, for local ones, answered once). */
+    connected?: string[];
+    /** The stream stops after its first chunk until `cancel_chat` arrives. */
+    holdStream?: boolean;
+    /** Provider id to the error code its connection test fails with. */
+    failing?: Record<string, string>;
+    /** `list_providers` reports the system keychain as unavailable. */
+    keychainUnavailable?: boolean;
+  };
 }
 
 interface FakeWindow {
@@ -57,6 +68,74 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       if (id !== undefined) callbacks.get(id)?.({ event, id, payload });
     };
     w.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => undefined };
+
+    const ai = opts.ai ?? {};
+    const aiConnected = new Set(ai.connected ?? []);
+    let aiDefault: { provider: string; model: string } | null = null;
+    const aiBases: Record<string, string> = {};
+    const cancelled = new Set<string>();
+    let nextChat = 1;
+    const aiProviders: Array<[string, string, 'api_key' | 'local']> = [
+      ['openai', 'OpenAI', 'api_key'],
+      ['anthropic', 'Anthropic', 'api_key'],
+      ['gemini', 'Google Gemini', 'api_key'],
+      ['xai', 'xAI Grok', 'api_key'],
+      ['deepseek', 'DeepSeek', 'api_key'],
+      ['openrouter', 'OpenRouter', 'api_key'],
+      ['ollama', 'Ollama', 'local'],
+      ['lmstudio', 'LM Studio', 'local'],
+    ];
+    const aiModels: Record<string, string[]> = {
+      openai: ['gpt-4o', 'o3-mini'],
+      anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+      ollama: ['llama3.2:3b'],
+    };
+    const claudeNames: Record<string, string> = {
+      'claude-opus-5-5': 'Claude Opus 5.5',
+      'claude-sonnet-5-5': 'Claude Sonnet 5.5',
+      'claude-haiku-5-5': 'Claude Haiku 5.5',
+    };
+    const aiModelList = (id: string) =>
+      (aiModels[id] ?? ['model-1']).map((model) => ({
+        id: model,
+        name: claudeNames[model] ?? model,
+        recommended: id === 'anthropic',
+      }));
+    const aiInfo = ([id, name, kind]: (typeof aiProviders)[number]) => ({
+      id,
+      name,
+      kind,
+      protocol: id === 'anthropic' ? 'anthropic' : 'openai_compatible',
+      default_base_url: 'http://localhost:11434/v1',
+      key_url: `https://keys.example/${id}`,
+      key_required: kind === 'api_key',
+      has_key: kind === 'api_key' && aiConnected.has(id),
+      base_url: aiBases[id] ?? 'http://localhost:11434/v1',
+      enabled: aiConnected.has(id),
+    });
+    const aiStream = async (args: Record<string, unknown>) => {
+      const channel = args.onEvent as { id: number };
+      const id = `req-${nextChat++}`;
+      const events: unknown[] = ['Hello ', 'from ', 'Amber.'].map((text) => ({
+        type: 'delta',
+        text,
+      }));
+      void (async () => {
+        let index = 0;
+        const send = (message: unknown) => callbacks.get(channel.id)?.({ message, index: index++ });
+        for (const event of events) {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          if (cancelled.has(id)) break;
+          send(event);
+          while (ai.holdStream && !cancelled.has(id)) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+        }
+        const stop = cancelled.has(id) ? 'cancelled' : 'end_turn';
+        send({ type: 'done', usage: null, stop_reason: stop });
+      })();
+      return id;
+    };
 
     const strip = ({ id, title, path, kind }: (typeof catalogue)[number]) => ({
       id,
@@ -125,6 +204,46 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
           if (!doc) throw 'not_found';
           return doc.text;
         }
+        case 'list_providers':
+          return {
+            keychain: ai.keychainUnavailable ? 'unavailable' : 'ok',
+            providers: aiProviders.map(aiInfo),
+          };
+        case 'plugin:opener|open_url':
+          return null;
+        case 'set_api_key': {
+          if (String(args.key).trim().length < 8) throw 'invalid_key_format';
+          aiConnected.add(args.provider as string);
+          return null;
+        }
+        case 'delete_api_key':
+          aiConnected.delete(args.provider as string);
+          if (aiDefault?.provider === args.provider) aiDefault = null;
+          return null;
+        case 'set_base_url':
+          aiBases[args.provider as string] = args.baseUrl as string;
+          return args.baseUrl;
+        case 'test_provider':
+        case 'list_models': {
+          const provider = args.provider as string;
+          if (ai.failing?.[provider]) throw ai.failing[provider];
+          const models = aiModelList(provider);
+          if (cmd === 'list_models') return models;
+          if (aiProviders.find(([id]) => id === provider)?.[2] === 'local')
+            aiConnected.add(provider);
+          return { models: models.length };
+        }
+        case 'get_default_model':
+          return aiDefault;
+        case 'set_default_model':
+          aiDefault = { provider: args.provider as string, model: args.model as string };
+          return null;
+        case 'chat_stream':
+          if (!aiDefault) throw 'no_model';
+          return aiStream(args);
+        case 'cancel_chat':
+          cancelled.add(args.requestId as string);
+          return null;
         default:
           return undefined;
       }
