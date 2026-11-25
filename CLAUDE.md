@@ -23,3 +23,8 @@
 
 ## Skills (`.claude/skills/`)
 `amber-workflow` · `amber-design-system` · `amber-i18n` · `amber-testing`
+
+Vendored (advisory; Amber's rules win, see `.claude/skills/THIRD_PARTY.md`):
+- `impeccable`: critique, audit and polish of a screen before a UI PR; run `critique` or `audit` on new screens and act on findings that fit the design system.
+- `ui-ux-pro-max`: look up UX, accessibility and stack rules (`--domain ux`, `--stack react`).
+- `ponytail` / `ponytail-review`: keep changes small; an extra reviewer lens next to `amber-reviewer`.
