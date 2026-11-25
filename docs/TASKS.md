@@ -9,6 +9,7 @@ One owner per file area. Move items between sections as they progress, and tick 
 - [ ] Library core in Rust: vault, import md/txt/pdf → Markdown notes, SQLite + FTS5 index (RU stemming, KK prefix), search with citation offsets — owner: codex — codex/library-core
 
 ## Next
+- [ ] Native window material (macOS vibrancy, Windows Mica) in the Tauri shell — owner: claude — 
 - [ ] Provider settings + OS keychain — owner: — —
 - [ ] Learning session state machine (Recall → Explain → Connect → Retain) — owner: — —
 

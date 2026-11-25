@@ -1,3 +1,4 @@
+mod scheduler;
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -18,7 +19,11 @@ fn app_info() -> AppInfo {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![app_info])
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            scheduler::get_card_state,
+            scheduler::record_review
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Amber");
 }
