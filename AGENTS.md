@@ -14,7 +14,7 @@ Shared guide for every AI agent (Codex, Claude, others). Read fully each session
 - `src-tauri/` Rust core (storage, FSRS, keychain, providers)
 - `e2e/` Playwright tests · `public/` static app assets (icon)
 - `docs/` index in `docs/README.md`: `TASKS.md`, `design-system.md`, `i18n-review.md`, `architecture/` (library core, review journal), `research/` (reference analysis + notes), `screenshots/`
-- `.claude/` Claude agents and skills · `assets/` brand
+- `.claude/` Claude agents and skills (own `amber-*` skills, plus vendored third-party skills listed in `.claude/skills/THIRD_PARTY.md`) · `assets/` brand
 
 ## Commands (pnpm)
 `dev` · `build` · `preview` · `tauri` · `typecheck` · `lint` · `format` · `test` (vitest) · `test:e2e` (playwright, always `--trace off`) · `check` (typecheck+lint+test)
@@ -27,6 +27,10 @@ Rust: `cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings`
 - Guard Tauri `invoke` (detect Tauri runtime) so the frontend runs in a plain browser.
 - Mono font (JetBrains Mono) for code only; it lacks Kazakh letters.
 - Keep files small and focused; no dead code or speculative abstractions.
+
+## Third-party skills
+- `impeccable` (design critique, audit, polish), `ui-ux-pro-max` (UX and accessibility reference), and `ponytail` (+ `-review`, `-audit`, `-debt`: smallest complete change) are vendored in `.claude/skills/`.
+- They are advisory. On any conflict, AGENTS.md and `docs/design-system.md` win: never create PRODUCT.md, DESIGN.md or other design sources of truth, never add fonts or styles from them, never run anything that downloads code or writes hooks or settings.
 
 ## Testing
 - New logic needs unit tests (vitest). UI flows get Playwright tests. Rust logic gets `cargo test`.
