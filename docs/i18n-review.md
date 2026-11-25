@@ -41,6 +41,10 @@ Register used: polite plural "сіз" form (`-ыңыз`, `-іңіз`), calm and 
 | `graph.tooltip.retained` | {{name}}: {{percent}}% есте | {{name}}: {{percent}}% retained | Short form of "есте сақталған". Reads naturally? |
 | `graph.zoom.fit` | Көрініске сыйғызу | Fit to view | |
 | `graph.node.*` | Шығын функциясы, Кері таралу, Оңтайландырғыш, Шамадан тыс үйрену, Деректер жиыны, Зейін, Эмбеддинг | Loss, Backpropagation, Optimizer, Overfitting, Dataset, Attention, Embedding | ML terms. Common Kazakh forms? |
+| `graph.canvas`, `graph.unlinked`, `graph.large` | Жад графы: {{count}} ұғым; Әзірге байланыссыз; Граф үлкен. Тізімді шолу оңайырақ. | Memory graph with n concepts; Not linked yet; This is a large graph. The list view is easier to scan. | "Байланыссыз" for "not linked"; "шолу" (skim, browse) for "scan". |
+| `graph.empty.*` | Графыңыз дереккөздеріңізден өседі; Кітапханада дереккөзден ұғымдарды табыңыз — әрқайсысы осында түйінге айналады.; Кітапхананы ашу | Your graph grows from your sources; Find concepts in a source in Library; each one becomes a node here.; Open Library | "Түйін" for a graph node; "Кітапхана" for Library (as in the sidebar). |
+| `graph.list.*` | Негіздер; {{n}}-қадам; Негізі: …; {{percent}}% есте; Оқылмаған | Foundations; Step n; Builds on: …; n% retained; Not studied | "Негізі" for "builds on" (what it rests on) is a free rendering; "Негіздер" for the first layer. |
+| `graph.panel.*` | Ұғым туралы; Есте сақтау {{percent}}% · келесі қайталау {{date}}; Негізі; Келесі ұғымдар; Дереккөздер; Үзіндіні ашу | Concept details; Retention n% · next review date; Builds on; Leads to; Sources; Open passage | "Келесі ұғымдар" (next concepts) for "Leads to"; "қайталау уақыты келді" for "due now"; "үзінді" for passage. |
 | `settings.sections.*` | Жалпы, Көрініс, ЖИ модельдері, Құпиялылық, Қолданба туралы | General, Appearance, AI models, Privacy, About | Category list like System Settings. "Көрініс" for Appearance. |
 | `settings.start.*` | Бастапқы бет / Amber ашылатын бет. | Start with / The screen Amber opens on. | |
 | `settings.accent.value` | Янтарь | Amber | "Янтарь" vs "Қылқан ағаш шайыры"; the brand name stays Latin elsewhere. |

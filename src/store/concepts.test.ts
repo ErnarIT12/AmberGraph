@@ -24,6 +24,7 @@ vi.mock('@/lib/api/concepts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/concepts')>()),
   listConcepts: vi.fn(),
   conceptMarks: vi.fn(),
+  conceptMemory: vi.fn(),
   planExtraction: vi.fn(),
   extractConcepts: vi.fn(),
   cancelExtraction: vi.fn(),
@@ -236,6 +237,7 @@ describe('store flow', () => {
     vi.clearAllMocks();
     useConceptsStore.setState({
       concepts: [],
+      memory: {},
       marks: {},
       draft: null,
       extraction: IDLE,
@@ -485,5 +487,50 @@ describe('store flow', () => {
     useConceptsStore.getState().reset();
     expect(mocked.cancelExtraction).toHaveBeenCalledWith('req-1');
     expect(extraction()).toEqual(IDLE);
+  });
+
+  describe('loadMemory', () => {
+    const concept = (id: string): Concept => ({
+      id,
+      title: id,
+      aliases: [],
+      definition: '',
+      requires: [],
+      sources: [],
+      path: `Concepts/${id}.md`,
+    });
+    const row = (id: string, retrievability: number | null) => ({
+      id,
+      retrievability,
+      due: retrievability === null ? null : 1_700_000_000,
+      reviews: retrievability === null ? 0 : 2,
+    });
+
+    it('asks for the ids of the loaded concepts and keys the answer by id', async () => {
+      useConceptsStore.setState({ concepts: [concept('a'), concept('b')] });
+      mocked.conceptMemory.mockResolvedValue([row('a', 0.82), row('b', null)]);
+      await useConceptsStore.getState().loadMemory();
+      expect(mocked.conceptMemory).toHaveBeenCalledWith(['a', 'b']);
+      expect(useConceptsStore.getState().memory).toEqual({
+        a: row('a', 0.82),
+        b: row('b', null),
+      });
+    });
+
+    it('does not ask without concepts, nor outside the desktop app', async () => {
+      await useConceptsStore.getState().loadMemory();
+      expect(mocked.conceptMemory).not.toHaveBeenCalled();
+      useConceptsStore.setState({ concepts: [concept('a')] });
+      mocked.conceptMemory.mockResolvedValue(null);
+      await useConceptsStore.getState().loadMemory();
+      expect(useConceptsStore.getState().memory).toEqual({});
+    });
+
+    it('treats a failed read as all not studied', async () => {
+      useConceptsStore.setState({ concepts: [concept('a')], memory: { a: row('a', 0.5) } });
+      mocked.conceptMemory.mockRejectedValue({ kind: 'invalid_input' });
+      await useConceptsStore.getState().loadMemory();
+      expect(useConceptsStore.getState().memory).toEqual({});
+    });
   });
 });

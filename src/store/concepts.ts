@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import {
   cancelExtraction,
   conceptMarks,
+  conceptMemory,
   discardConceptDraft,
   extractConcepts,
   listConcepts,
@@ -12,6 +13,7 @@ import {
   type Candidate,
   type Concept,
   type ConceptMark,
+  type ConceptMemory,
   type Draft,
   type ExtractEvent,
   type ExtractionPlan,
@@ -211,6 +213,8 @@ const errorCode = (error: unknown): string => (typeof error === 'string' ? error
 
 interface ConceptsState {
   concepts: Concept[];
+  /** Review state per concept id; a concept missing here has not been studied. */
+  memory: Record<string, ConceptMemory>;
   /** Concept passages per document id. */
   marks: Record<string, ConceptMark[]>;
   /** The saved draft of the note being read; null when there is none. */
@@ -219,6 +223,8 @@ interface ConceptsState {
   /** Concepts just added to a note, for the line under its title. */
   added: { documentId: string; count: number } | null;
   loadConcepts: () => Promise<void>;
+  /** Reads the review state of the loaded concepts; a failure leaves them all unstudied. */
+  loadMemory: () => Promise<void>;
   loadMarks: (documentId: string) => Promise<void>;
   loadDraft: (documentId: string) => Promise<void>;
   /** Opens the consent sheet. */
@@ -248,6 +254,7 @@ export const useConceptsStore = create<ConceptsState>((set, get) => {
 
   return {
     concepts: [],
+    memory: {},
     marks: {},
     draft: null,
     extraction: IDLE,
@@ -258,6 +265,16 @@ export const useConceptsStore = create<ConceptsState>((set, get) => {
         set({ concepts: (await listConcepts()) ?? [] });
       } catch {
         set({ concepts: [] });
+      }
+    },
+
+    loadMemory: async () => {
+      const ids = get().concepts.map((concept) => concept.id);
+      try {
+        const rows = ids.length > 0 ? ((await conceptMemory(ids)) ?? []) : [];
+        set({ memory: Object.fromEntries(rows.map((row) => [row.id, row])) });
+      } catch {
+        set({ memory: {} });
       }
     },
 

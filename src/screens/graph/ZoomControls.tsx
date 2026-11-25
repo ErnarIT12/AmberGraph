@@ -8,10 +8,13 @@ const ICON = { size: 16, strokeWidth: 1.6, 'aria-hidden': true } as const;
 /** Floating glass zoom capsule: out, level, in, fit. */
 export function ZoomControls({
   zoom,
+  panned = false,
   onChange,
   className,
 }: {
   zoom: number;
+  /** The canvas was dragged: Fit is still useful at 100%. */
+  panned?: boolean;
   onChange: (zoom: number) => void;
   className?: string;
 }) {
@@ -47,7 +50,7 @@ export function ZoomControls({
           className={button}
           label={t('graph.zoom.fit')}
           icon={<Maximize {...ICON} />}
-          disabled={zoom === ZOOM_FIT}
+          disabled={zoom === ZOOM_FIT && !panned}
           onClick={() => onChange(ZOOM_FIT)}
         />
       </div>
