@@ -1,0 +1,20 @@
+@import 'tailwindcss';
+@import './fonts.css';
+
+/* Design tokens live here (to be expanded by the design-system task). */
+@theme {
+  --font-sans: 'Inter Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --font-serif: 'Literata Variable', Georgia, serif;
+  --color-amber-brand: #ffb000;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-neutral-950 font-sans text-neutral-100 antialiased;
+}

@@ -1,0 +1,23 @@
+{
+  "app": {
+    "title": "Amber",
+    "tagline": "Local-first AI learning"
+  },
+  "home": {
+    "welcome": "Your learning space is getting ready.",
+    "cards_one": "{{count}} card due today",
+    "cards_other": "{{count}} cards due today"
+  },
+  "settings": {
+    "language": "Language"
+  },
+  "info": {
+    "version": "Version {{version}}",
+    "browser": "Running in a browser"
+  },
+  "languages": {
+    "en": "English",
+    "ru": "Русский",
+    "kk": "Қазақша"
+  }
+}

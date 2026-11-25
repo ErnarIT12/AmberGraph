@@ -1,0 +1,43 @@
+use serde::Serialize;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AppInfo {
+    pub name: String,
+    pub version: String,
+}
+
+/// Returns the application name and version from Cargo metadata.
+#[tauri::command]
+fn app_info() -> AppInfo {
+    AppInfo {
+        name: "Amber".to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![app_info])
+        .run(tauri::generate_context!())
+        .expect("error while running Amber");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_info_reports_name_and_version() {
+        let info = app_info();
+        assert_eq!(info.name, "Amber");
+        assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn app_info_serializes_to_expected_shape() {
+        let json = serde_json::to_value(app_info()).unwrap();
+        assert_eq!(json["name"], "Amber");
+        assert!(json["version"].is_string());
+    }
+}

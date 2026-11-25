@@ -1,0 +1,25 @@
+{
+  "app": {
+    "title": "Amber",
+    "tagline": "Локальное обучение с ИИ"
+  },
+  "home": {
+    "welcome": "Ваше пространство для обучения готовится.",
+    "cards_one": "{{count}} карточка на сегодня",
+    "cards_few": "{{count}} карточки на сегодня",
+    "cards_many": "{{count}} карточек на сегодня",
+    "cards_other": "{{count}} карточки на сегодня"
+  },
+  "settings": {
+    "language": "Язык"
+  },
+  "info": {
+    "version": "Версия {{version}}",
+    "browser": "Запущено в браузере"
+  },
+  "languages": {
+    "en": "English",
+    "ru": "Русский",
+    "kk": "Қазақша"
+  }
+}

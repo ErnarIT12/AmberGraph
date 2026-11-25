@@ -1,0 +1,23 @@
+{
+  "app": {
+    "title": "Amber",
+    "tagline": "ЖИ көмегімен жергілікті оқу"
+  },
+  "home": {
+    "welcome": "Оқу кеңістігіңіз дайындалып жатыр.",
+    "cards_one": "Бүгін {{count}} карточка",
+    "cards_other": "Бүгін {{count}} карточка"
+  },
+  "settings": {
+    "language": "Тіл"
+  },
+  "info": {
+    "version": "Нұсқа {{version}}",
+    "browser": "Браузерде іске қосылған"
+  },
+  "languages": {
+    "en": "English",
+    "ru": "Русский",
+    "kk": "Қазақша"
+  }
+}

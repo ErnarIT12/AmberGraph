@@ -1,0 +1,17 @@
+node_modules
+dist
+src-tauri
+pnpm-lock.yaml
+reports
+research_notes
+assets
+README.md
+CONTRIBUTORS.md
+LICENSE
+playwright-report
+test-results
+.claude
+AGENTS.md
+CLAUDE.md
+docs
+.github
