@@ -183,7 +183,11 @@ test('rows, quotes and the keyboard move one selection', async ({ page }) => {
   await expect(marks.nth(1)).toHaveCSS('text-decoration-line', 'underline');
   await expect(marks.nth(0)).toHaveCSS('text-decoration-line', 'none');
 
+  // Hovering a quote does not move the selection; clicking it does.
   await marks.nth(2).hover();
+  await expect(rows.nth(1)).toHaveAttribute('aria-current', 'true');
+  await expect(rows.nth(2)).not.toHaveAttribute('aria-current', 'true');
+  await marks.nth(2).click();
   await expect(rows.nth(2)).toHaveAttribute('aria-current', 'true');
 
   await list.focus();
@@ -239,4 +243,63 @@ test('the panel keeps its buttons on one line in Russian', async ({ page }) => {
   }
   const bounds = await aside.boundingBox();
   expect(bounds?.width).toBe(360);
+});
+
+test('Stop before the first part keeps the draft that was already saved', async ({ page }) => {
+  await openNote(page, { failWith: 'rate_limited', holdBefore: true });
+  await startRun(page);
+  await expect(panel(page).getByRole('alert')).toContainText('Too many requests');
+  await expect(panel(page).getByRole('checkbox')).toHaveCount(1);
+
+  await panel(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(panel(page).getByText('Getting ready…')).toBeVisible();
+  await expect(panel(page).getByRole('checkbox')).toHaveCount(0);
+  await panel(page).getByRole('button', { name: 'Stop' }).click();
+
+  await expect(panel(page).getByRole('button', { name: 'Stop' })).toHaveCount(0);
+  await expect(panel(page).getByRole('checkbox')).toHaveCount(1);
+  await expect(panel(page).getByText('No concepts found in this source.')).toHaveCount(0);
+  await expect(panel(page).getByText('1 of 1 selected')).toBeVisible();
+});
+
+test('Stop before the first part with no draft just closes the panel', async ({ page }) => {
+  await openNote(page, { holdBefore: true });
+  await startRun(page);
+  await expect(panel(page).getByRole('checkbox')).toHaveCount(3);
+  await panel(page).getByRole('button', { name: 'Discard' }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await startRun(page);
+  await expect(panel(page).getByText('Getting ready…')).toBeVisible();
+  await panel(page).getByRole('button', { name: 'Stop' }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(toolbar(page).getByRole('button', { name: 'Find concepts' })).toBeVisible();
+});
+
+test('a part that cannot be read is named in the footer', async ({ page }) => {
+  await openNote(page, { failPart: 1 });
+  await startRun(page);
+  await expect(panel(page).getByText('Part 2 couldn’t be read.')).toBeVisible();
+  await expect(panel(page).getByRole('checkbox')).toHaveCount(2);
+  await expect(panel(page).getByRole('button', { name: 'Add 2 concepts' })).toBeEnabled();
+});
+
+test('focus follows the panel: heading on open, the toolbar button on close, the text after an edit', async ({
+  page,
+}) => {
+  await openNote(page);
+  await startRun(page);
+  await expect(panel(page).getByRole('heading', { name: 'Concepts' })).toBeFocused();
+  const list = panel(page).getByRole('list', { name: 'Suggested concepts' });
+  await expect(list.getByRole('checkbox')).toHaveCount(3);
+
+  await list.getByRole('button', { name: 'Limit', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Limits');
+  await page.keyboard.press('Enter');
+  await expect(list.getByRole('button', { name: 'Limits', exact: true })).toBeFocused();
+  await list.getByRole('button', { name: 'Limits', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(list.getByRole('button', { name: 'Limits', exact: true })).toBeFocused();
+
+  await panel(page).getByRole('button', { name: 'Discard' }).click();
+  await expect(toolbar(page).getByRole('button', { name: 'Find concepts' })).toBeFocused();
 });

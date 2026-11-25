@@ -57,10 +57,9 @@ export function NoteText({
           <mark
             key={index}
             data-mark-id={markId}
-            onMouseEnter={() => onSelect(markId)}
             onClick={() => onSelect(markId)}
             className={cn(
-              'rounded-thumb bg-accent-soft text-fg',
+              'cursor-pointer rounded-thumb bg-accent-soft text-fg',
               markId === selectedId &&
                 'underline decoration-accent decoration-2 underline-offset-2',
             )}

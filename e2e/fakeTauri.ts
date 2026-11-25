@@ -22,13 +22,17 @@ export interface FakeOptions {
   concepts?: {
     /** The run waits after its first part until `cancel_extraction` arrives. */
     hold?: boolean;
+    /** Second and later runs wait before their first part until `cancel_extraction` arrives. */
+    holdBefore?: boolean;
+    /** This part (counted from 0) cannot be read: `part_failed`, no candidates. */
+    failPart?: number;
     /** No default model is chosen: the plan has no provider and the run fails with `no_model`. */
     noModel?: boolean;
     /** The default model runs on this device (Ollama). */
     local?: boolean;
     /** Parts in the plan, instead of one per scripted concept. */
     parts?: number;
-    /** `extract_concepts` rejects with this code after its first part (a draft is kept). */
+    /** The first run rejects with this code after its first part (a draft is kept). */
     failWith?: string;
     /** The library already holds the concepts of `bio`. */
     saved?: boolean;
@@ -314,50 +318,79 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         };
       });
     };
+    let runs = 0;
+    const running = new Set<string>();
     const extract = async (args: Record<string, unknown>) => {
       const documentId = args.documentId as string;
       const requestId = args.requestId as string;
       const channel = args.onEvent as { id: number };
       if (cx.noModel) throw 'no_model';
-      const parts = planFor(documentId).parts;
+      const plan = planFor(documentId);
+      const run = ++runs;
       let index = 0;
       const send = (message: unknown) => callbacks.get(channel.id)?.({ message, index: index++ });
-      const found: Array<ReturnType<typeof candidatesOf>[number]> = [];
       const pause = () => new Promise((resolve) => setTimeout(resolve, 90));
+      const stopped = () => cancelledRuns.has(requestId);
+      const found: Array<ReturnType<typeof candidatesOf>[number]> = [];
+      const failedParts: number[] = [];
+      let skipped = 0;
+      let doneParts = 0;
       let failure: string | null = null;
-      send({ type: 'started', parts });
-      for (let part = 0; part < parts && !cancelledRuns.has(requestId); part++) {
-        await pause();
-        send({ type: 'part', index: part });
-        await pause();
-        const items = candidatesOf(documentId, part);
-        found.push(...items);
-        send({ type: 'candidates', items });
-        if (cx.failWith && part === 0) {
-          failure = cx.failWith;
-          break;
-        }
-        while (cx.hold && part === 0 && !cancelledRuns.has(requestId)) await pause();
-      }
-      const finished = !failure && !cancelledRuns.has(requestId);
-      const skipped = finished && found.length > 0 ? 1 : 0;
-      if (finished) send({ type: 'done', found: found.length, skipped, failed_parts: [] });
-      const draft = {
+      const draftNow = (finished: boolean) => ({
         document_id: documentId,
         candidates: found,
         skipped,
-        parts,
-        failed_parts: [],
+        parts: plan.parts,
+        failed_parts: failedParts,
         finished,
-        provider: planFor(documentId).provider?.id ?? '',
-        model: planFor(documentId).model ?? '',
+        provider: plan.provider?.id ?? '',
+        model: plan.model ?? '',
         created_at: 1,
-      };
-      drafts.set(documentId, draft);
-      if (failure) throw failure;
-      return draft;
+      });
+      running.add(documentId);
+      try {
+        send({ type: 'started', parts: plan.parts });
+        while (cx.holdBefore && run > 1 && !stopped()) await pause();
+        for (let part = 0; part < plan.parts && !stopped(); part++) {
+          await pause();
+          if (stopped()) break;
+          send({ type: 'part', index: part });
+          await pause();
+          if (stopped()) break;
+          if (cx.failPart === part) {
+            failedParts.push(part);
+            send({ type: 'part_failed', index: part, error: 'bad_response' });
+          } else {
+            const items = candidatesOf(documentId, part);
+            found.push(...items);
+            send({ type: 'candidates', items });
+          }
+          doneParts += 1;
+          // Like the backend: the draft is on disk after every part.
+          drafts.set(documentId, draftNow(false));
+          if (cx.failWith && run === 1 && part === 0) {
+            failure = cx.failWith;
+            break;
+          }
+          while (cx.hold && part === 0 && !stopped()) await pause();
+        }
+        if (failure) throw failure;
+        const finished = !stopped();
+        if (finished) {
+          skipped = found.length > 0 ? 1 : 0;
+          send({ type: 'done', found: found.length, skipped, failed_parts: failedParts });
+          drafts.set(documentId, draftNow(true));
+        } else if (doneParts > 0) {
+          drafts.set(documentId, draftNow(false));
+        }
+        // Stopped before any part finished: nothing is saved and an earlier draft stays.
+        return draftNow(finished);
+      } finally {
+        running.delete(documentId);
+      }
     };
     const saveConcepts = (documentId: string, accepted: Array<Record<string, unknown>>) => {
+      if (running.has(documentId)) throw 'busy';
       const doc = catalogue.find((d) => d.id === documentId);
       for (const item of accepted) {
         const anchor = {
@@ -532,6 +565,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         case 'load_concept_draft':
           return drafts.get(args.documentId as string) ?? null;
         case 'discard_concept_draft':
+          if (running.has(args.documentId as string)) throw 'busy';
           drafts.delete(args.documentId as string);
           return null;
         case 'save_concepts':

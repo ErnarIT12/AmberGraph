@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { TextField } from '@/components/ui/TextField';
 import { cn } from '@/lib/cn';
 
@@ -34,10 +34,21 @@ export function InlineEdit({
   const [text, setText] = useState(value);
   // Esc and Enter unmount the field, which can also blur it: only the first outcome counts.
   const finished = useRef(false);
+  // After Enter or Esc, focus goes back to the text so keyboard users keep their place.
+  const trigger = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+
+  useEffect(() => {
+    if (!editing && refocus.current) {
+      refocus.current = false;
+      trigger.current?.focus();
+    }
+  }, [editing]);
 
   if (!editing) {
     return (
       <button
+        ref={trigger}
         type="button"
         title={hint}
         onClick={() => {
@@ -52,9 +63,10 @@ export function InlineEdit({
     );
   }
 
-  const finish = (commit: boolean) => {
+  const finish = (commit: boolean, byKey = false) => {
     if (finished.current) return;
     finished.current = true;
+    refocus.current = byKey;
     setEditing(false);
     const next = text.trim();
     if (commit && next && next !== value) onCommit(next);
@@ -69,10 +81,10 @@ export function InlineEdit({
     onKeyDown: (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        finish(false);
+        finish(false, true);
       } else if (event.key === 'Enter' && !(multiline && event.shiftKey)) {
         event.preventDefault();
-        finish(true);
+        finish(true, true);
       }
     },
   };

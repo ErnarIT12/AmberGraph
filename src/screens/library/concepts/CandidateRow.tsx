@@ -39,8 +39,14 @@ export function CandidateRow({
       ref={ref}
       data-key={candidate.key}
       aria-current={selected || undefined}
-      className={cn('animate-pop-in', selected && 'bg-active')}
+      className={cn('relative animate-pop-in', selected && 'bg-active')}
     >
+      {selected && (
+        <span
+          aria-hidden="true"
+          className="absolute inset-y-2 left-1.5 w-0.5 rounded-full bg-accent"
+        />
+      )}
       <div
         onClick={onSelect}
         className="mx-4 flex min-h-11 items-start gap-3 border-b-[0.5px] border-border-subtle py-3"

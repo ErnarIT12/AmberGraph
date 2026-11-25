@@ -14,6 +14,7 @@ import {
   renames,
   rewriteRequires,
   selectedCount,
+  titleKey,
   toggleItem,
   useConceptsStore,
   type Extraction,
@@ -183,9 +184,27 @@ describe('accepted concepts', () => {
       ],
     });
     state = editItem(state, 'a', { title: 'Хлорофилл' });
-    expect([...renames(state.items)]).toEqual([['Chlorophyll', 'Хлорофилл']]);
+    expect([...renames(state.items)]).toEqual([['chlorophyll', 'Хлорофилл']]);
     expect(acceptedConcepts(state.items)[1].requires).toEqual(['Хлорофилл', 'Light']);
     expect(rewriteRequires(['x'], new Map())).toEqual(['x']);
+  });
+});
+
+describe('title keys', () => {
+  it('match titles the way the backend does', () => {
+    expect(titleKey('  Ёлка — «Зелёная»!  ')).toBe('елка зеленая');
+    expect(titleKey('COVID-19')).toBe('covid 19');
+  });
+
+  it('lets a rename reach requires written in another case or spelling', () => {
+    let state = running({
+      items: [
+        newItem(cand('a', { title: 'Photosynthesis' })),
+        newItem(cand('b', { requires: ['photosynthesis', 'Photo-synthesis'] })),
+      ],
+    });
+    state = editItem(state, 'a', { title: 'Фотосинтез' });
+    expect(acceptedConcepts(state.items)[1].requires).toEqual(['Фотосинтез', 'Photo-synthesis']);
   });
 });
 
@@ -346,6 +365,119 @@ describe('store flow', () => {
     useConceptsStore.getState().openDraft();
     expect(extraction()).toMatchObject({ status: 'review', documentId: 'doc' });
     expect(extraction().items).toHaveLength(2);
+  });
+
+  const startRun = async (reply: () => Promise<Draft>) => {
+    mocked.planExtraction.mockResolvedValue(plan);
+    await useConceptsStore.getState().plan('doc');
+    mocked.extractConcepts.mockImplementation(reply);
+    await useConceptsStore.getState().start();
+  };
+
+  it('stopping before any part finished shows the earlier draft instead of an empty list', async () => {
+    mocked.loadConceptDraft.mockResolvedValue(draftOf([cand('old')]));
+    await startRun(async () => draftOf([], { finished: false }));
+    expect(extraction().status).toBe('review');
+    expect(extraction().items.map((i) => i.candidate.key)).toEqual(['old']);
+    expect(extraction().finished).toBe(true);
+  });
+
+  it('stopping before any part finished with no draft closes the panel', async () => {
+    mocked.loadConceptDraft.mockResolvedValue(null);
+    await startRun(async () => draftOf([], { finished: false }));
+    expect(extraction()).toEqual(IDLE);
+    expect(useConceptsStore.getState().draft).toBeNull();
+  });
+
+  it('a finished run with no candidates is an empty review that can be discarded', async () => {
+    await startRun(async () => draftOf([], { finished: true }));
+    expect(extraction()).toMatchObject({ status: 'review', finished: true, items: [] });
+  });
+
+  it('dismiss closes the panel and keeps the draft', () => {
+    useConceptsStore.setState({
+      draft: draftOf([cand('a')]),
+      extraction: running({ status: 'review', items: [newItem(cand('a'))] }),
+    });
+    useConceptsStore.getState().dismiss();
+    expect(extraction()).toEqual(IDLE);
+    expect(useConceptsStore.getState().draft).not.toBeNull();
+    expect(mocked.discardConceptDraft).not.toHaveBeenCalled();
+  });
+
+  it('a draft load that resolves after the run started does not replace its state', async () => {
+    let late: (draft: Draft | null) => void = () => undefined;
+    mocked.loadConceptDraft.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    const loading = useConceptsStore.getState().loadDraft('doc');
+    await startRun(async () => draftOf([cand('a')]));
+    late(draftOf([cand('stale')]));
+    await loading;
+    expect(useConceptsStore.getState().draft?.candidates.map((c) => c.key)).toEqual(['a']);
+  });
+
+  it('a save that resolves after the reader moved to another note leaves that note alone', async () => {
+    useConceptsStore.setState({
+      extraction: running({ status: 'review', items: [newItem(cand('a'))] }),
+    });
+    let finish: (concepts: Concept[]) => void = () => undefined;
+    mocked.saveConcepts.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const saving = useConceptsStore.getState().save();
+    useConceptsStore.setState({
+      extraction: { ...IDLE, status: 'review', documentId: 'other', items: [newItem(cand('z'))] },
+    });
+    finish([]);
+    await saving;
+    expect(extraction()).toMatchObject({ documentId: 'other', status: 'review' });
+    expect(extraction().items).toHaveLength(1);
+    expect(useConceptsStore.getState().added).toBeNull();
+    expect(mocked.conceptMarks).toHaveBeenCalledWith('doc');
+  });
+
+  it('a failing save for a note that was left does not touch the new one', async () => {
+    useConceptsStore.setState({
+      extraction: running({ status: 'review', items: [newItem(cand('a'))] }),
+    });
+    let fail: (error: string) => void = () => undefined;
+    mocked.saveConcepts.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    const saving = useConceptsStore.getState().save();
+    useConceptsStore.setState({ extraction: IDLE });
+    fail('io');
+    await saving;
+    expect(extraction()).toEqual(IDLE);
+  });
+
+  it('ignores a second save while one is in flight', async () => {
+    useConceptsStore.setState({
+      extraction: running({ status: 'review', items: [newItem(cand('a'))] }),
+    });
+    let finish: (concepts: Concept[]) => void = () => undefined;
+    mocked.saveConcepts.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const first = useConceptsStore.getState().save();
+    await useConceptsStore.getState().save();
+    finish([]);
+    await first;
+    expect(mocked.saveConcepts).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not save while the run is still going', async () => {
+    useConceptsStore.setState({
+      extraction: running({ items: [newItem(cand('a'))] }),
+    });
+    await useConceptsStore.getState().save();
+    expect(mocked.saveConcepts).not.toHaveBeenCalled();
+  });
+
+  it('shows a busy refusal from save or discard and keeps the review', async () => {
+    useConceptsStore.setState({
+      extraction: running({ status: 'review', items: [newItem(cand('a'))] }),
+    });
+    mocked.saveConcepts.mockRejectedValue('busy');
+    await useConceptsStore.getState().save();
+    expect(extraction()).toMatchObject({ status: 'review', error: 'busy' });
+    mocked.discardConceptDraft.mockRejectedValue('busy');
+    await useConceptsStore.getState().discard();
+    expect(extraction()).toMatchObject({ status: 'review', error: 'busy' });
+    expect(extraction().items).toHaveLength(1);
   });
 
   it('reset stops a running request', () => {

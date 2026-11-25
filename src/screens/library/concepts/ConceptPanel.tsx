@@ -1,4 +1,4 @@
-import { useId, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { conceptErrorKey } from '@/lib/api/concepts';
@@ -32,15 +32,20 @@ function Progress({ part, parts, label }: { part: number; parts: number; label: 
 export function ConceptPanel() {
   const { t } = useTranslation();
   const headingId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const extraction = useConceptsStore((s) => s.extraction);
-  const { stop, toggle, edit, select, save, discard, start } = useConceptsStore.getState();
-  const { status, items, parts, part, skipped, failedParts, selectedKey, error } = extraction;
+  const { stop, toggle, edit, select, save, discard, dismiss, start } = useConceptsStore.getState();
+  const { status, items, parts, part, skipped, failedParts, selectedKey, error, finished } =
+    extraction;
 
   const running = status === 'running';
   const busy = running || status === 'saving';
   const selected = selectedCount(items);
   const renamed = renames(items);
   const empty = status === 'review' && items.length === 0 && !error;
+
+  // Opening the panel moves focus into it, so keyboard and screen-reader users land on it.
+  useEffect(() => headingRef.current?.focus(), []);
 
   const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
     if (event.target !== event.currentTarget || items.length === 0) return;
@@ -67,7 +72,12 @@ export function ConceptPanel() {
     >
       <header className="px-4 pb-3 pt-(--toolbar-h)">
         <div className="flex items-baseline gap-2">
-          <h2 id={headingId} className="text-headline text-fg">
+          <h2
+            id={headingId}
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-headline text-fg outline-none"
+          >
             {t('concepts.panel.title')}
           </h2>
           {items.length > 0 && <span className="text-callout text-fg-muted">{items.length}</span>}
@@ -104,7 +114,10 @@ export function ConceptPanel() {
         {empty && (
           <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
             <p className="text-body text-fg-muted">{t('concepts.panel.empty')}</p>
-            <Button onClick={() => void discard()}>{t('common.close')}</Button>
+            {/* A finished run with nothing in it has no use as a draft; any other draft stays. */}
+            <Button onClick={() => void (finished ? discard() : dismiss())}>
+              {t('common.close')}
+            </Button>
           </div>
         )}
         {items.length > 0 && (

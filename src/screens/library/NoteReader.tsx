@@ -25,6 +25,8 @@ export function NoteReader({ note }: { note: OpenNote }) {
   const { t } = useTranslation();
   const closeNote = useLibraryStore((s) => s.closeNote);
   const articleRef = useRef<HTMLElement>(null);
+  const findRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
   const [flashId, setFlashId] = useState<string | null>(null);
 
   const extraction = useConceptsStore((s) => s.extraction);
@@ -76,6 +78,12 @@ export function NoteReader({ note }: { note: OpenNote }) {
     articleRef.current?.querySelector('[data-citation]')?.scrollIntoView?.({ block: 'center' });
   }, [view]);
 
+  // When the panel closes (added, discarded, dismissed), focus returns to the toolbar button.
+  useEffect(() => {
+    if (wasOpen.current && !panelOpen) findRef.current?.focus();
+    wasOpen.current = panelOpen;
+  }, [panelOpen]);
+
   // Choosing a row brings its passage into view; choosing a passage only moves the list.
   useEffect(() => {
     if (panelOpen && selectedKey && selectOrigin === 'row') {
@@ -109,6 +117,7 @@ export function NoteReader({ note }: { note: OpenNote }) {
         </ToolbarButton>
         {canFind && (
           <Button
+            ref={findRef}
             icon={<ScanText size={16} strokeWidth={1.6} aria-hidden="true" />}
             onClick={() => {
               const { openDraft, plan } = useConceptsStore.getState();

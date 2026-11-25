@@ -44,6 +44,8 @@ export interface Extraction {
   failedParts: number[];
   selectedKey: string | null;
   selectOrigin: SelectOrigin;
+  /** The list shown is a run that ran to the end (not stopped, not failed). */
+  finished: boolean;
   /** An error code from the backend. */
   error: string | null;
 }
@@ -60,6 +62,7 @@ export const IDLE: Extraction = {
   failedParts: [],
   selectedKey: null,
   selectOrigin: 'row',
+  finished: false,
   error: null,
 };
 
@@ -112,6 +115,7 @@ export function mergeDraft(state: Extraction, draft: Draft): Extraction {
     parts: draft.parts,
     skipped: draft.skipped,
     failedParts: draft.failed_parts,
+    finished: draft.finished,
     selectedKey: selected ? state.selectedKey : null,
   };
 }
@@ -141,19 +145,39 @@ export const editItem = (
 export const selectedCount = (items: ReviewItem[]): number =>
   items.filter((item) => item.checked).length;
 
-/** Old title to new title for every candidate the user renamed. */
+/**
+ * Matches titles the way the backend does: lower case, `ё` as `е`, letters and digits only,
+ * single spaces between words.
+ */
+export function titleKey(title: string): string {
+  return title
+    .toLowerCase()
+    .replaceAll('ё', 'е')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+/** Title key of the old title to the new title, for every candidate the user renamed. */
 export function renames(items: ReviewItem[]): Map<string, string> {
   const map = new Map<string, string>();
   for (const { candidate, title } of items) {
     const renamed = title.trim();
-    if (renamed && renamed !== candidate.title) map.set(candidate.title, renamed);
+    if (renamed && renamed !== candidate.title) map.set(titleKey(candidate.title), renamed);
   }
   return map;
 }
 
 /** `requires` titles with renamed ones swapped for their new title, without repeats. */
 export function rewriteRequires(requires: string[], map: Map<string, string>): string[] {
-  return [...new Set(requires.map((title) => map.get(title) ?? title))];
+  const seen = new Set<string>();
+  return requires
+    .map((title) => map.get(titleKey(title)) ?? title)
+    .filter((title) => {
+      const key = titleKey(title);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 }
 
 /** What `save_concepts` gets: the checked candidates, with the user's edits. */
@@ -204,6 +228,8 @@ interface ConceptsState {
   start: () => Promise<void>;
   stop: () => Promise<void>;
   openDraft: () => void;
+  /** Closes the panel and leaves any saved draft alone. */
+  dismiss: () => void;
   toggle: (key: string) => void;
   edit: (key: string, patch: Partial<Pick<ReviewItem, 'title' | 'definition'>>) => void;
   select: (key: string | null, origin?: SelectOrigin) => void;
@@ -278,14 +304,25 @@ export const useConceptsStore = create<ConceptsState>((set, get) => {
       if (!documentId || !plan?.model || (status !== 'planning' && status !== 'error')) return;
       const requestId = crypto.randomUUID();
       const current = () => get().extraction.requestId === requestId;
+      // A draft load that began before this run must not overwrite it.
+      draftSeq += 1;
       set({
         extraction: { ...IDLE, status: 'running', documentId, requestId, plan, parts: plan.parts },
       });
       try {
-        const draft = await extractConcepts(documentId, requestId, (event) => {
+        let draft = await extractConcepts(documentId, requestId, (event) => {
           if (current()) setExtraction((s) => applyEvent(s, event));
         });
         if (!current()) return;
+        if (draft && !draft.finished && draft.candidates.length === 0) {
+          // Stopped before any part finished: the backend kept the earlier draft, if any.
+          draft = await loadConceptDraft(documentId).catch(() => null);
+          if (!current()) return;
+          if (!draft) {
+            set({ extraction: IDLE, draft: null });
+            return;
+          }
+        }
         setExtraction((s) => ({ ...(draft ? mergeDraft(s, draft) : s), status: 'review' }));
         set({ draft });
       } catch (error) {
@@ -311,23 +348,32 @@ export const useConceptsStore = create<ConceptsState>((set, get) => {
       if (draft) set({ added: null, extraction: fromDraft(draft) });
     },
 
+    dismiss: () => set({ extraction: IDLE }),
+
     toggle: (key) => setExtraction((s) => toggleItem(s, key)),
     edit: (key, patch) => setExtraction((s) => editItem(s, key, patch)),
     select: (key, origin = 'row') =>
       setExtraction((s) => ({ ...s, selectedKey: key, selectOrigin: origin })),
 
     save: async () => {
-      const { documentId, items } = get().extraction;
+      const { documentId, items, status } = get().extraction;
       const accepted = acceptedConcepts(items);
       if (!documentId || accepted.length === 0) return;
+      if (status !== 'review' && status !== 'error') return;
       setExtraction((s) => ({ ...s, status: 'saving', error: null }));
+      const sameNote = () => get().extraction.documentId === documentId;
       try {
         await saveConcepts(documentId, accepted);
       } catch (error) {
-        setExtraction((s) => ({ ...s, status: 'review', error: errorCode(error) }));
+        if (sameNote()) {
+          setExtraction((s) => ({ ...s, status: 'review', error: errorCode(error) }));
+        }
         return;
       }
-      set({ extraction: IDLE, draft: null, added: { documentId, count: accepted.length } });
+      if (sameNote()) {
+        set({ extraction: IDLE, draft: null, added: { documentId, count: accepted.length } });
+      }
+      // The concepts were saved even if the reader has moved on.
       await Promise.all([get().loadConcepts(), get().loadMarks(documentId)]);
     },
 
@@ -337,10 +383,12 @@ export const useConceptsStore = create<ConceptsState>((set, get) => {
       try {
         await discardConceptDraft(documentId);
       } catch (error) {
-        setExtraction((s) => ({ ...s, error: errorCode(error) }));
+        if (get().extraction.documentId === documentId) {
+          setExtraction((s) => ({ ...s, error: errorCode(error) }));
+        }
         return;
       }
-      set({ extraction: IDLE, draft: null });
+      if (get().extraction.documentId === documentId) set({ extraction: IDLE, draft: null });
     },
 
     reset: () => {
