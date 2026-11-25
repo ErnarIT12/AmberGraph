@@ -1,13 +1,18 @@
-import { ChevronRight, PanelLeft, PanelRight, Search } from 'lucide-react';
+import { PanelLeft, PanelRight, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/ui/IconButton';
 import { Shortcut } from '@/components/ui/Kbd';
+import { cn } from '@/lib/cn';
 import { modKeyLabel } from '@/lib/platform';
 import { useAppStore } from '@/store/app';
 
-const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const;
+const ICON = { size: 16, strokeWidth: 1.6, 'aria-hidden': true } as const;
 
-export function Header() {
+/**
+ * Unified title bar floating over the content. Transparent at rest; once the content scrolls
+ * beneath it, it blurs it and shows a hairline.
+ */
+export function Toolbar({ scrolled }: { scrolled: boolean }) {
   const { t } = useTranslation();
   const route = useAppStore((s) => s.route);
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
@@ -18,7 +23,15 @@ export function Header() {
   const mod = modKeyLabel();
 
   return (
-    <header className="flex h-(--header-h) shrink-0 items-center gap-1 border-b border-border-subtle bg-panel px-2">
+    <header
+      data-scrolled={scrolled}
+      className={cn(
+        'absolute inset-x-0 top-0 z-10 flex h-(--toolbar-h) items-center gap-1 px-3 transition-[background-color,border-color,backdrop-filter] duration-200 ease-out',
+        scrolled
+          ? 'border-b-[0.5px] border-border-subtle bg-[color-mix(in_srgb,var(--pane-bg)_72%,transparent)] backdrop-blur-xl'
+          : 'border-b-[0.5px] border-transparent',
+      )}
+    >
       <IconButton
         label={t('header.sidebar.toggle')}
         shortcut={[mod, '\\']}
@@ -26,23 +39,13 @@ export function Header() {
         aria-pressed={sidebarOpen}
         onClick={toggleSidebar}
       />
-      <nav aria-label={t('header.breadcrumb')} className="ml-1 min-w-0">
-        <ol className="flex items-center gap-1 text-sm">
-          <li className="text-fg-faint">{t('app.title')}</li>
-          <li aria-hidden="true" className="text-fg-faint">
-            <ChevronRight size={14} strokeWidth={1.75} />
-          </li>
-          <li aria-current="page" className="truncate font-medium text-fg">
-            {t(`nav.${route}`)}
-          </li>
-        </ol>
-      </nav>
-      <div className="ml-auto flex items-center gap-1">
+      <p className="ml-1.5 min-w-0 truncate text-title3 text-fg">{t(`nav.${route}`)}</p>
+      <div className="ml-auto flex items-center gap-1.5">
         <button
           type="button"
           onClick={() => setPaletteOpen(true)}
           aria-label={t('header.palette.open')}
-          className="focus-ring flex h-7 items-center gap-2 rounded-control border border-border bg-elevated pl-2 pr-1 text-sm text-fg-muted transition-colors duration-150 ease-out hover:border-border-strong hover:text-fg"
+          className="focus-ring flex h-7 items-center gap-2 rounded-full border-[0.5px] border-border bg-elevated pl-2.5 pr-1.5 text-body text-fg-muted shadow-card transition-colors duration-150 ease-out hover:bg-hover"
         >
           <Search {...ICON} size={14} />
           <span className="hidden sm:inline">{t('header.palette.label')}</span>

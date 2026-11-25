@@ -7,8 +7,8 @@ import { ProvidersSection } from './settings/ProvidersSection';
 export function Settings() {
   const { t } = useTranslation();
   return (
-    <div className="mx-auto flex w-full max-w-[760px] flex-col gap-8 px-6 pb-12 pt-6">
-      <h1 className="text-xl font-semibold tracking-tight text-fg">{t('nav.settings')}</h1>
+    <div className="mx-auto flex w-full max-w-[680px] flex-col gap-7 px-8 pb-12 pt-6">
+      <h1 className="text-largetitle text-fg">{t('nav.settings')}</h1>
       <GeneralSection />
       <ProvidersSection />
       <PrivacySection />

@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 });
 
-test('ribbon navigates through all five screens', async ({ page }) => {
+test('sidebar rows navigate through all five screens', async ({ page }) => {
   const screens: Array<[string, RegExp]> = [
     ['Library', /your library is empty/i],
     ['Review', /nothing due/i],
@@ -36,29 +36,37 @@ test('language switches to Russian and Kazakh from Settings', async ({ page }) =
   await page.getByRole('radio', { name: 'Қазақша' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Баптаулар');
   await expect(page.locator('html')).toHaveAttribute('lang', 'kk');
-  await expect(page.getByRole('contentinfo')).toContainText('KZ');
+  await expect(page.getByRole('complementary', { name: 'Бүйір тақта' })).toContainText(
+    'Тек жергілікті',
+  );
 });
 
-test('status bar language button cycles EN, RU, KZ', async ({ page }) => {
-  const bar = page.getByRole('contentinfo');
-  await expect(bar).toContainText('EN');
-  await bar.getByRole('button', { name: /^EN/ }).click();
-  await expect(bar).toContainText('RU');
-  await bar.getByRole('button', { name: /^RU/ }).click();
-  await expect(bar).toContainText('KZ');
+test('the status bar is gone; privacy and provider live in the sidebar', async ({ page }) => {
+  await expect(page.getByRole('contentinfo')).toHaveCount(0);
+  const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
+  await expect(sidebar).toContainText('Local only');
+  await expect(sidebar).toContainText('No AI connected');
 });
 
-test('theme toggle sets data-theme on <html>', async ({ page }) => {
+test('appearance follows the system by default and can be set from Settings', async ({ page }) => {
   const html = page.locator('html');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.reload();
   await expect(html).toHaveAttribute('data-theme', 'dark');
+
   await nav(page, 'Settings').click();
   await page.getByRole('radio', { name: 'Light' }).click();
   await expect(html).toHaveAttribute('data-theme', 'light');
   await page.reload();
   await expect(html).toHaveAttribute('data-theme', 'light');
+
   await nav(page, 'Settings').click();
   await page.getByRole('radio', { name: 'Dark' }).click();
   await expect(html).toHaveAttribute('data-theme', 'dark');
+
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.getByRole('radio', { name: 'Auto' }).click();
+  await expect(html).toHaveAttribute('data-theme', 'light');
 });
 
 test('Ctrl+K opens the command palette and runs a command', async ({ page }) => {
@@ -80,7 +88,7 @@ test('Ctrl+\\ collapses and restores the sidebar', async ({ page }) => {
   await expect(sidebar).toBeVisible();
 });
 
-test('right panel is collapsed by default and toggles from the header', async ({ page }) => {
+test('right panel is collapsed by default and toggles from the toolbar', async ({ page }) => {
   const panel = page.getByRole('complementary', { name: 'Sources & context' });
   await expect(panel).toBeHidden();
   await page.getByRole('button', { name: 'Toggle right panel' }).click();

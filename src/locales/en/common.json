@@ -25,39 +25,26 @@
     }
   },
   "theme": {
-    "dark": "Dark",
     "light": "Light",
-    "system": "System"
-  },
-  "ribbon": {
-    "label": "Main navigation"
+    "dark": "Dark",
+    "system": "Auto"
   },
   "sidebar": {
     "label": "Sidebar",
-    "home": {
-      "recent": "Recent",
-      "recentEmpty": "No sessions yet",
-      "notebooks": "Notebooks",
-      "notebooksEmpty": "No notebooks yet",
-      "openLibrary": "Open Library"
+    "nav": "Main navigation",
+    "section": {
+      "learn": "Learn",
+      "materials": "Materials"
     },
-    "library": {
-      "notebooks": "Notebooks",
-      "empty": "No notebooks yet. Imported files will be grouped here."
-    },
-    "review": {
-      "queue": "Queue",
-      "empty": "Nothing due today"
-    },
-    "graph": {
-      "concepts": "Concepts"
-    },
-    "settings": {
-      "sections": "Sections"
+    "notebooksEmpty": "No notebooks yet",
+    "status": {
+      "local": "Local only",
+      "localHint": "Nothing leaves this device",
+      "provider": "No AI connected",
+      "providerHint": "Open settings to connect an AI model"
     }
   },
   "header": {
-    "breadcrumb": "Breadcrumb",
     "sidebar": {
       "toggle": "Toggle sidebar"
     },
@@ -66,31 +53,13 @@
     },
     "palette": {
       "open": "Open command palette",
-      "label": "Commands"
+      "label": "Search"
     }
   },
   "rightPanel": {
     "title": "Sources & context",
     "close": "Close panel",
     "empty": "Sources, citations and context for your current session will appear here."
-  },
-  "statusbar": {
-    "label": "Status bar",
-    "provider": {
-      "none": "No AI connected",
-      "hint": "Open settings to connect an AI model"
-    },
-    "flow": {
-      "local": "Local only",
-      "hint": "Nothing leaves this device"
-    },
-    "cost": {
-      "label": "Session cost"
-    },
-    "language": {
-      "label": "{{code}}: interface language is {{name}}",
-      "hint": "Switch to {{name}}"
-    }
   },
   "palette": {
     "title": "Command palette",
@@ -223,14 +192,14 @@
       "hint": "Applies right away and is remembered."
     },
     "theme": {
-      "label": "Theme",
-      "hint": "System follows your operating system."
+      "label": "Appearance",
+      "hint": "Auto follows your operating system."
     },
     "providers": {
-      "title": "AI providers",
+      "title": "AI models",
       "intro": "Connect the model you prefer. Amber has no built-in key and works without one. Provider setup arrives soon.",
       "keychain": "API keys will be stored in your operating system keychain, never in files or app settings.",
-      "connect": "Connect",
+      "connect": "Connect…",
       "status": {
         "none": "Not configured"
       },
@@ -255,7 +224,8 @@
       },
       "gigachat": {
         "desc": "GigaChat from Sber with your own credentials."
-      }
+      },
+      "cost": "Session cost"
     },
     "privacy": {
       "title": "Privacy",
@@ -265,7 +235,7 @@
       },
       "cloud": {
         "title": "Cloud models see only what you ask",
-        "body": "If you connect a cloud provider, Amber sends your question and the excerpts needed to answer it to that provider. The status bar always shows where your data goes. With a local model nothing is sent."
+        "body": "If you connect a cloud provider, Amber sends your question and the excerpts needed to answer it to that provider. The sidebar always shows where your data goes. With a local model nothing is sent."
       },
       "keys": {
         "title": "Keys are kept in the keychain",
@@ -275,11 +245,11 @@
     "about": {
       "title": "About",
       "copyright": "© 2026 Ernar and the Amber contributors",
-      "license": "License: {{name}}"
+      "license": "License",
+      "version": "Version"
     }
   },
   "info": {
-    "version": "Version {{version}}",
     "browser": "Running in a browser"
   }
 }

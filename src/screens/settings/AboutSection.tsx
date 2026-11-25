@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Wordmark } from '@/components/brand/Wordmark';
-import { Card } from '@/components/ui/Card';
+import { LogoMark } from '@/components/brand/LogoMark';
 import { safeInvoke, type AppInfo } from '@/lib/tauri';
 import { version as packageVersion } from '../../../package.json';
-import { SettingsSection } from './parts';
+import { RowValue, SettingRow, SettingsSection } from './parts';
 
 /** Version from the Tauri `app_info` command, falling back to package.json in a browser. */
 function useAppVersion(): { version: string; native: boolean } {
@@ -25,19 +24,24 @@ export function AboutSection() {
   const { t } = useTranslation();
   const { version, native } = useAppVersion();
   return (
-    <SettingsSection id="about" title={t('settings.about.title')}>
-      <Card className="flex flex-col gap-3 p-4">
-        <Wordmark size={28} />
-        <p className="text-sm text-fg-muted">{t('app.tagline')}</p>
-        <div className="flex flex-col gap-1 text-sm">
-          <p className="text-fg" data-testid="app-version">
-            {t('info.version', { version })}
-            {!native && <span className="ml-2 text-fg-faint">· {t('info.browser')}</span>}
-          </p>
-          <p className="text-fg-muted">{t('settings.about.license', { name: 'AGPL-3.0' })}</p>
-        </div>
-        <p className="text-xs text-fg-faint">{t('settings.about.copyright')}</p>
-      </Card>
+    <SettingsSection
+      id="about"
+      title={t('settings.about.title')}
+      footer={t('settings.about.copyright')}
+    >
+      <SettingRow
+        label={t('app.title')}
+        hint={t('app.tagline')}
+        icon={<LogoMark size={28} decorative />}
+      />
+      <SettingRow label={t('settings.about.version')} hint={native ? undefined : t('info.browser')}>
+        <RowValue>
+          <span data-testid="app-version">{version}</span>
+        </RowValue>
+      </SettingRow>
+      <SettingRow label={t('settings.about.license')}>
+        <RowValue>AGPL-3.0</RowValue>
+      </SettingRow>
     </SettingsSection>
   );
 }

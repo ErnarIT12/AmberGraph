@@ -25,7 +25,7 @@ export function Review() {
         description={t('review.empty.body')}
       />
       <section aria-labelledby="review-loop" className="@container w-full">
-        <h2 id="review-loop" className="meta-label mb-2 px-1">
+        <h2 id="review-loop" className="section-label mb-2 px-1">
           {t('review.loop.title')}
         </h2>
         <ol className="grid grid-cols-2 gap-3 @3xl:grid-cols-4">
@@ -38,15 +38,15 @@ export function Review() {
                   </span>
                   <span
                     aria-hidden="true"
-                    className="text-xs font-medium tabular-nums text-fg-faint"
+                    className="text-callout font-medium tabular-nums text-fg-faint"
                   >
                     {index + 1}
                   </span>
                 </div>
-                <h3 className="mt-3 text-sm font-semibold text-fg">
+                <h3 className="mt-3 text-body font-semibold text-fg">
                   {t(`review.loop.${key}.title`)}
                 </h3>
-                <p className="mt-1 text-xs text-fg-muted">{t(`review.loop.${key}.body`)}</p>
+                <p className="mt-1 text-callout text-fg-muted">{t(`review.loop.${key}.body`)}</p>
               </Card>
             </li>
           ))}

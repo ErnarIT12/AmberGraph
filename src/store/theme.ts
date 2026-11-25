@@ -4,7 +4,7 @@ export type ThemeMode = 'dark' | 'light' | 'system';
 export type ResolvedTheme = 'dark' | 'light';
 
 export const THEME_STORAGE_KEY = 'amber.theme';
-export const THEME_MODES: readonly ThemeMode[] = ['dark', 'light', 'system'];
+export const THEME_MODES: readonly ThemeMode[] = ['light', 'dark', 'system'];
 
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
@@ -19,7 +19,7 @@ export function readStoredMode(): ThemeMode {
   } catch {
     /* storage unavailable */
   }
-  return 'dark';
+  return 'system';
 }
 
 function storeMode(mode: ThemeMode): void {

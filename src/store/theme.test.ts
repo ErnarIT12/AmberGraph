@@ -40,9 +40,10 @@ describe('theme store', () => {
     expect(readStoredMode()).toBe('light');
   });
 
-  it('falls back to dark for unknown stored values', () => {
+  it('follows the system for unknown or missing stored values', () => {
+    expect(readStoredMode()).toBe('system');
     localStorage.setItem(THEME_STORAGE_KEY, 'purple');
-    expect(readStoredMode()).toBe('dark');
+    expect(readStoredMode()).toBe('system');
   });
 
   it('keeps working when localStorage throws', () => {
@@ -54,7 +55,7 @@ describe('theme store', () => {
     });
     expect(() => useThemeStore.getState().setMode('light')).not.toThrow();
     expect(document.documentElement.dataset.theme).toBe('light');
-    expect(readStoredMode()).toBe('dark');
+    expect(readStoredMode()).toBe('system');
     vi.restoreAllMocks();
   });
 

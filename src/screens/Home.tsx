@@ -1,64 +1,35 @@
 import { useId, useState, type FormEvent } from 'react';
-import { ArrowRight, ChevronRight, Info } from 'lucide-react';
+import { CalendarCheck, ChevronRight, Info, Network, Sparkles, TrendingUp } from 'lucide-react';
+import type { ComponentType } from 'react';
+import type { LucideProps } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Logo } from '@/components/brand/Logo';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { Input } from '@/components/ui/Input';
+import { Group, GroupHeader, GroupRow } from '@/components/ui/Group';
 import { cn } from '@/lib/cn';
 import { useAppStore, type Route } from '@/store/app';
 
-/** Faint amber halo and thin astrolabe rings echoing the logo. Decorative, Home only. */
-function HomeBackdrop() {
+function StatCard({
+  icon: Icon,
+  label,
+  value,
+  hint,
+}: {
+  icon: ComponentType<LucideProps>;
+  label: string;
+  value: string;
+  hint: string;
+}) {
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-      <div
-        className="absolute left-1/2 top-[104px] size-[760px] -translate-x-1/2 -translate-y-1/2"
-        style={{
-          background:
-            'radial-gradient(closest-side, color-mix(in srgb, var(--accent) 7%, transparent), transparent)',
-        }}
-      />
-      <svg
-        viewBox="-480 -480 960 960"
-        fill="none"
-        className="absolute left-1/2 top-[104px] size-[960px] -translate-x-1/2 -translate-y-1/2 stroke-accent"
-      >
-        <g className="home-rings">
-          <circle r="150" strokeOpacity="0.1" strokeWidth="1" strokeDasharray="36 22 6 22" />
-          <circle r="230" strokeOpacity="0.07" strokeWidth="1" />
-          <circle r="330" strokeOpacity="0.06" strokeWidth="1" strokeDasharray="14 28" />
-          <circle r="450" strokeOpacity="0.04" strokeWidth="1" />
-          <circle cy="-150" r="3" strokeWidth="0" className="fill-glow" fillOpacity="0.35" />
-          <circle
-            cx="230"
-            cy="0"
-            r="2.4"
-            strokeWidth="0"
-            className="fill-fg-muted"
-            fillOpacity="0.3"
-          />
-          <circle
-            cx="-330"
-            cy="0"
-            r="2.4"
-            strokeWidth="0"
-            className="fill-glow"
-            fillOpacity="0.25"
-          />
-        </g>
-      </svg>
-    </div>
-  );
-}
-
-function StatCard({ label, value, hint }: { label: string; value: string; hint: string }) {
-  return (
-    <Card className="p-4">
-      <p className="meta-label">{label}</p>
-      <p className="mt-1.5 text-2xl font-semibold tabular-nums tracking-tight text-fg">{value}</p>
-      <p className="mt-1 text-xs text-fg-muted">{hint}</p>
+    <Card className="flex flex-col gap-1 p-4">
+      <p className="flex items-center gap-1.5 text-callout font-medium text-fg-muted">
+        <Icon size={14} strokeWidth={1.6} aria-hidden="true" className="text-accent-icon" />
+        {label}
+      </p>
+      <p className="text-title3 tabular-nums text-fg">{value}</p>
+      <p className="text-footnote text-fg-muted">{hint}</p>
     </Card>
   );
 }
@@ -80,58 +51,40 @@ function GettingStarted() {
   const headingId = useId();
   return (
     <section aria-labelledby={headingId} className="w-full">
-      <h2 id={headingId} className="meta-label mb-2 px-1">
-        {t('home.start.title')}
-      </h2>
-      <Card className="overflow-hidden">
-        <ol className="divide-y divide-border-subtle">
-          {STEPS.map((step, index) => {
-            const body = (
-              <>
-                <span
+      <GroupHeader id={headingId}>{t('home.start.title')}</GroupHeader>
+      <Group>
+        {STEPS.map((step, index) => {
+          const to = step.to;
+          return (
+            <GroupRow key={step.key} inset="icon" onClick={to ? () => navigate(to) : undefined}>
+              <span
+                aria-hidden="true"
+                className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-callout font-semibold tabular-nums text-accent-fg"
+              >
+                {index + 1}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-body font-medium text-fg">
+                  {t(`home.start.${step.key}.title`)}
+                </span>
+                <span className="block text-callout text-fg-muted">
+                  {t(`home.start.${step.key}.hint`)}
+                </span>
+              </span>
+              {to ? (
+                <ChevronRight
+                  size={16}
+                  strokeWidth={1.6}
                   aria-hidden="true"
-                  className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-app text-xs font-medium tabular-nums text-fg-muted"
-                >
-                  {index + 1}
-                </span>
-                <span className="min-w-0 flex-1 text-left">
-                  <span className="block text-sm font-medium text-fg">
-                    {t(`home.start.${step.key}.title`)}
-                  </span>
-                  <span className="block text-xs text-fg-muted">
-                    {t(`home.start.${step.key}.hint`)}
-                  </span>
-                </span>
-              </>
-            );
-            const to = step.to;
-            return (
-              <li key={step.key}>
-                {to ? (
-                  <button
-                    type="button"
-                    onClick={() => navigate(to)}
-                    className="focus-ring group flex w-full items-center gap-3 px-4 py-3 transition-colors duration-150 ease-out hover:bg-hover"
-                  >
-                    {body}
-                    <ChevronRight
-                      size={16}
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                      className="text-fg-faint transition-colors group-hover:text-fg-muted"
-                    />
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-3 px-4 py-3">
-                    {body}
-                    <Badge variant="outline">{t('common.soon')}</Badge>
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      </Card>
+                  className="shrink-0 text-fg-faint"
+                />
+              ) : (
+                <Badge variant="neutral">{t('common.soon')}</Badge>
+              )}
+            </GroupRow>
+          );
+        })}
+      </Group>
     </section>
   );
 }
@@ -148,67 +101,69 @@ export function Home() {
   };
 
   return (
-    <div className="relative min-h-full">
-      <HomeBackdrop />
-      <div className="relative mx-auto flex w-full max-w-[680px] flex-col items-center px-6 pb-10 pt-12">
-        <Logo size={112} />
-        <h1 id={titleId} className="mt-5 text-center text-2xl font-semibold tracking-tight text-fg">
-          {t('home.title')}
-        </h1>
+    <div className="mx-auto flex w-full max-w-[680px] flex-col items-center px-8 pb-12 pt-6">
+      <Logo size={72} />
+      <h1 id={titleId} className="mt-4 text-center text-largetitle text-fg">
+        {t('home.title')}
+      </h1>
 
-        <form onSubmit={onSubmit} className="mt-6 w-full">
-          <div className="relative">
-            <Input
-              size="lg"
-              aria-labelledby={titleId}
-              placeholder={t('home.input.placeholder')}
-              value={topic}
-              onChange={(event) => {
-                setTopic(event.target.value);
-                setSubmitted(false);
-              }}
-              className="pr-28"
-            />
-            <div className="absolute inset-y-0 right-1.5 flex items-center">
-              <Button
-                type="submit"
-                variant="primary"
-                icon={<ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />}
-                className="flex-row-reverse"
-              >
-                {t('home.start.button')}
-              </Button>
-            </div>
-          </div>
-          <p
-            role="status"
-            className={cn(
-              'mt-2 flex items-center gap-1.5 px-1 text-xs transition-colors duration-150',
-              submitted ? 'text-accent-text' : 'text-fg-faint',
-            )}
-          >
-            <Info size={12} strokeWidth={1.75} aria-hidden="true" />
-            {t('home.soon')}
-          </p>
-        </form>
-
-        <div className="mt-8 grid w-full grid-cols-3 gap-3">
-          <StatCard label={t('home.stats.due')} value="0" hint={t('home.stats.dueHint')} />
-          <StatCard
-            label={t('home.stats.concepts')}
-            value="0"
-            hint={t('home.stats.conceptsHint')}
+      <form onSubmit={onSubmit} className="mt-6 w-full">
+        <div className="focus-ring-within flex h-11 items-center gap-2.5 rounded-full border-[0.5px] border-border bg-elevated pl-4 pr-1.5 shadow-card">
+          <Sparkles
+            size={18}
+            strokeWidth={1.6}
+            aria-hidden="true"
+            className="shrink-0 text-accent-icon"
           />
-          <StatCard
-            label={t('home.stats.retention')}
-            value="—"
-            hint={t('home.stats.retentionHint')}
+          <input
+            aria-labelledby={titleId}
+            placeholder={t('home.input.placeholder')}
+            value={topic}
+            onChange={(event) => {
+              setTopic(event.target.value);
+              setSubmitted(false);
+            }}
+            className="min-w-0 flex-1 bg-transparent text-title3 font-normal text-fg outline-none placeholder:text-fg-faint"
           />
+          <Button type="submit" variant="prominent">
+            {t('home.start.button')}
+          </Button>
         </div>
+        <p
+          role="status"
+          className={cn(
+            'mt-2.5 flex items-center justify-center gap-1.5 px-1 text-callout transition-colors duration-150',
+            submitted ? 'text-accent-text' : 'text-fg-muted',
+          )}
+        >
+          <Info size={12} strokeWidth={1.6} aria-hidden="true" />
+          {t('home.soon')}
+        </p>
+      </form>
 
-        <div className="mt-8 w-full">
-          <GettingStarted />
-        </div>
+      <div className="mt-8 grid w-full grid-cols-3 gap-3">
+        <StatCard
+          icon={CalendarCheck}
+          label={t('home.stats.due')}
+          value="0"
+          hint={t('home.stats.dueHint')}
+        />
+        <StatCard
+          icon={Network}
+          label={t('home.stats.concepts')}
+          value="0"
+          hint={t('home.stats.conceptsHint')}
+        />
+        <StatCard
+          icon={TrendingUp}
+          label={t('home.stats.retention')}
+          value="—"
+          hint={t('home.stats.retentionHint')}
+        />
+      </div>
+
+      <div className="mt-8 w-full">
+        <GettingStarted />
       </div>
     </div>
   );

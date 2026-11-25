@@ -32,26 +32,6 @@ describe('language switching', () => {
     expect(document.documentElement.lang).toBe('kk');
   });
 
-  it('cycles EN → RU → KZ from the status bar', () => {
-    render(<App />);
-    const bar = screen.getByRole('contentinfo');
-    const click = () =>
-      fireEvent.click(
-        within(bar).getByRole('button', {
-          name: /interface language|язык интерфейса|интерфейс тілі/i,
-        }),
-      );
-    expect(within(bar).getByText('EN')).toBeInTheDocument();
-    click();
-    expect(within(bar).getByText('RU')).toBeInTheDocument();
-    expect(document.documentElement.lang).toBe('ru');
-    click();
-    expect(within(bar).getByText('KZ')).toBeInTheDocument();
-    expect(document.documentElement.lang).toBe('kk');
-    click();
-    expect(within(bar).getByText('EN')).toBeInTheDocument();
-  });
-
   it('shows the Review due badge only when cards are due', () => {
     render(<App />);
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });

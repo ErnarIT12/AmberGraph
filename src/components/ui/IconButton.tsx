@@ -37,7 +37,7 @@ export function IconButton({
         type={type}
         aria-label={label}
         className={cn(
-          'focus-ring inline-flex shrink-0 items-center justify-center rounded-control text-fg-muted transition-colors duration-150 ease-out hover:bg-hover hover:text-fg active:bg-active disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:bg-active aria-pressed:text-fg',
+          'focus-ring inline-flex shrink-0 items-center justify-center rounded-control text-fg-muted transition-colors duration-150 ease-out hover:bg-hover hover:text-fg active:bg-active disabled:opacity-45',
           size === 'sm' ? 'size-7' : 'size-8',
           className,
         )}

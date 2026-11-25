@@ -1,20 +1,22 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+/** prominent = accent capsule, bordered = group surface + hairline, plain = accent text. */
+export type ButtonVariant = 'prominent' | 'bordered' | 'plain' | 'danger';
 export type ButtonSize = 'sm' | 'md';
 
 const variants: Record<ButtonVariant, string> = {
-  primary: 'bg-accent text-accent-fg hover:bg-accent-hover active:bg-accent-strong',
-  secondary:
-    'border border-border bg-elevated text-fg hover:border-border-strong hover:bg-hover active:bg-active',
-  ghost: 'text-fg-muted hover:bg-hover hover:text-fg active:bg-active',
-  danger: 'border border-danger/40 text-danger hover:bg-danger/10 active:bg-danger/20',
+  prominent: 'bg-accent text-accent-fg hover:bg-accent-hover active:bg-accent-strong',
+  bordered:
+    'border-[0.5px] border-border bg-elevated text-fg shadow-card hover:bg-hover active:bg-active',
+  plain: 'text-accent-text hover:bg-hover active:bg-active',
+  danger:
+    'border-[0.5px] border-border bg-elevated text-danger shadow-card hover:bg-hover active:bg-active',
 };
 
 const sizes: Record<ButtonSize, string> = {
-  sm: 'h-7 gap-1.5 px-2.5 text-sm',
-  md: 'h-8 gap-2 px-3 text-sm',
+  sm: 'h-6 gap-1.5 px-3 text-callout',
+  md: 'h-8 gap-2 px-4 text-body',
 };
 
 export interface ButtonProps extends ComponentProps<'button'> {
@@ -25,7 +27,7 @@ export interface ButtonProps extends ComponentProps<'button'> {
 }
 
 export function Button({
-  variant = 'secondary',
+  variant = 'bordered',
   size = 'md',
   icon,
   className,
@@ -37,7 +39,7 @@ export function Button({
     <button
       type={type}
       className={cn(
-        'focus-ring inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-control font-medium transition-colors duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-50',
+        'focus-ring inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-full font-medium transition-colors duration-150 ease-out disabled:opacity-45',
         variants[variant],
         sizes[size],
         className,

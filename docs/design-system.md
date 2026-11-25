@@ -1,70 +1,54 @@
 # Amber design system
 
-Source of truth for UI decisions. Tokens live in `src/styles/tokens.css` as CSS variables and are exposed to Tailwind v4 through `@theme`. Never hard-code colours, radii or fonts in components.
+Source of truth for UI decisions. Tokens live in `src/styles/tokens.css` as CSS variables and are exposed to Tailwind v4 through `@theme` in `src/styles.css`. Never hard-code colours, radii or fonts in components.
 
 ## Idea
 
 **Knowledge preserved in amber.** Amber is fossil resin that keeps things intact for millions of years. In the app, a concept you remember well glows bright amber. A concept you are forgetting dims toward "fossil" brown. A concept you have never studied stays grey obsidian. The logo shows exactly this: a dark obsidian gem with an amber core and neural paths inside.
 
-Look and feel: a minimal, dense desktop tool in the spirit of Obsidian and LearnHarness, with its own identity. Dark first, quiet chrome, and amber used only where it carries meaning (focus, progress, memory strength, primary action).
+## Principles
+
+- **Content first, chrome recedes.** The look is a native macOS app (macOS 26 "Liquid Glass" era: Notes, System Settings, Finder), not a dev tool.
+- **Glass is for the navigation layer only:** sidebar, toolbar, inspector, popovers, command palette, sheets. Never put glass behind reading content.
+- **Light is first-class.** Dark follows macOS dark. The default appearance is "Auto" (follows the OS).
+- **Amber is the app accent tint**, like the system accent colour: sidebar icons, the primary button, focus ring, numbered steps, memory strength.
 
 ## Colour tokens
 
-### Dark (default)
+Theme switching: `data-theme="light" | "dark"` on `<html>`. "Auto" follows `prefers-color-scheme`. Any element may set `data-theme` to preview the other theme (the appearance thumbnails do).
 
-| Token | Value | Use |
-|---|---|---|
-| `--bg-app` | `#0c0d10` | window background |
-| `--bg-sidebar` | `#101115` | ribbon, sidebar, status bar |
-| `--bg-panel` | `#141519` | main content panes |
-| `--bg-elevated` | `#1a1b20` | cards, popovers, inputs |
-| `--bg-hover` | `#202228` | hover rows |
-| `--bg-active` | `#272930` | selected rows, pressed |
-| `--border-subtle` | `#1f2127` | dividers |
-| `--border` | `#2a2c33` | controls, cards |
-| `--border-strong` | `#3a3d45` | focused or hovered controls |
-| `--fg` | `#ece9e4` | primary text (warm white) |
-| `--fg-muted` | `#a3a7b0` | secondary text |
-| `--fg-faint` | `#6b7080` | hints, placeholders, disabled |
-| `--accent` | `#ffb703` | primary fills (buttons, progress) |
-| `--accent-hover` | `#ffc233` | hover on fills |
-| `--accent-strong` | `#ff9e00` | pressed, active indicators |
-| `--accent-fg` | `#1a1206` | text on accent fills |
-| `--accent-text` | `#ffc233` | amber text and links |
-| `--accent-soft` | `rgb(255 183 3 / 0.12)` | selected background, badges |
-| `--accent-ring` | `rgb(255 183 3 / 0.45)` | focus ring |
-| `--glow` | `#ffd166` | logo core, strongest memory |
-| `--danger` | `#f2555a` | destructive actions, errors |
-| `--success` | `#4cc38a` | confirmations |
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--bg-app` | `#f5f5f7` | `#1c1c1e` | window |
+| `--bg-panel` | `#ffffff` | `#1e1e20` | content pane (Library, Review, Graph) |
+| `--bg-grouped` | `#f2f2f7` | `#161618` | pane behind grouped lists (Home, Settings) |
+| `--bg-elevated` | `#ffffff` | `#2a2a2d` | group surface, cards, tooltips |
+| `--bg-hover` | `rgb(0 0 0 / .05)` | `rgb(255 255 255 / .06)` | hover |
+| `--bg-active` | `rgb(0 0 0 / .08)` | `rgb(255 255 255 / .1)` | selected row, pressed |
+| `--bg-control` | `rgb(0 0 0 / .06)` | `rgb(255 255 255 / .08)` | segmented track, key caps |
+| `--border-subtle` | `rgb(0 0 0 / .09)` | `rgb(255 255 255 / .09)` | separators |
+| `--border` / `--border-strong` | `.13` / `.22` black | `.14` / `.24` white | control outlines |
+| `--fg` | `#1d1d1f` | `#f5f5f7` | label |
+| `--fg-muted` | `rgb(60 60 67 / .62)` | `rgb(235 235 245 / .62)` | secondary label |
+| `--fg-faint` | `rgb(60 60 67 / .32)` | `rgb(235 235 245 / .3)` | tertiary: placeholders, chevrons |
+| `--accent` | `#ffb000` | `#ffb000` | fills (prominent button, badges, steps) |
+| `--accent-hover` / `--accent-strong` | `#ffbb26` / `#f29a00` | same | hover / pressed |
+| `--accent-fg` | `#1d1d1f` | `#1d1d1f` | text on accent fills |
+| `--accent-text` | `#a35a00` | `#ffc234` | amber text and links |
+| `--accent-icon` | `#e69500` | `#ffb000` | tinted sidebar and row icons |
+| `--accent-soft` | `rgb(255 176 0 / .16)` | same | icon tiles, selection |
+| `--accent-ring` | `rgb(255 176 0 / .5)` | same | focus ring |
+| `--danger`, `--success` | `#d92d33`, `#1f9d63` | `#f2555a`, `#4cc38a` | |
 
-### Light
+**Focus ring:** 3px outer ring in `--accent-ring` hugging the control (`focus-ring`, and `focus-ring-within` for composite fields).
 
-| Token | Value |
-|---|---|
-| `--bg-app` | `#f7f5f1` |
-| `--bg-sidebar` | `#f0ede7` |
-| `--bg-panel` | `#ffffff` |
-| `--bg-elevated` | `#ffffff` |
-| `--bg-hover` | `#ebe7e0` |
-| `--bg-active` | `#e3ded5` |
-| `--border-subtle` | `#ebe7e0` |
-| `--border` | `#ddd8cf` |
-| `--border-strong` | `#c9c3b8` |
-| `--fg` | `#1b1c20` |
-| `--fg-muted` | `#5b5f6a` |
-| `--fg-faint` | `#8a8e98` |
-| `--accent` | `#ffb703` (the fill stays bright; text on it uses `--accent-fg`) |
-| `--accent-hover` | `#ffc233` |
-| `--accent-strong` | `#f29100` |
-| `--accent-fg` | `#1a1206` |
-| `--accent-text` | `#9a5800` (meets WCAG AA on white) |
-| `--accent-soft` | `rgb(255 158 0 / 0.14)` |
-| `--accent-ring` | `rgb(214 130 0 / 0.5)` |
-| `--glow` | `#ffb703` |
-| `--danger` | `#d92d33` |
-| `--success` | `#1f9d63` |
+### Glass material
 
-Theme switching: set `data-theme="dark" | "light"` on `<html>`. "System" follows `prefers-color-scheme`.
+`.glass` utility: `--glass-bg` (light `rgb(250 250 252 / .72)`, dark `rgb(38 38 41 / .62)`), `backdrop-filter: blur(28px) saturate(180%)`, 0.5px `--glass-border` hairline (light `rgb(255 255 255 / .55)`, dark `rgb(255 255 255 / .08)`) and `--glass-shadow` (`0 8px 30px` at .08, dark .35, plus an inner top highlight). `--scrim` dims the window behind sheets.
+
+### Wallpaper
+
+Until native vibrancy exists, `--wallpaper` paints a soft stand-in for the desktop on `<body>`: a warm amber haze top-left and a cool grey haze bottom-right on `#ececef` (dark: `#141416`, low saturation). It exists so the glass blur is perceptible. Remove it when the window gets native vibrancy.
 
 ### Memory scale
 
@@ -82,47 +66,75 @@ Never rely on colour alone. Pair it with size, glow or an icon, and include the 
 
 ## Typography
 
-| Role | Font | Size and line height | Notes |
-|---|---|---|---|
-| UI | Inter Variable | 13px / 1.5 base; scale 11 · 12 · 13 · 14 · 16 · 20 · 24 · 32 | dense desktop UI |
-| Reading (lessons, notes, sources) | Literata | 16px / 1.65, max 68ch | long-form text and lesson titles |
-| Mono | JetBrains Mono | 12px | code and keyboard shortcuts only. It lacks 12 Kazakh letters, so never use it for translated text |
-| Meta labels | Inter Variable | 11px uppercase, tracking +0.06em, `--fg-faint` | section headers in the sidebar and settings |
-| Wordmark "Amber" | Inter 600 | tracking -0.02em | next to the logo mark |
+UI font stack (`--font-ui`): `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Inter Variable", system-ui, sans-serif`. Inter Variable stays bundled as the fallback for Linux and for Kazakh glyphs.
 
-All fonts are bundled through `@fontsource` (the app works offline). Every font used for translated text must cover the Kazakh letters Ә Ғ Қ Ң Ө Ұ Ү Һ І, and you must load both the `cyrillic` and `cyrillic-ext` subsets. Coverage was checked against the cmap tables on 2026-11-25: Inter, Literata and Onest pass; JetBrains Mono and Manrope fail. Set `lang` on `<html>` from the active locale (`en`, `ru`, `kk`).
+| Style (Tailwind class) | Size / line | Weight | Use |
+|---|---|---|---|
+| `text-body` | 13 / 1.45 | 400 | default UI text |
+| `text-callout` | 12 / 1.4 | 400 | row subtitles, small buttons |
+| `text-footnote` | 11 / 1.35 | 400–500 | section headers, captions, badges |
+| `text-headline` | 13 / 1.45 | 600 | emphasised body |
+| `text-title3` | 15 | 600 | toolbar title, panel titles |
+| `text-title2` | 17 | 600 | palette input, dialog titles |
+| `text-title1` | 22 | 700 | page headings |
+| `text-largetitle` | 26 | 700 | Home greeting, Settings title |
+
+Titles use tracking -0.01em. Section headers are footnote size, secondary colour, sentence case (`section-label`); no uppercase.
+
+| Role | Font | Notes |
+|---|---|---|
+| Reading (lessons, notes, sources) | Literata, 16px / 1.65, max 68ch | reading content only, never UI chrome |
+| Mono | JetBrains Mono, 12px | code only. It lacks 12 Kazakh letters, so never use it for translated text. Key caps use the UI font |
+
+Bundled fonts work offline through `@fontsource`. Every font used for translated text must cover the Kazakh letters Ә Ғ Қ Ң Ө Ұ Ү Һ І, and you must load both the `cyrillic` and `cyrillic-ext` subsets. Coverage was checked against the cmap tables on 2026-11-25: Inter, Literata and Onest pass; JetBrains Mono and Manrope fail. SF Pro and Segoe UI cover Cyrillic including Kazakh. Set `lang` on `<html>` from the active locale (`en`, `ru`, `kk`).
 
 ## Shape, space, depth, motion
 
-- **Spacing:** 4px grid. Controls 28px tall (compact) or 32px (default). Sidebar rows 28px.
-- **Radius:** 6px controls, 10px cards, 14px dialogs. The logo tile is a squircle.
-- **Depth:** borders, not shadows. Cards get a 1px top inner highlight `rgb(255 255 255 / 0.04)`, echoing the logo rim. Popovers and dialogs get one soft shadow.
-- **Motion:** 120–180ms ease-out for UI. The logo "breathes" only on Home and the splash screen. `prefers-reduced-motion: reduce` turns off every animation.
-- **Background:** Home only gets a faint radial amber halo (opacity ≤ 0.08) and thin astrolabe rings borrowed from the logo. All other screens stay flat.
+- **Concentric corners:** window content pane and groups/cards 12 (`rounded-card`), floating sidebar and inspector 14 (`rounded-panel`), palette and sheets 16 (`rounded-dialog`), inner controls 7 (`rounded-control`). Buttons, badges and the search fields are capsules (`rounded-full`).
+- **Hairlines:** 0.5px borders (`border-[0.5px]`) with `--border-subtle`. List separators are hairlines inset from the leading edge.
+- **Spacing:** 4px grid, generous. Content padding 28–32px. Rows at least 44px in forms, 28px in the sidebar. Buttons 24 (sm) or 32px.
+- **Depth:** surfaces separate by tone and hairline; shadows are soft (`shadow-card`, `shadow-pane`). Glass carries its own shadow.
+- **Motion:** sidebar and inspector animate width and opacity with `cubic-bezier(0.32, 0.72, 0, 1)` over 320ms (`ease-spring`); UI state changes 150ms ease-out. The logo "breathes" only on Home. `prefers-reduced-motion: reduce` turns off every animation and transition.
 
 ## Layout (desktop shell)
 
 ```
-┌──┬──────────────┬─────────────────────────────────┬────────────┐
-│R │ Sidebar 260  │ Header: breadcrumb · actions     │ Right 300  │
-│i │ (per section)│─────────────────────────────────│ (context,  │
-│b │              │ Main content                     │  sources)  │
-│48│              │                                  │ collapsible│
-├──┴──────────────┴─────────────────────────────────┴────────────┤
-│ Status bar 24: provider·model · local/offline · data-out · cost │
-└────────────────────────────────────────────────────────────────┘
+wallpaper
+┌──────────────┐ ┌────────────────────────────────┐ ┌─────────┐
+│ glass sidebar│ │ toolbar 52 (transparent)        │ │ glass   │
+│ 236, inset 8 │ │ [toggle] Title       [Search][i]│ │inspector│
+│ [28 spacer]  │ │────────────────────────────────│ │ 300     │
+│ logo Amber   │ │                                │ │ (closed │
+│ Learn        │ │ content pane, radius 12        │ │  by     │
+│  Home Review │ │                                │ │ default)│
+│  Graph       │ │                                │ │         │
+│ Materials    │ │                                │ │         │
+│  Library     │ │                                │ │         │
+│ Settings     │ │                                │ │         │
+│ Local only · │ │                                │ │         │
+│ No AI        │ │                                │ │         │
+└──────────────┘ └────────────────────────────────┘ └─────────┘
 ```
 
-- **Ribbon (48px):** logo mark at the top; then Home, Library, Review (with a due-count badge), Graph; Settings at the bottom. Icons from lucide-react, 16px, stroke 1.75.
-- **Sidebar:** collapse with `Ctrl/Cmd+\`.
-- **Right panel:** collapsed by default.
-- **Command palette:** `Ctrl/Cmd+K`.
-- **Status bar:** always shows what leaves the device ("Local only" or "Sends excerpts to <provider>") and the running token cost.
+- **Sidebar:** one floating `.glass` panel, 236px wide, 8px from the window edges. A 28px spacer on top is reserved for the macOS traffic lights (added with native window chrome). Rows are 28px with a 16px accent-tinted icon (lucide, stroke 1.6); the selected row is a quiet grey fill with weight 500, not an amber block. The footer holds Settings, the "Local only" privacy pill and the provider line, so what leaves the device is always visible. Collapse with `Ctrl/Cmd+\`.
+- **Toolbar:** unified title bar over the content: sidebar toggle and screen title on the left; a capsule "Search" button (`Ctrl/Cmd+K`) and the inspector toggle on the right. When content scrolls beneath it, it blurs and shows a hairline. No breadcrumb.
+- **Content pane:** radius 12; `--bg-grouped` for grouped screens (Home, Settings), `--bg-panel` otherwise.
+- **Inspector:** collapsed by default; a floating `.glass` panel like the sidebar when open.
+- **Command palette:** Spotlight-like centred `.glass` sheet, radius 16, 17px input.
+- No status bar: session cost lives in Settings › AI models.
+
+## Components
+
+- **Button:** `prominent` (accent capsule), `bordered` (group surface + hairline), `plain` (accent text), `danger`.
+- **SegmentedControl:** grey track, raised thumb with a tiny shadow that slides to the selection.
+- **Group / GroupRow:** grouped inset list, rows ≥ 44px, hairline separators inset to the text (or past a leading icon). Used by Home and Settings.
+- **Badge:** capsule. **Kbd:** subtle key cap. **Card:** group surface.
+- Settings: appearance is chosen with three window thumbnails (Light, Dark, Auto) built from the tokens of each theme.
 
 ## Logo usage
 
-- **Full animated logo** (`assets/brand/amber-logo-animated.svg`): Home hero and splash only, at 64–160px.
-- **Small mark** (≤ 32px: ribbon, favicon, tray): use the simplified static variant `LogoMark`. Keep the gem silhouette, facets and amber core. Drop the astrolabe rings, bubbles and neural lines, because sub-pixel details turn into noise at that size. Use thicker strokes.
+- **Full animated logo** (`assets/brand/amber-logo-animated.svg`): Home hero and splash only, at 64–160px (72px on Home).
+- **Small mark** (≤ 32px: sidebar, favicon, tray): use the simplified static variant `LogoMark`. Keep the gem silhouette, facets and amber core. Drop the astrolabe rings, bubbles and neural lines, because sub-pixel details turn into noise at that size. Use thicker strokes.
 - Inline SVG needs unique gradient and filter ids per instance (use React `useId`), otherwise two logos on one screen break each other.
 - Do not recolour the logo, add effects or place it on busy backgrounds.
 

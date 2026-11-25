@@ -2,8 +2,9 @@ import { useTranslation } from 'react-i18next';
 import { SegmentedControl, type SegmentedOption } from '@/components/ui/SegmentedControl';
 import { SUPPORTED_LANGUAGES, type Language } from '@/i18n';
 import { useAppStore } from '@/store/app';
-import { THEME_MODES, useThemeStore, type ThemeMode } from '@/store/theme';
-import { SettingRow, SettingsCard, SettingsSection } from './parts';
+import { useThemeStore } from '@/store/theme';
+import { AppearancePicker } from './AppearancePicker';
+import { SettingRow, SettingsSection } from './parts';
 
 export function GeneralSection() {
   const { t } = useTranslation();
@@ -16,31 +17,20 @@ export function GeneralSection() {
     value,
     label: t(`languages.${value}`),
   }));
-  const themeOptions: SegmentedOption<ThemeMode>[] = THEME_MODES.map((value) => ({
-    value,
-    label: t(`theme.${value}`),
-  }));
 
   return (
     <SettingsSection id="general" title={t('settings.general.title')}>
-      <SettingsCard>
-        <SettingRow label={t('settings.language.label')} hint={t('settings.language.hint')}>
-          <SegmentedControl
-            label={t('settings.language.label')}
-            value={language}
-            onChange={setLanguage}
-            options={languageOptions}
-          />
-        </SettingRow>
-        <SettingRow label={t('settings.theme.label')} hint={t('settings.theme.hint')}>
-          <SegmentedControl
-            label={t('settings.theme.label')}
-            value={mode}
-            onChange={setMode}
-            options={themeOptions}
-          />
-        </SettingRow>
-      </SettingsCard>
+      <SettingRow label={t('settings.language.label')} hint={t('settings.language.hint')}>
+        <SegmentedControl
+          label={t('settings.language.label')}
+          value={language}
+          onChange={setLanguage}
+          options={languageOptions}
+        />
+      </SettingRow>
+      <SettingRow label={t('settings.theme.label')} hint={t('settings.theme.hint')}>
+        <AppearancePicker label={t('settings.theme.label')} value={mode} onChange={setMode} />
+      </SettingRow>
     </SettingsSection>
   );
 }

@@ -11,7 +11,7 @@ interface LogoMarkProps {
 const GEM = '122,34 166,64 182,118 158,176 116,204 76,174 58,116 82,62';
 
 /**
- * Simplified static Amber mark for 32px and below (ribbon, favicon, tray).
+ * Simplified static Amber mark for 32px and below (sidebar, favicon, tray).
  * Keeps the squircle tile, gem silhouette, facets and amber core; drops the
  * astrolabe rings, bubbles, neural lines and sweep, and uses heavier strokes.
  */

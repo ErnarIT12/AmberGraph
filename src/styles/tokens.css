@@ -2,75 +2,102 @@
    Components never hard-code colours, radii or fonts: they use these variables
    through the Tailwind theme in src/styles.css. */
 
-/* Dark is the default theme (also applies when no data-theme is set). */
+/* Light is the reference theme and the fallback when no data-theme is set. */
 :root,
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg-app: #f5f5f7; /* window */
+  --bg-panel: #ffffff; /* content pane */
+  --bg-grouped: #f2f2f7; /* behind grouped lists (Home, Settings) */
+  --bg-elevated: #ffffff; /* group surface, cards, popovers */
+  --bg-hover: rgb(0 0 0 / 0.05);
+  --bg-active: rgb(0 0 0 / 0.08); /* selected row, pressed */
+  --bg-control: rgb(0 0 0 / 0.06); /* segmented track, kbd */
+
+  --border-subtle: rgb(0 0 0 / 0.09); /* separators */
+  --border: rgb(0 0 0 / 0.13); /* controls */
+  --border-strong: rgb(0 0 0 / 0.22);
+
+  --fg: #1d1d1f;
+  --fg-muted: rgb(60 60 67 / 0.62);
+  --fg-faint: rgb(60 60 67 / 0.32);
+
+  /* The fill stays bright; text on it uses --accent-fg. */
+  --accent: #ffb000;
+  --accent-hover: #ffbb26;
+  --accent-strong: #f29a00;
+  --accent-fg: #1d1d1f;
+  --accent-text: #a35a00;
+  --accent-icon: #e69500;
+  --accent-soft: rgb(255 176 0 / 0.16);
+  --accent-ring: rgb(255 176 0 / 0.5);
+  --glow: #ffb000;
+
+  --danger: #d92d33;
+  --success: #1f9d63;
+
+  /* Liquid glass: navigation layer only (sidebar, toolbar, popovers, palette). */
+  --glass-bg: rgb(250 250 252 / 0.72);
+  --glass-border: rgb(255 255 255 / 0.55);
+  --glass-shadow: 0 8px 30px rgb(0 0 0 / 0.08), inset 0 0.5px 0 rgb(255 255 255 / 0.7);
+  --scrim: rgb(0 0 0 / 0.14);
+
+  --elev-card: 0 0.5px 1px rgb(0 0 0 / 0.04);
+  --elev-pane: 0 1px 3px rgb(0 0 0 / 0.05), 0 4px 20px rgb(0 0 0 / 0.04);
+  --elev-thumb: 0 0.5px 1px rgb(0 0 0 / 0.14), 0 1px 3px rgb(0 0 0 / 0.1);
+
+  /* Stand-in for the desktop until native vibrancy exists. */
+  --wallpaper:
+    radial-gradient(900px 640px at 6% 4%, rgb(255 184 64 / 0.4), transparent 65%),
+    radial-gradient(1000px 760px at 96% 98%, rgb(140 156 186 / 0.42), transparent 62%), #ececef;
+}
+
 [data-theme='dark'] {
   color-scheme: dark;
 
-  --bg-app: #0c0d10;
-  --bg-sidebar: #101115;
-  --bg-panel: #141519;
-  --bg-elevated: #1a1b20;
-  --bg-hover: #202228;
-  --bg-active: #272930;
+  --bg-app: #1c1c1e;
+  --bg-panel: #1e1e20;
+  --bg-grouped: #161618;
+  --bg-elevated: #2a2a2d;
+  --bg-hover: rgb(255 255 255 / 0.06);
+  --bg-active: rgb(255 255 255 / 0.1);
+  --bg-control: rgb(255 255 255 / 0.08);
 
-  --border-subtle: #1f2127;
-  --border: #2a2c33;
-  --border-strong: #3a3d45;
+  --border-subtle: rgb(255 255 255 / 0.09);
+  --border: rgb(255 255 255 / 0.14);
+  --border-strong: rgb(255 255 255 / 0.24);
 
-  --fg: #ece9e4;
-  --fg-muted: #a3a7b0;
-  --fg-faint: #6b7080;
+  --fg: #f5f5f7;
+  --fg-muted: rgb(235 235 245 / 0.62);
+  --fg-faint: rgb(235 235 245 / 0.3);
 
-  --accent: #ffb703;
-  --accent-hover: #ffc233;
-  --accent-strong: #ff9e00;
-  --accent-fg: #1a1206;
-  --accent-text: #ffc233;
-  --accent-soft: rgb(255 183 3 / 0.12);
-  --accent-ring: rgb(255 183 3 / 0.45);
+  --accent: #ffb000;
+  --accent-hover: #ffbb26;
+  --accent-strong: #f29a00;
+  --accent-fg: #1d1d1f;
+  --accent-text: #ffc234;
+  --accent-icon: #ffb000;
+  --accent-soft: rgb(255 176 0 / 0.16);
+  --accent-ring: rgb(255 176 0 / 0.5);
   --glow: #ffd166;
 
   --danger: #f2555a;
   --success: #4cc38a;
 
-  --elev-card: inset 0 1px 0 rgb(255 255 255 / 0.04);
-  --elev-popover: 0 8px 28px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.02);
-}
+  --glass-bg: rgb(38 38 41 / 0.62);
+  --glass-border: rgb(255 255 255 / 0.08);
+  --glass-shadow: 0 8px 30px rgb(0 0 0 / 0.35), inset 0 0.5px 0 rgb(255 255 255 / 0.1);
+  --scrim: rgb(0 0 0 / 0.4);
 
-[data-theme='light'] {
-  color-scheme: light;
+  --elev-card: 0 0.5px 1px rgb(0 0 0 / 0.3);
+  --elev-pane: 0 2px 16px rgb(0 0 0 / 0.3);
+  --elev-thumb: 0 0.5px 1px rgb(0 0 0 / 0.4), 0 1px 3px rgb(0 0 0 / 0.3);
 
-  --bg-app: #f7f5f1;
-  --bg-sidebar: #f0ede7;
-  --bg-panel: #ffffff;
-  --bg-elevated: #ffffff;
-  --bg-hover: #ebe7e0;
-  --bg-active: #e3ded5;
-
-  --border-subtle: #ebe7e0;
-  --border: #ddd8cf;
-  --border-strong: #c9c3b8;
-
-  --fg: #1b1c20;
-  --fg-muted: #5b5f6a;
-  --fg-faint: #8a8e98;
-
-  /* The fill stays bright; text on it uses --accent-fg. */
-  --accent: #ffb703;
-  --accent-hover: #ffc233;
-  --accent-strong: #f29100;
-  --accent-fg: #1a1206;
-  --accent-text: #9a5800;
-  --accent-soft: rgb(255 158 0 / 0.14);
-  --accent-ring: rgb(214 130 0 / 0.5);
-  --glow: #ffb703;
-
-  --danger: #d92d33;
-  --success: #1f9d63;
-
-  --elev-card: inset 0 1px 0 rgb(255 255 255 / 0.04);
-  --elev-popover: 0 8px 28px rgb(27 28 32 / 0.14), 0 0 0 1px rgb(27 28 32 / 0.03);
+  --wallpaper:
+    radial-gradient(900px 640px at 6% 4%, rgb(255 176 0 / 0.13), transparent 65%),
+    radial-gradient(1000px 760px at 96% 98%, rgb(96 112 150 / 0.2), transparent 62%), #141416;
 }
 
 /* Memory scale: FSRS retrievability R. Same in both themes. */
@@ -81,20 +108,23 @@
   --mem-weak: #7a6340; /* < 0.5 */
   --mem-new: #3a3d45; /* not studied (obsidian) */
 
-  /* Shape */
-  --r-control: 6px;
-  --r-card: 10px;
-  --r-dialog: 14px;
+  /* Shape: concentric corners */
+  --r-control: 7px;
+  --r-card: 12px; /* content pane, groups, cards */
+  --r-panel: 14px; /* floating sidebar and inspector */
+  --r-dialog: 16px; /* palette and sheets */
 
-  /* Fonts. Mono lacks Kazakh letters: code and shortcuts only. */
-  --font-ui: 'Inter Variable', system-ui, sans-serif;
+  /* Fonts. System first; Inter is the bundled fallback (Linux, Kazakh glyphs).
+     Mono lacks Kazakh letters: code only. */
+  --font-ui:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI',
+    'Inter Variable', system-ui, sans-serif;
   --font-reading: 'Literata Variable', Georgia, serif;
   --font-code: 'JetBrains Mono Variable', ui-monospace, monospace;
 
   /* Shell metrics */
-  --ribbon-w: 48px;
-  --sidebar-w: 260px;
+  --shell-gap: 8px;
+  --sidebar-w: 236px;
   --right-w: 300px;
-  --header-h: 40px;
-  --statusbar-h: 24px;
+  --toolbar-h: 52px;
 }

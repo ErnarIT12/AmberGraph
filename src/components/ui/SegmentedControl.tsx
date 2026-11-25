@@ -15,7 +15,7 @@ interface SegmentedControlProps<T extends string> {
   className?: string;
 }
 
-/** Single-choice radio group rendered as joined buttons. Arrow keys move the selection. */
+/** Single-choice radio group rendered as a macOS segmented control (grey track, raised thumb). Arrow keys move the selection. */
 export function SegmentedControl<T extends string>({
   value,
   onChange,
@@ -34,12 +34,28 @@ export function SegmentedControl<T extends string>({
     refs.current[next]?.focus();
   };
 
+  const selectedIndex = Math.max(
+    0,
+    options.findIndex((option) => option.value === value),
+  );
+
   return (
     <div
       role="radiogroup"
       aria-label={label}
-      className={cn('inline-flex rounded-control border border-border bg-app p-0.5', className)}
+      className={cn(
+        'relative inline-grid auto-cols-fr grid-flow-col rounded-control bg-control p-0.5',
+        className,
+      )}
     >
+      <span
+        aria-hidden="true"
+        className="absolute inset-y-0.5 left-0.5 rounded-[5px] bg-elevated shadow-thumb transition-transform duration-300 ease-spring"
+        style={{
+          width: `calc((100% - 4px) / ${options.length})`,
+          transform: `translateX(${selectedIndex * 100}%)`,
+        }}
+      />
       {options.map((option, index) => {
         const selected = option.value === value;
         return (
@@ -55,8 +71,8 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => onKeyDown(event, index)}
             className={cn(
-              'focus-ring h-6 whitespace-nowrap rounded-[calc(var(--r-control)-2px)] px-2.5 text-sm font-medium transition-colors duration-150 ease-out',
-              selected ? 'bg-active text-fg' : 'text-fg-muted hover:text-fg',
+              'focus-ring relative h-6 whitespace-nowrap rounded-[5px] px-3 text-callout font-medium transition-colors duration-150 ease-out',
+              selected ? 'text-fg' : 'text-fg-muted hover:text-fg',
             )}
           >
             {option.label}

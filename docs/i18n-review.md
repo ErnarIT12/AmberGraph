@@ -13,7 +13,7 @@ Register used: polite plural "сіз" form (`-ыңыз`, `-іңіз`), calm and 
 | `app.tagline` | Жергілікті жасанды интеллектпен оқу | Local-first AI learning | "Local-first" has no short Kazakh equivalent. Is "жергілікті" clear, or is something like "құрылғыда сақталатын" better? |
 | `nav.review` | Қайталау | Review | "Қайталау" (repeat) vs "Пысықтау" (revise, drill). Which fits spaced repetition better? |
 | `nav.graph` | Граф | Graph | Loanword. Alternatives: "Желі", "Байланыстар картасы". |
-| `statusbar.provider.none` | ЖИ қосылмаған | No AI connected | "ЖИ" as the abbreviation of "жасанды интеллект". Is it common enough, or spell it out? Also in `home.start.model.title` and `settings.providers.title`. |
+| `sidebar.status.provider` | ЖИ қосылмаған | No AI connected | "ЖИ" as the abbreviation of "жасанды интеллект". Is it common enough, or spell it out? Also in `home.start.model.title` and `settings.providers.title`. |
 | `home.stats.retention` | Есте сақтау | Retention | Label for the average memory retention percentage. |
 | `home.start.session.hint` | Еске түсіріңіз, түсіндіріңіз, байланыстырыңыз. Қайталауды Amber жоспарлайды. | Recall, explain and connect. Amber schedules the review. | Imperative chain reads a bit stiff. |
 | `home.cards_*` | Бүгінге {{count}} карточка | {{count}} card(s) due today | Kazakh has no plural suffix after numerals, so one/other are identical. Is "карточка" fine, or use "жаттығу картасы"? |
@@ -42,13 +42,20 @@ Register used: polite plural "сіз" form (`-ыңыз`, `-іңіз`), calm and 
 | `settings.privacy.cloud.title` | Бұлттық модельдер тек сіздің сұранысыңызды көреді | Cloud models see only what you ask | |
 | `settings.privacy.keys.title` | Кілттер қорғалған сақтауышта тұрады | Keys are kept in the keychain | |
 | `settings.about.copyright` | © 2026 Ernar және Amber қатысушылары | © 2026 Ernar and the Amber contributors | "қатысушылар" for contributors; "үлес қосушылар" is another option. |
-| `header.palette.label` | Пәрмендер | Commands | Command palette: "Пәрмендер палитрасы". |
+| `header.palette.label` | Іздеу | Search | Label of the toolbar search / command button (was "Пәрмендер"). Command palette: "Пәрмендер палитрасы". |
+| `sidebar.section.learn` / `.materials` | Оқу / Материалдар | Learn / Materials | Sidebar section headers. "Оқу" (learn, study) vs "Үйрену". |
+| `theme.system` | Авто | Auto | Third appearance option (was "Жүйелік"). |
+| `settings.theme.label` | Көрініс | Appearance | System Settings style label. Alternative: "Безендіру". |
+| `settings.theme.hint` | Авто операциялық жүйе баптауына сәйкес келеді. | Auto follows your operating system. | |
+| `settings.providers.title` | ЖИ модельдері | AI models | |
+| `settings.providers.connect` | Қосу… | Connect… | Button that opens a setup dialog. "Қосу" (add/turn on) vs "Байланыстыру". |
+| `settings.providers.cost` | Сессия құны | Session cost | Moved from the old status bar. |
+| `settings.about.version` / `.license` | Нұсқа / Лицензия | Version / License | Row labels, the value sits on the right. |
+| `settings.privacy.cloud.body` | …Бүйір тақта деректердің қайда кетіп жатқанын әрдайым көрсетеді… | …The sidebar always shows where your data goes… | |
 | `palette.goTo` | Өту: {{screen}} | Go to {{screen}} | Colon form avoids case endings on screen names. |
-| `statusbar.language.label` | {{code}}: интерфейс тілі — {{name}} | {{code}}: interface language is {{name}} | |
-| `theme.system` | Жүйелік | System | |
 
 ## Notes for the reviewer
 
-- The interface switch is shown as `KZ` in the status bar (as agreed for the app), while the HTML `lang` value is `kk`.
+- The interface language code is `KZ` in the app (as agreed), while the HTML `lang` value is `kk`.
 - Kazakh letters Ә Ғ Қ Ң Ө Ұ Ү Һ І must render in Inter and Literata; JetBrains Mono is only used for keyboard shortcuts.
 - Product names (Amber, Ollama, LM Studio, OpenAI, Anthropic, Google Gemini, OpenRouter, YandexGPT, GigaChat) stay in Latin script.

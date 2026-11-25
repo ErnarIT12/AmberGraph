@@ -30,9 +30,9 @@ const NAV_ICONS: Record<Route, ComponentType<LucideProps>> = {
 const ROUTES = Object.keys(NAV_ICONS) as Route[];
 
 const ITEM =
-  'flex h-8 cursor-default select-none items-center gap-2.5 rounded-control px-2.5 text-sm text-fg-muted data-[selected=true]:bg-active data-[selected=true]:text-fg';
+  'flex h-8 cursor-default select-none items-center gap-2.5 rounded-control px-2.5 text-body text-fg data-[selected=true]:bg-active';
 const GROUP =
-  '**:[[cmdk-group-heading]]:meta-label **:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:pt-3 first:**:[[cmdk-group-heading]]:pt-1';
+  '**:[[cmdk-group-heading]]:section-label **:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:pt-3 first:**:[[cmdk-group-heading]]:pt-1';
 
 function Item({
   icon,
@@ -51,7 +51,7 @@ function Item({
 }) {
   return (
     <Command.Item value={value} keywords={keywords} onSelect={onSelect} className={ITEM}>
-      <span className="flex size-4 items-center justify-center text-fg-faint">{icon}</span>
+      <span className="flex size-4 items-center justify-center text-accent-icon">{icon}</span>
       <span className="flex-1 truncate">{children}</span>
       {trailing}
     </Command.Item>
@@ -70,7 +70,7 @@ export function CommandPalette() {
   const resolved = useThemeStore((s) => s.resolved);
   const setMode = useThemeStore((s) => s.setMode);
   const mod = modKeyLabel();
-  const icon = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const;
+  const icon = { size: 16, strokeWidth: 1.6, 'aria-hidden': true } as const;
 
   const run = (action: () => void) => () => {
     setOpen(false);
@@ -84,10 +84,10 @@ export function CommandPalette() {
           <Command.Input
             autoFocus
             placeholder={t('palette.placeholder')}
-            className="h-12 w-full border-b border-border-subtle bg-transparent px-4 text-md text-fg outline-none placeholder:text-fg-faint"
+            className="h-14 w-full border-b-[0.5px] border-border-subtle bg-transparent px-5 text-title2 font-normal text-fg outline-none placeholder:text-fg-faint"
           />
-          <Command.List className="max-h-[320px] overflow-y-auto p-1.5">
-            <Command.Empty className="px-3 py-6 text-center text-sm text-fg-muted">
+          <Command.List className="max-h-[340px] overflow-y-auto p-2">
+            <Command.Empty className="px-3 py-6 text-center text-body text-fg-muted">
               {t('palette.empty')}
             </Command.Empty>
             <Command.Group heading={t('palette.group.navigate')} className={GROUP}>

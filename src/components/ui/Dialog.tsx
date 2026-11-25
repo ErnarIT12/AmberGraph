@@ -24,17 +24,15 @@ export function DialogContent({
 }: DialogContentProps) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-40 animate-fade-in bg-app/70" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-40 animate-fade-in bg-scrim" />
       <DialogPrimitive.Content
         {...(description ? {} : { 'aria-describedby': undefined })}
         className={cn(
-          'fixed left-1/2 top-[14%] -translate-x-1/2 z-50 w-[min(560px,calc(100vw-32px))] animate-pop-in overflow-hidden rounded-dialog border border-border bg-elevated shadow-popover',
+          'glass fixed left-1/2 top-[14%] z-50 w-[min(600px,calc(100vw-32px))] -translate-x-1/2 animate-pop-in overflow-hidden rounded-dialog',
           className,
         )}
       >
-        <DialogPrimitive.Title
-          className={showTitle ? 'px-4 pt-4 text-md font-semibold' : 'sr-only'}
-        >
+        <DialogPrimitive.Title className={showTitle ? 'px-4 pt-4 text-title3' : 'sr-only'}>
           {title}
         </DialogPrimitive.Title>
         {description ? (

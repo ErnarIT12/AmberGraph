@@ -17,7 +17,7 @@ export function Library() {
         description={t('library.empty.body')}
       >
         <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5">
-          <span className="meta-label mr-1">{t('library.formats')}</span>
+          <span className="section-label mr-1">{t('library.formats')}</span>
           {FORMATS.map((format) => (
             <Badge key={format} variant="outline">
               {format}
@@ -27,7 +27,7 @@ export function Library() {
         <Tooltip content={t('common.comingSoon')}>
           <span tabIndex={0} className="focus-ring mt-6 inline-flex rounded-control">
             <Button
-              variant="primary"
+              variant="prominent"
               disabled
               tabIndex={-1}
               icon={<Upload size={16} strokeWidth={1.75} aria-hidden="true" />}

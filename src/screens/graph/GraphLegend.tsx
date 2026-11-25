@@ -15,10 +15,10 @@ export function GraphLegend() {
   const { t } = useTranslation();
   return (
     <Card className="w-[216px] p-3">
-      <h2 className="meta-label mb-2">{t('graph.legend.title')}</h2>
+      <h2 className="section-label mb-2">{t('graph.legend.title')}</h2>
       <ul className="flex flex-col gap-1.5">
         {MEMORY_LEVELS.map((level) => (
-          <li key={level} className="flex items-center gap-2.5 text-xs">
+          <li key={level} className="flex items-center gap-2.5 text-callout">
             <span className="flex size-5 shrink-0 items-center justify-center">
               <span
                 className={`rounded-full ${BG[level]}`}
