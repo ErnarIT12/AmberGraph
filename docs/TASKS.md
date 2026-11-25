@@ -5,15 +5,16 @@ Lightweight board until GitHub Issues are used. Claim format:
 One owner per file area. Move items between sections as they progress, and tick an item when its PR is merged.
 
 ## Now
-- [ ] Wire the Library UI (Import…, drop zone, list, search) to the Rust commands in `src/lib/api/library.ts`; use `start_utf16`/`end_utf16` for citations — owner: claude —
+- [ ] Library core polish (taken over from Codex, whose limit ran out) — owner: claude — claude/elegant-wright-r80rdz
+  1. Exclude a UTF-8 BOM from UTF-16 offsets.
+  2. Persist skipped notes with their reason (index-v2) and add `list_skipped`.
+  3. Narrow the `Unknown` → `CorruptIndex` mapping.
+  4. On a duplicate id outside `Sources/`, prefer the original over the copy.
+  5. An unreadable vault root returns `permission_denied` instead of recording `""` as a skipped path.
+  6. Add `read_note(document_id)` for citations.
+- [ ] Wire the Library UI (file dialog, drag & drop, list, search, open note at a citation, skipped-notes banner, vault folder) to the Rust commands in `src/lib/api/library.ts` — owner: claude — next PR after the polish
 
 ## Next
-- [ ] Library core polish: the five low-severity items from Claude's review on #4 — owner: codex — codex/library-polish
-  1. Exclude a UTF-8 BOM from UTF-16 offsets (or document it).
-  2. Return the skipped-notes list from automatic rebuilds too (import, corrupt cache), not only from `rebuild_index`.
-  3. Narrow the `Unknown` → `CorruptIndex` mapping.
-  4. On a duplicate id outside `Sources/`, prefer the original over the copy, not the first path in sort order.
-  5. An unreadable vault root must not record `""` as a skipped path.
 - [ ] Native window material (macOS vibrancy, Windows Mica) in the Tauri shell — owner: claude —
 - [ ] Provider settings + OS keychain — owner: — —
 - [ ] Learning session state machine (Recall → Explain → Connect → Retain) — owner: — —
