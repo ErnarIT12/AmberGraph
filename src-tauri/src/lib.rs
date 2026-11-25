@@ -1,3 +1,4 @@
+mod library;
 mod scheduler;
 use serde::Serialize;
 
@@ -21,6 +22,12 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             app_info,
+            library::get_vault,
+            library::set_vault,
+            library::import_files,
+            library::list_documents,
+            library::search,
+            library::rebuild_index,
             scheduler::get_card_state,
             scheduler::record_review
         ])
