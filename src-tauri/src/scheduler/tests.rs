@@ -138,3 +138,46 @@ fn simultaneous_retries_commit_once() {
     let text = fs::read_to_string(dir.path().join(format!("{}.jsonl", Uuid::nil()))).unwrap();
     assert_eq!(text.lines().count(), 1);
 }
+
+fn journal_for(dir: &Path, id: Uuid, now: u64) {
+    journal(dir, id, Some((Uuid::from_u128(1), Rating::Good)), || {
+        Ok(now)
+    })
+    .unwrap();
+}
+
+#[test]
+fn concept_memory_covers_missing_reviewed_duplicate_and_corrupt_cards() {
+    let dir = tempdir().unwrap();
+    let (a, b, c) = (
+        Uuid::from_u128(10),
+        Uuid::from_u128(11),
+        Uuid::from_u128(12),
+    );
+    journal_for(dir.path(), a, DAY);
+    journal_for(dir.path(), c, DAY);
+    fs::write(dir.path().join(format!("{c}.jsonl")), b"\xff\xfe").unwrap();
+
+    let at = |now| memory_at(dir.path(), &[b, a, b, c], now).unwrap();
+    let fresh = at(DAY);
+    assert_eq!(fresh.iter().map(|m| m.id).collect::<Vec<_>>(), [b, a, c]);
+    assert_eq!(fresh[0].retrievability, None);
+    assert_eq!((fresh[0].due, fresh[0].reviews), (None, 0));
+    assert_eq!(fresh[1].retrievability, Some(1.));
+    assert_eq!((fresh[1].due, fresh[1].reviews), (Some(3 * DAY), 1));
+    assert_eq!(fresh[2].retrievability, None);
+
+    let later = at(11 * DAY)[1].retrievability.unwrap();
+    assert!(later > 0. && later < 0.9);
+}
+
+#[test]
+fn concept_memory_rejects_oversized_batches() {
+    let dir = tempdir().unwrap();
+    let ids = vec![Uuid::nil(); MAX_MEMORY_BATCH + 1];
+    assert!(matches!(
+        memory_at(dir.path(), &ids, 0),
+        Err(SchedulerError::InvalidInput)
+    ));
+    assert!(memory_at(dir.path(), &ids[..MAX_MEMORY_BATCH], 0).is_ok());
+}

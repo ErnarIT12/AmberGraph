@@ -33,6 +33,8 @@ pub struct CardState {
     memory: MemoryState,
     last_review: u64,
     due: u64,
+    #[serde(skip)]
+    reviews: u32,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -59,6 +61,7 @@ pub enum SchedulerError {
     DataDirectoryUnavailable,
     ClockUnavailable,
     WorkerFailed,
+    InvalidInput,
     JournalIo { reason: String },
 }
 
@@ -95,6 +98,7 @@ fn apply(
             .reviewed_at
             .checked_add(interval_days * DAY)
             .ok_or(SchedulerError::InvalidInterval)?,
+        reviews: previous.map_or(0, |c| c.reviews).saturating_add(1),
     })
 }
 
@@ -248,6 +252,64 @@ pub async fn record_review(
                 .map(|duration| duration.as_secs())
         };
         journal(&dir, card_id.0, Some((review_id, rating)), clock)
+    })
+    .await
+    .map_err(|_| SchedulerError::WorkerFailed)?
+}
+
+const MAX_MEMORY_BATCH: usize = 5_000;
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct ConceptMemory {
+    id: Uuid,
+    retrievability: Option<f32>,
+    due: Option<u64>,
+    reviews: u32,
+}
+
+fn memory_at(dir: &Path, ids: &[Uuid], now: u64) -> Result<Vec<ConceptMemory>, SchedulerError> {
+    if ids.len() > MAX_MEMORY_BATCH {
+        return Err(SchedulerError::InvalidInput);
+    }
+    let model =
+        FSRS::new(&FSRS6_DEFAULT_PARAMETERS).map_err(|_| SchedulerError::InvalidParameters)?;
+    let mut seen = std::collections::HashSet::new();
+    Ok(ids
+        .iter()
+        .filter(|id| seen.insert(**id))
+        .map(|&id| {
+            // An unreadable journal gives this card no memory, not a failed batch.
+            let state = journal(dir, id, None, || Ok(0)).ok().and_then(|r| r.state);
+            let (retrievability, due, reviews) = match state {
+                Some(card) => {
+                    let days = now.saturating_sub(card.last_review) as f32 / DAY as f32;
+                    let r = model.current_retrievability(card.memory, days);
+                    (Some(r.clamp(0., 1.)), Some(card.due), card.reviews)
+                }
+                None => (None, None, 0),
+            };
+            ConceptMemory {
+                id,
+                retrievability,
+                due,
+                reviews,
+            }
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn concept_memory(
+    app: tauri::AppHandle,
+    concept_ids: Vec<Uuid>,
+) -> Result<Vec<ConceptMemory>, SchedulerError> {
+    let dir = directory(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| SchedulerError::ClockUnavailable)?
+            .as_secs();
+        memory_at(&dir, &concept_ids, now)
     })
     .await
     .map_err(|_| SchedulerError::WorkerFailed)?
