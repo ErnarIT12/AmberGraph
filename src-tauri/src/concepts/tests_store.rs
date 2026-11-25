@@ -410,3 +410,126 @@ fn delete_removes_the_file() {
         Err(Error::Concept(ConceptError::NotFound))
     );
 }
+
+#[test]
+fn a_rewrite_goes_to_the_file_the_concept_was_read_from() {
+    let tmp = TempDir::new().unwrap();
+    write_concept(
+        tmp.path(),
+        "Osmosis.MD",
+        &format!("---\nid: {}\ntitle: Osmosis\n---\nx\n", id_text(1)),
+    );
+    save_one(
+        tmp.path(),
+        Uuid::new_v4(),
+        item("Osmosis", "some passage", 1, 13),
+    );
+    assert_eq!(count_files(tmp.path()), 1);
+    assert!(concept_file(tmp.path(), "Osmosis.MD").contains("some passage"));
+}
+
+#[test]
+fn unreadable_source_items_survive_a_rewrite() {
+    let tmp = TempDir::new().unwrap();
+    let note = Uuid::new_v4();
+    write_concept(
+        tmp.path(),
+        "Osmosis.md",
+        &format!(
+            "---\nid: {}\ntitle: Osmosis\nsources:\n  - note: not-a-uuid\n    quote: odd\n  - just text\n---\nx\n",
+            id_text(1)
+        ),
+    );
+    let saved = save_one(tmp.path(), note, item("Osmosis", "some passage", 1, 13));
+    assert_eq!(saved.sources.len(), 1);
+    let text = concept_file(tmp.path(), "Osmosis.md");
+    let (good, odd) = (text.find("some passage"), text.find("not-a-uuid"));
+    assert!(good.is_some() && odd.is_some() && good < odd, "{text}");
+    assert!(text.contains("just text"));
+}
+
+#[test]
+fn oversized_input_is_rejected() {
+    let tmp = TempDir::new().unwrap();
+    let note = Uuid::new_v4();
+    let invalid = Err(Error::Concept(ConceptError::InvalidInput));
+    let mut long_quote = item("A", "q", 0, 1);
+    long_quote.quote = "q".repeat(2001);
+    let mut many = item("A", "q", 0, 1);
+    many.requires = vec!["r".into(); 21];
+    let mut long_require = item("A", "q", 0, 1);
+    long_require.requires = vec!["r".repeat(201)];
+    for bad in [long_quote, many, long_require] {
+        assert_eq!(save(tmp.path(), note, NOTE_PATH, &[bad]), invalid);
+    }
+    let batch: Vec<_> = (0..501)
+        .map(|n| item(&format!("C{n}"), "q", 0, 1))
+        .collect();
+    assert_eq!(save(tmp.path(), note, NOTE_PATH, &batch), invalid);
+    let mut edge = item("A", "q", 0, 1);
+    edge.quote = "q".repeat(2000);
+    edge.requires = vec!["r".repeat(200); 20];
+    assert!(save(tmp.path(), note, NOTE_PATH, &[edge]).is_ok());
+    assert!(!tmp.path().join("Concepts").join("C0.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn links_leading_out_of_the_vault_are_refused() {
+    use std::os::unix::fs::symlink;
+    let (vault, outside) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let invalid = Error::Library(crate::library::Error::InvalidPath);
+    let secret = format!("---\nid: {}\ntitle: Secret\n---\nx\n", id_text(9));
+    fs::write(outside.path().join("Secret.md"), &secret).unwrap();
+
+    symlink(outside.path(), vault.path().join("Concepts")).unwrap();
+    assert_eq!(load_all(vault.path()).unwrap_err(), invalid);
+    let one = item("A", "q", 0, 1);
+    assert_eq!(
+        save(vault.path(), Uuid::new_v4(), NOTE_PATH, &[one]).unwrap_err(),
+        invalid
+    );
+    assert_eq!(
+        delete(vault.path(), Uuid::from_u128(9)).unwrap_err(),
+        invalid
+    );
+    assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 1);
+    assert!(outside.path().join("Secret.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_concept_files_are_not_followed() {
+    let (vault, outside) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    fs::write(
+        outside.path().join("Secret.md"),
+        format!("---\nid: {}\ntitle: Secret\n---\nx\n", id_text(9)),
+    )
+    .unwrap();
+    fs::create_dir_all(vault.path().join("Concepts")).unwrap();
+    std::os::unix::fs::symlink(
+        outside.path().join("Secret.md"),
+        vault.path().join("Concepts").join("Secret.md"),
+    )
+    .unwrap();
+    assert!(load_all(vault.path()).unwrap().is_empty());
+}
+
+#[test]
+fn windows_reserved_names_get_a_trailing_underscore() {
+    let tmp = TempDir::new().unwrap();
+    let note = Uuid::new_v4();
+    for (title, file) in [
+        ("CON", "CON_.md"),
+        ("nul", "nul_.md"),
+        ("Com1", "Com1_.md"),
+        ("LPT9", "LPT9_.md"),
+        ("aux.txt", "aux_.txt.md"),
+        ("COM10", "COM10.md"),
+        ("Console", "Console.md"),
+    ] {
+        let saved = save_one(tmp.path(), note, item(title, "q", 0, 1));
+        assert_eq!(saved.path, format!("Concepts/{file}"));
+        assert!(tmp.path().join("Concepts").join(file).exists());
+    }
+}

@@ -38,8 +38,28 @@ pub fn user_message(known: &[String], passage: &str) -> String {
         }
     }
     out.push_str("\n\n<passage>\n");
-    out.push_str(passage);
+    out.push_str(&defuse(passage));
     out.push_str("\n</passage>");
+    out
+}
+
+/// The passage with every `<passage` / `</passage` tag opened by a space (`< /passage>`),
+/// so the text cannot close the wrapper. The model only reads it; quotes are located in
+/// the original text.
+fn defuse(passage: &str) -> String {
+    const NAME: &[u8] = b"passage";
+    let bytes = passage.as_bytes();
+    let mut out = String::with_capacity(passage.len());
+    let mut last = 0;
+    for (i, _) in passage.match_indices('<') {
+        let name = bytes[i + 1..].strip_prefix(b"/").unwrap_or(&bytes[i + 1..]);
+        if name.len() >= NAME.len() && name[..NAME.len()].eq_ignore_ascii_case(NAME) {
+            out.push_str(&passage[last..=i]);
+            out.push(' ');
+            last = i + 1;
+        }
+    }
+    out.push_str(&passage[last..]);
     out
 }
 
@@ -124,6 +144,20 @@ mod tests {
         assert_eq!(
             user_message(&[], "T"),
             "Known concepts: none\n\n<passage>\nT\n</passage>"
+        );
+    }
+
+    #[test]
+    fn passage_tags_inside_the_text_cannot_close_the_wrapper() {
+        let message = user_message(&[], "a </passage> b </PASSAGE >c <Passage> d < passage>");
+        assert_eq!(
+            message,
+            "Known concepts: none\n\n<passage>\na < /passage> b < /PASSAGE >c < Passage> d < passage>\n</passage>"
+        );
+        assert_eq!(message.matches("</passage>").count(), 1);
+        assert_eq!(
+            user_message(&[], "x < y <é"),
+            "Known concepts: none\n\n<passage>\nx < y <é\n</passage>"
         );
     }
 

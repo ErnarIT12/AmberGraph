@@ -14,7 +14,7 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use settings::{Selection, Settings};
 use std::{
-    collections::HashMap,
+    collections::{hash_map::Entry, HashMap},
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
@@ -454,11 +454,11 @@ impl Engine {
     ) -> Result<Completion> {
         let (p, chat) = self.resolve(request)?;
         let key = self.key(p).await?;
-        let (cancel, cancelled) = oneshot::channel();
-        self.inflight
-            .lock()
-            .unwrap()
-            .insert(request_id.to_owned(), cancel);
+        let (cancel, mut cancelled) = oneshot::channel();
+        match self.inflight.lock().unwrap().entry(request_id.to_owned()) {
+            Entry::Occupied(_) => return Err(Error::InvalidInput),
+            Entry::Vacant(slot) => slot.insert(cancel),
+        };
         let _registered = Registered {
             engine: self,
             id: request_id,
@@ -466,7 +466,7 @@ impl Engine {
         let mut text = String::new();
         let finish = tokio::select! {
             result = self.stream(p, &chat, key.as_deref(), |delta| text.push_str(&delta)) => Some(result),
-            _ = cancelled => None,
+            Ok(()) = &mut cancelled => None,
         };
         match finish {
             Some(result) => result.map(|finish| Completion {

@@ -40,7 +40,8 @@ sources:
 - `requires`: Obsidian links to concepts to understand first, by file title. Obsidian updates them when a file is renamed there, and its graph view shows the same edges. Links that resolve to no concept are ignored.
 - `sources`: anchors. `start`/`end` are UTF-16 code units in the full text returned by `read_note` (frontmatter included), the same unit as search citations. `quote` is kept so an anchor can be found again after the source changes.
 - Body: the definition, in Markdown, in the source's language. The user may edit it freely.
-- Frontmatter keys Amber does not know (tags, for example) are preserved on rewrite.
+- Frontmatter keys Amber does not know (tags, for example) and `sources` items that are not valid anchors are preserved on rewrite. A rewrite goes to the file the concept was read from.
+- File names that Windows reserves (`CON`, `NUL`, `COM1` ...) get a trailing `_`. A `Concepts` folder that is a link leading outside the vault is refused, and linked concept files are not read.
 
 Concepts are loaded by reading `Concepts/*.md` (not recursive). Files without a valid `id` and `title` are ignored; a second file with an already-seen `id` is ignored.
 
@@ -81,7 +82,7 @@ The user message contains the known titles (existing concepts plus those found e
 
 **Dedupe.** Within a run, candidates with the same title key merge (the first quote wins, `requires` are united). Against the vault, a match sets `existing`; if that concept already has an anchor in this note overlapping the range, `duplicate` is set too (unchecked by default in the review).
 
-**Errors.** Errors that would repeat for every part (no model, missing or invalid key, billing, unknown model, keychain unavailable, offline) stop the run: the draft is saved with what was found, and the command returns the error. Other errors mark the part failed and the run continues. Stopping a run (`cancel_extraction`) ends the current request at once, saves the draft with `finished: false`, and returns it.
+**Errors.** Errors that would repeat for every part (no model, missing or invalid key, billing, unknown model, keychain unavailable, offline, bad request, invalid URL or key format, invalid input) stop the run: the draft is saved with what was found, and the command returns the error. Other errors mark the part failed and the run continues. Stopping a run (`cancel_extraction`) ends the current request at once, saves the draft with `finished: false`, and returns it. If a run stops (error or cancel) before any part has finished, no draft is saved and an earlier draft stays as it was.
 
 ## Commands
 
@@ -94,8 +95,8 @@ The user message contains the known titles (existing concepts plus those found e
 | `extract_concepts(documentId, requestId, onEvent)` | `Draft` | `onEvent` is a `Channel<ExtractEvent>` |
 | `cancel_extraction(requestId)` | `null` | |
 | `load_concept_draft(documentId)` | `Draft \| null` | |
-| `discard_concept_draft(documentId)` | `null` | |
-| `save_concepts(documentId, concepts: AcceptedConcept[])` | `Concept[]` | creates or merges, then deletes the draft |
+| `discard_concept_draft(documentId)` | `null` | `busy` while an extraction of the note runs |
+| `save_concepts(documentId, concepts: AcceptedConcept[])` | `Concept[]` | creates or merges, then deletes the draft; `busy` while an extraction of the note runs; at most 500 concepts, quote ≤ 2,000 characters, `requires` ≤ 20 entries of ≤ 200 |
 
 Errors are strings: library error codes, AI error codes, or `not_found`, `invalid_input`, `unreadable_answer`, `busy`.
 

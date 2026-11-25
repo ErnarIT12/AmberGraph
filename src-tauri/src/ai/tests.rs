@@ -1114,6 +1114,61 @@ async fn cancel_mid_stream_ends_with_cancelled_and_clears_the_registry() {
     engine.cancel("unknown");
 }
 
+async fn held_engine() -> (Mock, Fixture, Arc<Engine>) {
+    let server = mock(vec![(
+        "/chat/completions",
+        Reply::Sse {
+            chunks: vec![openai_chunk("first").into_bytes()],
+            hold: true,
+        },
+    )])
+    .await;
+    let fx = fixture();
+    let engine = Arc::new(fx.engine(&[("ollama", &server.base)]));
+    (server, fx, engine)
+}
+
+async fn wait_inflight(engine: &Engine) {
+    for _ in 0..200 {
+        if !engine.inflight.lock().unwrap().is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("request never started");
+}
+
+#[tokio::test]
+async fn complete_rejects_a_request_id_in_flight_and_frees_it_afterwards() {
+    let (_server, _fx, engine) = held_engine().await;
+    let first = {
+        let engine = engine.clone();
+        tokio::spawn(async move { engine.complete(request("ollama", "llama"), "r1").await })
+    };
+    wait_inflight(&engine).await;
+    let second = engine.complete(request("ollama", "llama"), "r1").await;
+    assert_eq!(second.unwrap_err(), Error::InvalidInput);
+    assert_eq!(engine.inflight.lock().unwrap().len(), 1);
+    engine.cancel("r1");
+    let done = first.await.unwrap().unwrap();
+    assert_eq!(done.stop_reason, StopReason::Cancelled);
+    assert!(engine.inflight.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn complete_is_not_cancelled_by_a_dropped_sender() {
+    let (_server, _fx, engine) = held_engine().await;
+    let task = {
+        let engine = engine.clone();
+        tokio::spawn(async move { engine.complete(request("ollama", "llama"), "r1").await })
+    };
+    wait_inflight(&engine).await;
+    drop(engine.inflight.lock().unwrap().remove("r1"));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!task.is_finished());
+    task.abort();
+}
+
 #[tokio::test]
 async fn stream_failure_arrives_as_an_error_event() {
     let server = mock(vec![("/chat/completions", reply(429, json!({})))]).await;

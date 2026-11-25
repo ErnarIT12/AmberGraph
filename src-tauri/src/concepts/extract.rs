@@ -277,6 +277,10 @@ fn fatal(error: &Error) -> bool {
                 | KeychainUnavailable
                 | Offline
                 | UnknownProvider
+                | BadRequest
+                | InvalidUrl
+                | InvalidKeyFormat
+                | InvalidInput
         )
     )
 }
@@ -369,6 +373,11 @@ fn register(document: Uuid, request_id: &str) -> Result<(Registration, Arc<Notif
     Ok((Registration(document), cancel))
 }
 
+/// Whether an extraction of this note is running.
+pub(super) fn is_running(note: Uuid) -> bool {
+    ACTIVE.lock().unwrap().iter().any(|a| a.document == note)
+}
+
 /// Ends the request being run and every later one. Unknown ids are ignored.
 pub(super) fn cancel(request_id: &str) {
     for run in ACTIVE
@@ -389,7 +398,8 @@ fn now() -> u64 {
 
 /// Extracts concepts from `text` part by part, saving the draft in `drafts` after each part.
 /// A cancelled run returns its draft with `finished: false`; a run stopped by an error that
-/// would repeat for every part saves the draft and returns the error.
+/// would repeat for every part returns the error. Both save the draft only once a part has
+/// finished, so an earlier draft survives a run that never got going.
 pub(super) async fn run(
     engine: &Arc<Engine>,
     drafts: &Path,
@@ -441,12 +451,17 @@ pub(super) async fn run(
                 let items = merge(&mut draft.candidates, existing, document, found);
                 emit(ExtractEvent::Candidates { items });
             }
+            // Before any part has finished there is nothing new to keep: an earlier draft stays.
             Err(Stop::Cancelled) => {
-                draft::save(drafts, &draft)?;
+                if index > 0 {
+                    draft::save(drafts, &draft)?;
+                }
                 return Ok(draft);
             }
             Err(Stop::Failed(error)) if fatal(&error) => {
-                draft::save(drafts, &draft)?;
+                if index > 0 {
+                    draft::save(drafts, &draft)?;
+                }
                 return Err(error);
             }
             Err(Stop::Failed(error)) => {
@@ -550,5 +565,8 @@ pub async fn load_concept_draft(app: tauri::AppHandle, document_id: Uuid) -> Res
 
 #[tauri::command]
 pub async fn discard_concept_draft(app: tauri::AppHandle, document_id: Uuid) -> Result<()> {
+    if is_running(document_id) {
+        return Err(ConceptError::Busy.into());
+    }
     draft::remove(&draft::dir(&app)?, document_id)
 }

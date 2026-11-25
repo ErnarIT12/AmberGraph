@@ -17,6 +17,10 @@ const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_TITLE: usize = 200;
 const MAX_DEFINITION: usize = 4000;
 const MAX_FILE_TITLE: usize = 100;
+const MAX_QUOTE: usize = 2000;
+const MAX_REQUIRES: usize = 20;
+const MAX_REQUIRE: usize = 200;
+const MAX_BATCH: usize = 500;
 
 /// A concept file as read from disk.
 struct Entry {
@@ -25,6 +29,8 @@ struct Entry {
     header: Mapping,
     /// `requires` as written, resolved or not.
     links: Vec<String>,
+    /// `sources` items that are not valid anchors; written back as they were.
+    stray_sources: Vec<Value>,
     file: PathBuf,
     stem: String,
 }
@@ -103,13 +109,15 @@ fn parse(path: &Path, text: &str) -> Option<Entry> {
     if title.is_empty() {
         return None;
     }
-    let sources = match map.get("sources") {
-        Some(Value::Sequence(items)) => items
-            .iter()
-            .filter_map(|v| serde_yaml_ng::from_value::<Anchor>(v.clone()).ok())
-            .collect(),
-        _ => vec![],
-    };
+    let (mut sources, mut stray_sources) = (vec![], vec![]);
+    if let Some(Value::Sequence(items)) = map.get("sources") {
+        for item in items {
+            match serde_yaml_ng::from_value::<Anchor>(item.clone()) {
+                Ok(anchor) => sources.push(anchor),
+                Err(_) => stray_sources.push(item.clone()),
+            }
+        }
+    }
     let name = path.file_name()?.to_str()?;
     let stem = path.file_stem()?.to_str()?.to_owned();
     Some(Entry {
@@ -123,6 +131,7 @@ fn parse(path: &Path, text: &str) -> Option<Entry> {
             path: format!("{DIR}/{name}"),
         },
         links: links(map.get("requires")),
+        stray_sources,
         header: map,
         file: path.to_owned(),
         stem,
@@ -195,9 +204,21 @@ impl<T: Copy> Lookup<T> {
     }
 }
 
+/// The concepts folder, resolved. A folder that is a link leading out of the vault is refused.
+/// A missing folder is returned as is.
+fn concepts_dir(vault: &Path) -> Result<PathBuf> {
+    let dir = vault.join(DIR);
+    match dir.canonicalize() {
+        Ok(real) if real.starts_with(vault.canonicalize()?) => Ok(real),
+        Ok(_) => Err(crate::library::Error::InvalidPath.into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(dir),
+        Err(e) => Err(e.into()),
+    }
+}
+
 fn read_entries(vault: &Path) -> Result<Vec<Entry>> {
     let mut paths = Vec::new();
-    match fs::read_dir(vault.join(DIR)) {
+    match fs::read_dir(concepts_dir(vault)?) {
         Ok(dir) => {
             for entry in dir {
                 let entry = entry?;
@@ -277,10 +298,24 @@ fn file_name(title: &str) -> String {
     // Leading dots would hide the file in Obsidian.
     let name = cut.trim_matches(['.', ' ']);
     if name.is_empty() {
-        "Concept".into()
-    } else {
-        name.to_owned()
+        return "Concept".into();
     }
+    // Windows cannot open `CON`, `NUL.x` and the like.
+    let (base, rest) = name.split_once('.').unwrap_or((name, ""));
+    if is_reserved(base) {
+        let dot = if rest.is_empty() { "" } else { "." };
+        return format!("{base}_{dot}{rest}");
+    }
+    name.to_owned()
+}
+
+fn is_reserved(base: &str) -> bool {
+    let base = base.trim_end().to_ascii_uppercase();
+    matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ["COM", "LPT"].iter().any(|p| {
+            base.strip_prefix(p)
+                .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
+        })
 }
 
 /// `base`, or `base 2`, `base 3` ... when a file of that name exists (case-insensitive).
@@ -314,6 +349,8 @@ struct Doc<'a> {
     links: &'a [String],
     sources: &'a [Anchor],
     definition: &'a str,
+    /// Unreadable `sources` items, kept after the readable ones.
+    stray_sources: &'a [Value],
 }
 
 /// The file text: Amber's keys updated inside `header`, everything else untouched.
@@ -324,7 +361,10 @@ fn render(mut header: Mapping, doc: &Doc) -> Result<String> {
         .iter()
         .map(serde_yaml_ng::to_value)
         .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|_| crate::library::Error::Io)?;
+        .map_err(|_| crate::library::Error::Io)?
+        .into_iter()
+        .chain(doc.stray_sources.iter().cloned())
+        .collect();
     header.insert(key("id"), Value::String(doc.id.to_string()));
     header.insert(key("title"), Value::String(doc.title.to_owned()));
     put_list(&mut header, "aliases", strings(doc.aliases));
@@ -355,6 +395,12 @@ fn validate(item: &AcceptedConcept) -> Result<()> {
         && title.chars().count() <= MAX_TITLE
         && item.definition.trim().chars().count() <= MAX_DEFINITION
         && !item.quote.trim().is_empty()
+        && item.quote.chars().count() <= MAX_QUOTE
+        && item.requires.len() <= MAX_REQUIRES
+        && item
+            .requires
+            .iter()
+            .all(|r| r.chars().count() <= MAX_REQUIRE)
         && item.start < item.end;
     if ok {
         Ok(())
@@ -379,6 +425,8 @@ struct Group {
     anchors: Vec<Anchor>,
     id: Uuid,
     stem: String,
+    /// The file the concept was read from.
+    file: Option<PathBuf>,
 }
 
 fn overlaps(a: &Anchor, b: &Anchor) -> bool {
@@ -409,6 +457,7 @@ fn group(entries: &[Entry], note: Uuid, note_path: &str, items: &[AcceptedConcep
                 anchors: vec![],
                 id: old.map_or_else(Uuid::new_v4, |o| entries[o].concept.id),
                 stem: old.map_or_else(String::new, |o| entries[o].stem.clone()),
+                file: old.map(|o| entries[o].file.clone()),
             });
             groups.len() - 1
         });
@@ -439,15 +488,21 @@ pub fn save(
     note_path: &str,
     items: &[AcceptedConcept],
 ) -> Result<Vec<Concept>> {
+    if items.len() > MAX_BATCH {
+        return Err(ConceptError::InvalidInput.into());
+    }
     items.iter().try_for_each(validate)?;
+    if super::extract::is_running(note) {
+        return Err(ConceptError::Busy.into());
+    }
     if items.is_empty() {
         return Ok(vec![]);
     }
     let entries = read_entries(vault)?;
     let mut groups = group(&entries, note, note_path, items);
 
-    let dir = vault.join(DIR);
-    fs::create_dir_all(&dir)?;
+    fs::create_dir_all(vault.join(DIR))?;
+    let dir = concepts_dir(vault)?;
     let mut taken = HashSet::new();
     for entry in fs::read_dir(&dir)? {
         taken.insert(entry?.file_name().to_string_lossy().to_lowercase());
@@ -473,22 +528,24 @@ pub fn save(
                 needs.push(slot);
             }
         }
-        let (header, mut title, aliases, mut known, mut links, mut sources, mut def) = match g.old {
-            Some(o) => {
-                let e = &entries[o];
-                let c = &e.concept;
-                (
-                    e.header.clone(),
-                    c.title.clone(),
-                    c.aliases.clone(),
-                    c.requires.clone(),
-                    e.links.clone(),
-                    c.sources.clone(),
-                    c.definition.clone(),
-                )
-            }
-            None => Default::default(),
-        };
+        let (header, mut title, aliases, mut known, mut links, mut sources, mut def, stray) =
+            match g.old {
+                Some(o) => {
+                    let e = &entries[o];
+                    let c = &e.concept;
+                    (
+                        e.header.clone(),
+                        c.title.clone(),
+                        c.aliases.clone(),
+                        c.requires.clone(),
+                        e.links.clone(),
+                        c.sources.clone(),
+                        c.definition.clone(),
+                        e.stray_sources.clone(),
+                    )
+                }
+                None => Default::default(),
+            };
         let mut changed = g.old.is_none();
         if g.old.is_none() {
             title = g.title.clone();
@@ -522,8 +579,12 @@ pub fn save(
                 links: &links,
                 sources: &sources,
                 definition: &def,
+                stray_sources: &stray,
             };
-            let path = dir.join(format!("{}.md", g.stem));
+            let path = g
+                .file
+                .clone()
+                .unwrap_or_else(|| dir.join(format!("{}.md", g.stem)));
             write_atomic(&path, &render(header, &doc)?)?;
         }
     }

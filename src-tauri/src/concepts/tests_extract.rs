@@ -2,8 +2,9 @@
 
 use super::{
     draft,
-    extract::{body_start, cancel, known_titles, merge, plan, run, split},
-    prompt, Anchor, Candidate, Concept, ConceptError, Draft, Error, ExtractEvent,
+    extract::{body_start, cancel, is_running, known_titles, merge, plan, run, split},
+    prompt, store, AcceptedConcept, Anchor, Candidate, Concept, ConceptError, Draft, Error,
+    ExtractEvent,
 };
 use crate::ai::{
     self,
@@ -681,9 +682,22 @@ async fn a_document_runs_one_extraction_at_a_time_and_is_free_again_afterwards()
         async move { run(&engine, &drafts, id, &note(), &[], "first", |_| ()).await }
     });
     wait_for_requests(&env.server, 1).await;
+    assert!(is_running(id) && !is_running(Uuid::new_v4()));
 
     let second = extract(&env, id, &note(), &[], &Events::default()).await;
     assert_eq!(second.unwrap_err(), Error::Concept(ConceptError::Busy));
+    let accepted = AcceptedConcept {
+        title: "A".into(),
+        definition: "d".into(),
+        quote: "q".into(),
+        start: 0,
+        end: 1,
+        requires: vec![],
+        existing: None,
+    };
+    let vault = TempDir::new().unwrap();
+    let saving = store::save(vault.path(), id, "Sources/n.md", &[accepted]);
+    assert_eq!(saving.unwrap_err(), Error::Concept(ConceptError::Busy));
     let other = run(
         &env.engine,
         env.drafts.path(),
@@ -698,8 +712,56 @@ async fn a_document_runs_one_extraction_at_a_time_and_is_free_again_afterwards()
 
     cancel("first");
     assert!(!task.await.unwrap().unwrap().finished);
+    assert!(!is_running(id));
     let again = run(&env.engine, env.drafts.path(), id, "", &[], "again", |_| ()).await;
     assert!(again.unwrap().finished);
+}
+
+fn earlier_draft(env: &Env, id: Uuid) -> Draft {
+    let draft = Draft {
+        document_id: id,
+        candidates: vec![candidate("Старый", 0, 5, &[])],
+        skipped: 0,
+        parts: 2,
+        failed_parts: vec![],
+        finished: true,
+        provider: "ollama".into(),
+        model: "llama".into(),
+        created_at: 1,
+    };
+    draft::save(env.drafts.path(), &draft).unwrap();
+    draft
+}
+
+#[tokio::test]
+async fn a_fatal_error_before_any_part_finished_keeps_the_earlier_draft() {
+    for (status, error) in [(401, ai::Error::InvalidKey), (400, ai::Error::BadRequest)] {
+        let env = env(move |_| reply(status, json!({}))).await;
+        let id = Uuid::new_v4();
+        let before = earlier_draft(&env, id);
+        let result = extract(&env, id, &note(), &[], &Events::default()).await;
+        assert_eq!(result.unwrap_err(), Error::Ai(error));
+        assert_eq!(saved(&env, id), Some(before));
+    }
+}
+
+#[tokio::test]
+async fn cancelling_before_any_part_finished_keeps_the_earlier_draft() {
+    let env = env(|_| Reply::Sse {
+        chunks: vec![openai_chunk("{").into_bytes()],
+        hold: true,
+    })
+    .await;
+    let id = Uuid::new_v4();
+    let before = earlier_draft(&env, id);
+    let task = tokio::spawn({
+        let (engine, drafts) = (env.engine.clone(), env.drafts.path().to_owned());
+        async move { run(&engine, &drafts, id, &note(), &[], "first", |_| ()).await }
+    });
+    wait_for_requests(&env.server, 1).await;
+    cancel("first");
+    assert!(!task.await.unwrap().unwrap().finished);
+    assert_eq!(saved(&env, id), Some(before));
 }
 
 #[tokio::test]
