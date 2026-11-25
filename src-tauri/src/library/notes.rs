@@ -1,0 +1,187 @@
+use super::*;
+use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::io::Read;
+use std::time::{SystemTime, UNIX_EPOCH};
+use uuid::Uuid;
+
+const MAX_BYTES: u64 = 50 * 1024 * 1024;
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(super) struct Metadata {
+    pub id: Uuid,
+    pub title: String,
+    pub source_path: PathBuf,
+    pub source_sha256: String,
+    pub imported_at: u64,
+    pub kind: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum Outcome {
+    Imported { document_id: String },
+    Existing { document_id: String },
+    Failed { error: Error },
+}
+
+#[derive(Debug, Serialize)]
+pub struct ImportResult {
+    pub path: PathBuf,
+    #[serde(flatten)]
+    pub outcome: Outcome,
+}
+
+fn pdf_text(bytes: &[u8]) -> Result<String> {
+    let doc = lopdf::Document::load_mem_with_options(
+        bytes,
+        lopdf::LoadOptions::with_max_decompressed_size(MAX_BYTES as usize),
+    )
+    .map_err(|_| Error::InvalidPdf)?;
+    if doc.is_encrypted() {
+        return Err(Error::InvalidPdf);
+    }
+    let pages = doc.get_pages().into_keys().collect::<Vec<_>>();
+    let mut text = String::new();
+    for page in pages {
+        let extracted = doc
+            .extract_text_with_limit(&[page], MAX_BYTES as usize)
+            .map_err(|_| Error::InvalidPdf)?;
+        if extracted.len() + text.len() + 1 > MAX_BYTES as usize {
+            return Err(Error::TooLarge);
+        }
+        text.push_str(&extracted);
+        text.push('\n');
+    }
+    if text.trim().is_empty() {
+        return Err(Error::NoText);
+    }
+    Ok(text)
+}
+
+fn sources_dir(vault: &Path) -> Result<PathBuf> {
+    let dir = vault.join("Sources");
+    // Never follow a redirected Sources directory, including Windows junctions.
+    if dir.try_exists()? && dir.canonicalize()? != dir {
+        return Err(Error::InvalidPath);
+    }
+    ensure_dir(&dir)?;
+    if dir.canonicalize()? != dir {
+        return Err(Error::InvalidPath);
+    }
+    Ok(dir)
+}
+
+fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome> {
+    validate_path(input)?;
+    let path = input.canonicalize().map_err(|_| Error::InvalidPath)?;
+    let meta = fs::metadata(&path)?;
+    if !meta.is_file() {
+        return Err(Error::InvalidPath);
+    }
+    let kind = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !matches!(kind.as_str(), "md" | "txt" | "pdf") {
+        return Err(Error::UnsupportedFormat);
+    }
+    if meta.len() > MAX_BYTES {
+        return Err(Error::TooLarge);
+    }
+    let mut bytes = Vec::new();
+    File::open(&path)?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(Error::TooLarge);
+    }
+    let digest = Sha256::digest(&bytes);
+    let hash = format!("{digest:x}");
+    let existing = db
+        .query_row(
+            "SELECT id FROM documents WHERE source_sha256=?1",
+            [&hash],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    if let Some(document_id) = existing {
+        return Ok(Outcome::Existing { document_id });
+    }
+
+    let text = if kind == "pdf" {
+        // Isolate parser failures to this batch item.
+        std::panic::catch_unwind(|| pdf_text(&bytes)).map_err(|_| Error::InvalidPdf)??
+    } else {
+        let text = String::from_utf8(bytes).map_err(|_| Error::InvalidText)?;
+        if text.contains('\0') {
+            return Err(Error::InvalidText);
+        }
+        text
+    };
+    let mut id_bytes = [0; 16];
+    id_bytes.copy_from_slice(&digest[..16]);
+    let meta = Metadata {
+        id: uuid::Builder::from_custom_bytes(id_bytes).into_uuid(),
+        title: path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or(Error::InvalidPath)?
+            .to_owned(),
+        source_path: path,
+        source_sha256: hash,
+        kind,
+        imported_at: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| Error::Io)?
+            .as_secs(),
+    };
+    let header = serde_yaml_ng::to_string(&meta).map_err(|_| Error::InvalidNote)?;
+    let note = format!("---\n{header}---\n{}", text.trim_start_matches('\u{feff}'));
+    let target = sources_dir(vault)?.join(format!("{}.md", meta.id));
+    // The vault is authoritative. The persisted dirty flag covers a crash
+    // between publishing the note and committing its derived rows.
+    let tx = db.transaction()?;
+    index::insert(&tx, vault, &target, &note)?;
+    atomic_write(&target, note.as_bytes(), false)?;
+    tx.commit()?;
+    Ok(Outcome::Imported {
+        document_id: meta.id.to_string(),
+    })
+}
+
+impl Library {
+    pub(super) fn import(&self, paths: &[PathBuf]) -> Result<Vec<ImportResult>> {
+        let vault = self.vault()?;
+        let mut db = self.connection(&vault)?;
+        // Notes can be moved, copied in, or removed by an external editor.
+        if !index::inventory_matches(&db, &vault)? {
+            drop(db);
+            self.rebuild(&vault)?;
+            db = self.connection(&vault)?;
+        }
+        db.execute("UPDATE catalog SET dirty=1", [])?;
+        let mut consistent = true;
+        let results = paths
+            .iter()
+            .map(|path| {
+                let outcome = import_one(&mut db, &vault, path).unwrap_or_else(|error| {
+                    if matches!(error, Error::Io | Error::Database) {
+                        consistent = false;
+                    }
+                    Outcome::Failed { error }
+                });
+                ImportResult {
+                    path: path.clone(),
+                    outcome,
+                }
+            })
+            .collect();
+        if consistent {
+            db.execute("UPDATE catalog SET dirty=0", [])?;
+        }
+        Ok(results)
+    }
+}
