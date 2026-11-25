@@ -1,16 +1,16 @@
 import { AppShell } from '@/components/shell/AppShell';
 import { Graph } from '@/screens/Graph';
-import { Home } from '@/screens/Home';
 import { Library } from '@/screens/Library';
 import { Review } from '@/screens/Review';
 import { Settings } from '@/screens/Settings';
+import { Today } from '@/screens/Today';
 import { useAppStore } from '@/store/app';
 
 function Screen() {
   const route = useAppStore((s) => s.route);
   switch (route) {
-    case 'home':
-      return <Home />;
+    case 'today':
+      return <Today />;
     case 'library':
       return <Library />;
     case 'review':

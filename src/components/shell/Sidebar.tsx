@@ -1,36 +1,58 @@
-import { ShieldCheck } from 'lucide-react';
+import type { ComponentType } from 'react';
+import { BookOpen, CalendarDays, Layers, Network, PanelLeft, Settings } from 'lucide-react';
+import type { LucideProps } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { LogoMark } from '@/components/brand/LogoMark';
-import { Badge } from '@/components/ui/Badge';
-import { Tooltip } from '@/components/ui/Tooltip';
+import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/cn';
-import { useAppStore } from '@/store/app';
-import { SidebarNav } from './SidebarContent';
+import { modKeyLabel } from '@/lib/platform';
+import { useAppStore, type Route } from '@/store/app';
 
-/** Privacy pill and provider: what leaves the device, always in view. */
-function SidebarStatus() {
+export const NAV_ICONS: Record<Route, ComponentType<LucideProps>> = {
+  today: CalendarDays,
+  library: BookOpen,
+  review: Layers,
+  graph: Network,
+  settings: Settings,
+};
+
+const MAIN_ROUTES: readonly Route[] = ['today', 'library', 'review', 'graph'];
+
+/** A 30px sidebar row. The selected row gets a quiet fill and an accent-tinted icon. */
+function SidebarItem({ route, badge = 0 }: { route: Route; badge?: number }) {
   const { t } = useTranslation();
+  const active = useAppStore((s) => s.route === route);
   const navigate = useAppStore((s) => s.navigate);
+  const Icon = NAV_ICONS[route];
+  const label = t(`nav.${route}`);
   return (
-    <div className="flex flex-col items-start gap-1 px-4 pb-4 pt-3 text-footnote text-fg-muted">
-      <Tooltip content={t('sidebar.status.localHint')} side="top" align="start">
-        <span tabIndex={0} className="focus-ring rounded-full">
-          <Badge variant="success">
-            <ShieldCheck size={12} strokeWidth={1.8} aria-hidden="true" />
-            {t('sidebar.status.local')}
-          </Badge>
-        </span>
-      </Tooltip>
-      <Tooltip content={t('sidebar.status.providerHint')} side="top" align="start">
-        <button
-          type="button"
-          onClick={() => navigate('settings')}
-          className="focus-ring rounded-control hover:text-fg"
-        >
-          {t('sidebar.status.provider')}
-        </button>
-      </Tooltip>
-    </div>
+    <li>
+      <button
+        type="button"
+        aria-label={badge > 0 ? `${label}: ${t('today.cards', { count: badge })}` : undefined}
+        aria-current={active ? 'page' : undefined}
+        onClick={() => navigate(route)}
+        className={cn(
+          'focus-ring flex h-7.5 w-full items-center gap-2.5 rounded-control px-2.5 text-left text-body text-fg transition-colors duration-120 ease-out',
+          active ? 'bg-active font-medium' : 'hover:bg-hover active:bg-active',
+        )}
+      >
+        <Icon
+          size={17}
+          strokeWidth={1.6}
+          aria-hidden="true"
+          className={cn('shrink-0', active ? 'text-accent-icon' : 'text-fg-muted')}
+        />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {badge > 0 && (
+          <span
+            aria-hidden="true"
+            className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-accent-soft px-1.5 text-footnote font-semibold tabular-nums text-accent-text"
+          >
+            {badge > 99 ? '99+' : badge}
+          </span>
+        )}
+      </button>
+    </li>
   );
 }
 
@@ -41,26 +63,43 @@ function SidebarStatus() {
 export function Sidebar() {
   const { t } = useTranslation();
   const open = useAppStore((s) => s.sidebarOpen);
+  const dueCount = useAppStore((s) => s.dueCount);
+  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   return (
     <aside
       aria-label={t('sidebar.label')}
       data-open={open}
       inert={!open}
       className={cn(
-        'shrink-0 transition-[width,margin,opacity,translate,visibility] duration-320 ease-spring',
+        'shrink-0 transition-[width,margin,opacity,translate,visibility] duration-280 ease-spring',
         open
           ? 'visible w-(--sidebar-w) opacity-100'
           : 'invisible -mr-(--shell-gap) w-0 -translate-x-3 opacity-0',
       )}
     >
       <div className="glass flex h-full w-(--sidebar-w) flex-col rounded-panel">
-        <div className="h-7 shrink-0" aria-hidden="true" />
-        <div className="flex items-center gap-2 px-4 pb-4 pt-1">
-          <LogoMark size={20} decorative />
-          <span className="text-title3 leading-none text-fg">{t('app.title')}</span>
+        {/* Toolbar-height row; the left stays empty for the macOS traffic lights. */}
+        <div className="flex h-(--toolbar-h) shrink-0 items-center justify-end pl-4.5 pr-2">
+          <IconButton
+            label={t('header.sidebar.toggle')}
+            shortcut={[modKeyLabel(), '\\']}
+            icon={<PanelLeft size={16} strokeWidth={1.6} aria-hidden="true" />}
+            onClick={toggleSidebar}
+          />
         </div>
-        <SidebarNav />
-        <SidebarStatus />
+        <nav
+          aria-label={t('sidebar.nav')}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2"
+        >
+          <ul className="flex flex-col gap-0.5">
+            {MAIN_ROUTES.map((route) => (
+              <SidebarItem key={route} route={route} badge={route === 'review' ? dueCount : 0} />
+            ))}
+          </ul>
+          <ul className="mt-auto">
+            <SidebarItem route="settings" />
+          </ul>
+        </nav>
       </div>
     </aside>
   );

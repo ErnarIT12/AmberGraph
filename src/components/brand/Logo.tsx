@@ -9,7 +9,7 @@ interface LogoProps {
 
 /**
  * The full animated Amber logo (assets/brand/amber-logo-animated.svg).
- * Home hero and splash only; use LogoMark at 32px and below.
+ * About pane only.
  * Animations are scoped under .amber-logo and switched off by prefers-reduced-motion.
  */
 export function Logo({ size = 112, className }: LogoProps) {

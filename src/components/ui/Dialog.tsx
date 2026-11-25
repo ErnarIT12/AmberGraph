@@ -11,6 +11,8 @@ interface DialogContentProps {
   title: string;
   description?: string;
   showTitle?: boolean;
+  /** md = command palette (600px), sm = sheet (480px). */
+  size?: 'md' | 'sm';
   children: ReactNode;
   className?: string;
 }
@@ -19,6 +21,7 @@ export function DialogContent({
   title,
   description,
   showTitle = false,
+  size = 'md',
   children,
   className,
 }: DialogContentProps) {
@@ -28,11 +31,12 @@ export function DialogContent({
       <DialogPrimitive.Content
         {...(description ? {} : { 'aria-describedby': undefined })}
         className={cn(
-          'glass fixed left-1/2 top-[14%] z-50 w-[min(600px,calc(100vw-32px))] -translate-x-1/2 animate-pop-in overflow-hidden rounded-dialog',
+          'glass fixed left-1/2 top-[14%] z-50 -translate-x-1/2 animate-pop-in overflow-hidden rounded-dialog',
+          size === 'md' ? 'w-[min(600px,calc(100vw-32px))]' : 'w-[min(480px,calc(100vw-32px))]',
           className,
         )}
       >
-        <DialogPrimitive.Title className={showTitle ? 'px-4 pt-4 text-title3' : 'sr-only'}>
+        <DialogPrimitive.Title className={showTitle ? 'px-6 pt-5 text-title3 text-fg' : 'sr-only'}>
           {title}
         </DialogPrimitive.Title>
         {description ? (

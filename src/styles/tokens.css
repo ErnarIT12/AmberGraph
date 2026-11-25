@@ -10,7 +10,7 @@
   /* Surfaces */
   --bg-app: #f5f5f7; /* window */
   --bg-panel: #ffffff; /* content pane */
-  --bg-grouped: #f2f2f7; /* behind grouped lists (Home, Settings) */
+  --bg-grouped: #f2f2f7; /* behind grouped cards (Today, Settings detail) */
   --bg-elevated: #ffffff; /* group surface, cards, popovers */
   --bg-hover: rgb(0 0 0 / 0.05);
   --bg-active: rgb(0 0 0 / 0.08); /* selected row, pressed */
@@ -21,8 +21,18 @@
   --border-strong: rgb(0 0 0 / 0.22);
 
   --fg: #1d1d1f;
-  --fg-muted: rgb(60 60 67 / 0.62);
-  --fg-faint: rgb(60 60 67 / 0.32);
+  --fg-muted: rgb(60 60 67 / 0.74); /* supporting lines, 4.5:1 on every light surface */
+  --fg-faint: rgb(60 60 67 / 0.42); /* placeholders, chevrons, decoration */
+
+  /* Buttons (bordered style): solid in light, translucent in dark */
+  --btn-bg: #ffffff;
+  --btn-bg-hover: #f6f6f8;
+  --btn-bg-active: #ebebef;
+
+  /* Settings icon tiles: solid, white glyph */
+  --tile-neutral: #8e8e93;
+  --tile-ink: #3a3d45;
+  --tile-fg: #ffffff;
 
   /* The fill stays bright; text on it uses --accent-fg. */
   --accent: #ffb000;
@@ -47,6 +57,9 @@
   --elev-card: 0 0.5px 1px rgb(0 0 0 / 0.04);
   --elev-pane: 0 1px 3px rgb(0 0 0 / 0.05), 0 4px 20px rgb(0 0 0 / 0.04);
   --elev-thumb: 0 0.5px 1px rgb(0 0 0 / 0.14), 0 1px 3px rgb(0 0 0 / 0.1);
+  --elev-button: 0 1px 1px rgb(0 0 0 / 0.07);
+  --elev-prominent: inset 0 0.5px 0 rgb(255 255 255 / 0.45), 0 1px 1px rgb(0 0 0 / 0.14);
+  --glass-chip-shadow: 0 1px 3px rgb(0 0 0 / 0.1), inset 0 0.5px 0 rgb(255 255 255 / 0.7);
 
   /* Stand-in for the desktop until native vibrancy exists. */
   --wallpaper:
@@ -70,8 +83,16 @@
   --border-strong: rgb(255 255 255 / 0.24);
 
   --fg: #f5f5f7;
-  --fg-muted: rgb(235 235 245 / 0.62);
-  --fg-faint: rgb(235 235 245 / 0.3);
+  --fg-muted: rgb(235 235 245 / 0.66);
+  --fg-faint: rgb(235 235 245 / 0.38);
+
+  --btn-bg: rgb(255 255 255 / 0.1);
+  --btn-bg-hover: rgb(255 255 255 / 0.15);
+  --btn-bg-active: rgb(255 255 255 / 0.2);
+
+  --tile-neutral: #636366;
+  --tile-ink: #4a4d57;
+  --tile-fg: #ffffff;
 
   --accent: #ffb000;
   --accent-hover: #ffbb26;
@@ -94,6 +115,9 @@
   --elev-card: 0 0.5px 1px rgb(0 0 0 / 0.3);
   --elev-pane: 0 2px 16px rgb(0 0 0 / 0.3);
   --elev-thumb: 0 0.5px 1px rgb(0 0 0 / 0.4), 0 1px 3px rgb(0 0 0 / 0.3);
+  --elev-button: 0 1px 1px rgb(0 0 0 / 0.35);
+  --elev-prominent: inset 0 0.5px 0 rgb(255 255 255 / 0.45), 0 1px 1px rgb(0 0 0 / 0.35);
+  --glass-chip-shadow: 0 1px 3px rgb(0 0 0 / 0.35), inset 0 0.5px 0 rgb(255 255 255 / 0.1);
 
   --wallpaper:
     radial-gradient(900px 640px at 6% 4%, rgb(255 176 0 / 0.13), transparent 65%),
@@ -109,10 +133,11 @@
   --mem-new: #3a3d45; /* not studied (obsidian) */
 
   /* Shape: concentric corners */
-  --r-control: 7px;
+  --r-thumb: 6px; /* segmented thumb, key caps */
+  --r-control: 8px; /* buttons, fields, sidebar rows, tiles */
   --r-card: 12px; /* content pane, groups, cards */
-  --r-panel: 14px; /* floating sidebar and inspector */
-  --r-dialog: 16px; /* palette and sheets */
+  --r-panel: 16px; /* floating sidebar */
+  --r-dialog: 20px; /* palette and sheets */
 
   /* Fonts. System first; Inter is the bundled fallback (Linux, Kazakh glyphs).
      Mono lacks Kazakh letters: code only. */
@@ -122,9 +147,14 @@
   --font-reading: 'Literata Variable', Georgia, serif;
   --font-code: 'JetBrains Mono Variable', ui-monospace, monospace;
 
-  /* Shell metrics */
+  /* Layout: 4pt base, 8pt rhythm */
   --shell-gap: 8px;
-  --sidebar-w: 236px;
-  --right-w: 300px;
+  --sidebar-w: 240px;
+  --settings-list-w: 232px;
   --toolbar-h: 52px;
+  --gutter: 32px; /* left and right edge of every page */
+  --row-h: 44px; /* form and list rows */
+  --content-w: 760px; /* Today, Review */
+  --wide-w: 960px; /* Library */
+  --form-w: 640px; /* Settings detail */
 }

@@ -63,9 +63,9 @@ function GraphNode({ node, glowFilter }: { node: DemoNode; glowFilter: string })
         />
         <text
           x={node.x}
-          y={node.y + r + 15}
+          y={node.y + r + 14}
           textAnchor="middle"
-          className="fill-fg-muted stroke-panel text-[13px] [paint-order:stroke] stroke-[4px] group-hover:fill-fg"
+          className="fill-fg stroke-panel text-[11px] [paint-order:stroke] stroke-[4px]"
         >
           {name}
         </text>

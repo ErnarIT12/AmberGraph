@@ -1,30 +1,32 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ToolbarActions } from '@/components/shell/ToolbarSlot';
 import { Badge } from '@/components/ui/Badge';
-import { DEMO_NODES, GRAPH_VIEWBOX } from './graph/demoGraph';
 import { GraphLegend } from './graph/GraphLegend';
 import { MemoryGraph } from './graph/MemoryGraph';
+import { ZoomControls } from './graph/ZoomControls';
+import { ZOOM_FIT } from './graph/zoom';
 
+/** Full-bleed canvas: no page padding, floating glass legend and zoom controls. */
 export function Graph() {
   const { t } = useTranslation();
+  const [zoom, setZoom] = useState(ZOOM_FIT);
   return (
-    <div className="flex min-h-full flex-col px-6 pb-6 pt-5">
-      <div className="flex items-center gap-3">
-        <h1 className="text-title1 text-fg">{t('graph.title')}</h1>
+    <div className="relative h-full bg-panel bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-size-[24px_24px]">
+      <ToolbarActions>
         <Badge variant="accent">{t('graph.demo')}</Badge>
-        <span className="ml-auto text-callout text-fg-muted">
-          {t('graph.summary', { count: DEMO_NODES.length })}
-        </span>
-      </div>
-      <p className="mt-1 text-body text-fg-muted">{t('graph.description')}</p>
-      <div className="mt-4 flex flex-wrap items-start gap-6">
+      </ToolbarActions>
+      <h1 className="sr-only">{t('graph.title')}</h1>
+      <div className="absolute inset-0 pt-(--toolbar-h)">
         <div
-          className="min-w-[480px] flex-1"
-          style={{ aspectRatio: `${GRAPH_VIEWBOX.width} / ${GRAPH_VIEWBOX.height}` }}
+          className="size-full transition-transform duration-280 ease-spring"
+          style={{ transform: `scale(${zoom})` }}
         >
           <MemoryGraph />
         </div>
-        <GraphLegend />
       </div>
+      <GraphLegend className="absolute bottom-4 left-4" />
+      <ZoomControls zoom={zoom} onChange={setZoom} className="absolute bottom-4 right-4" />
     </div>
   );
 }

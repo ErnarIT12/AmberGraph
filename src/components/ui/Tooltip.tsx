@@ -27,7 +27,7 @@ export function Tooltip({ content, children, side = 'top', align = 'center' }: T
           align={align}
           sideOffset={6}
           collisionPadding={8}
-          className="z-50 flex animate-fade-in items-center gap-2 rounded-control border-[0.5px] border-border bg-elevated px-2 py-1 text-callout text-fg shadow-pane"
+          className="z-50 flex animate-fade-in items-center gap-2 rounded-control border-[0.5px] border-border bg-elevated px-2.5 py-1 text-callout text-fg shadow-pane"
         >
           {content}
         </TooltipPrimitive.Content>
