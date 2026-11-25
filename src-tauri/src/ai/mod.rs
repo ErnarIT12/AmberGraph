@@ -6,7 +6,7 @@ mod registry;
 mod settings;
 mod sse;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use keys::KeyStore;
 use registry::{Kind, Protocol, Provider};
@@ -14,7 +14,7 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use settings::{Selection, Settings};
 use std::{
-    collections::HashMap,
+    collections::{hash_map::Entry, HashMap},
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
@@ -111,6 +111,30 @@ pub enum ChatEvent {
     Error {
         error: Error,
     },
+}
+
+/// A whole answer collected from a stream.
+#[derive(Debug)]
+pub(crate) struct Completion {
+    pub text: String,
+    pub stop_reason: StopReason,
+}
+
+/// Removes a request from the in-flight registry when its future ends or is dropped.
+struct Registered<'a> {
+    engine: &'a Engine,
+    id: &'a str,
+}
+
+impl Drop for Registered<'_> {
+    fn drop(&mut self) {
+        self.engine.inflight.lock().unwrap().remove(self.id);
+    }
+}
+
+/// Display name and locality of a provider, for telling the user where text goes.
+pub(crate) fn provider_summary(id: &str) -> Option<(&'static str, bool)> {
+    registry::find(id).map(|p| (p.name, p.kind == Kind::Local))
 }
 
 /// A chat request with provider, model and defaults filled in.
@@ -401,6 +425,61 @@ impl Engine {
         ))
     }
 
+    /// Streams one chat through the provider's adapter, handing each text delta to `delta`.
+    async fn stream(
+        &self,
+        p: &'static Provider,
+        chat: &ResolvedChat,
+        key: Option<&str>,
+        delta: impl FnMut(String),
+    ) -> Result<Finish> {
+        let base = self.base_url(p);
+        let ep = Endpoint {
+            client: self.client(p),
+            base: &base,
+            key,
+        };
+        match p.protocol {
+            Protocol::OpenaiCompatible => openai::stream_chat(&ep, p, chat, self.idle, delta).await,
+            Protocol::Anthropic => anthropic::stream_chat(&ep, chat, self.idle, delta).await,
+        }
+    }
+
+    /// Runs one chat to the end and returns the whole answer. `cancel(request_id)` ends it early
+    /// with `StopReason::Cancelled` and the text received so far.
+    pub(crate) async fn complete(
+        self: &Arc<Self>,
+        request: ChatRequest,
+        request_id: &str,
+    ) -> Result<Completion> {
+        let (p, chat) = self.resolve(request)?;
+        let key = self.key(p).await?;
+        let (cancel, mut cancelled) = oneshot::channel();
+        match self.inflight.lock().unwrap().entry(request_id.to_owned()) {
+            Entry::Occupied(_) => return Err(Error::InvalidInput),
+            Entry::Vacant(slot) => slot.insert(cancel),
+        };
+        let _registered = Registered {
+            engine: self,
+            id: request_id,
+        };
+        let mut text = String::new();
+        let finish = tokio::select! {
+            result = self.stream(p, &chat, key.as_deref(), |delta| text.push_str(&delta)) => Some(result),
+            Ok(()) = &mut cancelled => None,
+        };
+        match finish {
+            Some(result) => result.map(|finish| Completion {
+                text,
+                stop_reason: finish.stop_reason,
+            }),
+            None => Ok(Completion {
+                text,
+                stop_reason: StopReason::Cancelled,
+            }),
+        }
+    }
+
     /// Validates the request, then streams in a background task. Failures before the first byte
     /// are returned; everything later arrives as events through `emit`.
     pub async fn chat(
@@ -416,23 +495,9 @@ impl Engine {
         let engine = self.clone();
         let request_id = id.clone();
         tokio::spawn(async move {
-            let base = engine.base_url(p);
-            let ep = Endpoint {
-                client: engine.client(p),
-                base: &base,
-                key: key.as_deref(),
-            };
-            let delta = |text| emit(ChatEvent::Delta { text });
-            let run = async {
-                match p.protocol {
-                    Protocol::OpenaiCompatible => {
-                        openai::stream_chat(&ep, p, &chat, engine.idle, delta).await
-                    }
-                    Protocol::Anthropic => {
-                        anthropic::stream_chat(&ep, &chat, engine.idle, delta).await
-                    }
-                }
-            };
+            let run = engine.stream(p, &chat, key.as_deref(), |text| {
+                emit(ChatEvent::Delta { text })
+            });
             let last = tokio::select! {
                 result = run => match result {
                     Ok(finish) => ChatEvent::Done { usage: finish.usage, stop_reason: finish.stop_reason },

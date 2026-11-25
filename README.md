@@ -12,6 +12,7 @@ Amber is a local-first AI learning desktop app. It turns your own materials (not
 - Done: FSRS-6 review scheduler (Rust).
 - Done: Library (vault, MD/TXT/PDF import by dialog or drag & drop, SQLite FTS5 search with RU/KZ support, note reader with citation highlight).
 - Done: AI models by API key (OpenAI, Anthropic, Google Gemini, xAI Grok, DeepSeek, OpenRouter) and on-device (Ollama, LM Studio); keys stay in the OS keychain.
+- Done: concept extraction. The default model suggests concepts from a source, each with a verbatim quote that Amber finds in the text; you review them next to the source, and confirmed concepts become Markdown files in the vault with Obsidian links between them.
 - Next: see [docs/TASKS.md](docs/TASKS.md).
 
 ## Screenshots
@@ -84,7 +85,7 @@ cd src-tauri && cargo test
 
 ```text
 src/          React app (screens, components, store, i18n, locales)
-src-tauri/    Rust core (library, scheduler)
+src-tauri/    Rust core (library, concepts, AI providers, scheduler)
 e2e/          Playwright tests
 docs/         Task board, design system, architecture, research (see docs/README.md)
 public/       Static app assets

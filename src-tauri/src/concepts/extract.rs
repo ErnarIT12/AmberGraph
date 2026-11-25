@@ -1,0 +1,572 @@
+//! Concept extraction: split a source into parts, ask the default model for concepts in each,
+//! check every quote against the source, merge duplicates and keep a draft.
+//! See docs/architecture/concepts.md.
+
+use super::{
+    draft,
+    locate::{self, utf16_offset},
+    prompt::{self, Raw},
+    title_key, Candidate, Concept, ConceptError, Draft, Error, ExtractEvent, ExtractionPlan,
+    PlanProvider, Result,
+};
+use crate::ai::{self, ChatRequest, Completion, Engine, Message, Role, StopReason};
+use std::{
+    collections::HashSet,
+    ops::Range,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tauri::{ipc::Channel, State};
+use tokio::sync::Notify;
+use uuid::Uuid;
+
+/// Longest part sent in one request, in characters.
+const MAX_PART_CHARS: usize = 12_000;
+/// Titles shown to the model as already known.
+const MAX_KNOWN: usize = 150;
+const SENTENCE_END: [char; 4] = ['.', '!', '?', '…'];
+
+// ---- parts -------------------------------------------------------------------------------
+
+/// Byte offset where the note body starts: after a leading `---` frontmatter block, the
+/// same rule the library index uses. Zero when there is none.
+pub(super) fn body_start(text: &str) -> usize {
+    let mut lines = text.split_inclusive('\n');
+    let Some(opening) = lines.next().filter(|l| l.trim_end() == "---") else {
+        return 0;
+    };
+    let mut offset = opening.len();
+    for line in lines {
+        offset += line.len();
+        if line.trim_end() == "---" {
+            return offset;
+        }
+    }
+    0
+}
+
+fn is_heading(line: &str) -> bool {
+    let line = line.trim_start();
+    let hashes = line.chars().take_while(|&c| c == '#').count();
+    (1..=6).contains(&hashes) && line[hashes..].starts_with(char::is_whitespace)
+}
+
+/// Consecutive ranges covering `text[start..]`, cut before headings and after blank lines.
+fn blocks(text: &str, start: usize) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let (mut block, mut offset) = (start, start);
+    let (mut has_text, mut after_blank) = (false, false);
+    for line in text[start..].split_inclusive('\n') {
+        let blank = line.trim().is_empty();
+        if has_text && !blank && (after_blank || is_heading(line)) {
+            out.push(block..offset);
+            block = offset;
+            has_text = false;
+        }
+        has_text |= !blank;
+        after_blank = blank;
+        offset += line.len();
+    }
+    if offset > block {
+        out.push(block..offset);
+    }
+    out
+}
+
+/// Where to cut `head`, a stretch of an over-long paragraph: after a sentence end in its
+/// second half, else after the last whitespace, else at the end.
+fn cut_point(head: &str) -> usize {
+    let half = head.len() / 2;
+    let (mut sentence, mut space) = (None, None);
+    let mut prev = ' ';
+    for (i, c) in head.char_indices() {
+        let end = i + c.len_utf8();
+        if c.is_whitespace() && i > 0 {
+            space = Some(end);
+        }
+        let ends =
+            matches!(c, '。' | '！' | '？') || (c.is_whitespace() && SENTENCE_END.contains(&prev));
+        if ends && i >= half {
+            sentence = Some(end);
+        }
+        prev = c;
+    }
+    sentence.or(space).unwrap_or(head.len())
+}
+
+fn cut_long(text: &str, range: Range<usize>, out: &mut Vec<Range<usize>>) {
+    let mut start = range.start;
+    while let Some((limit, _)) = text[start..range.end].char_indices().nth(MAX_PART_CHARS) {
+        let cut = start + cut_point(&text[start..start + limit]);
+        out.push(start..cut);
+        start = cut;
+    }
+    out.push(start..range.end);
+}
+
+/// Byte ranges of the parts of the body. They follow each other without gaps and cover it
+/// completely: at most 12,000 characters each, cut at headings and blank lines, small
+/// neighbours merged, an over-long paragraph cut at a sentence end or whitespace.
+pub(super) fn split(text: &str) -> Vec<Range<usize>> {
+    let start = body_start(text);
+    if text[start..].trim().is_empty() {
+        return Vec::new();
+    }
+    let mut pieces = Vec::new();
+    for block in blocks(text, start) {
+        cut_long(text, block, &mut pieces);
+    }
+    let mut parts: Vec<Range<usize>> = Vec::new();
+    let mut size = 0;
+    for piece in pieces {
+        let chars = text[piece.clone()].chars().count();
+        match parts.last_mut() {
+            Some(last)
+                if chars + size <= MAX_PART_CHARS || text[piece.clone()].trim().is_empty() =>
+            {
+                last.end = piece.end;
+                size += chars;
+            }
+            _ => {
+                parts.push(piece);
+                size = chars;
+            }
+        }
+    }
+    parts
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+// ---- reading the answers -----------------------------------------------------------------
+
+/// Byte range in the full text of `quote`: in the part first, then anywhere in the body.
+fn locate_quote(text: &str, body: usize, part: &Range<usize>, quote: &str) -> Option<Range<usize>> {
+    let shifted = |found: Range<usize>, by: usize| found.start + by..found.end + by;
+    locate::find(&text[part.clone()], quote)
+        .map(|f| shifted(f, part.start))
+        .or_else(|| locate::find(&text[body..], quote).map(|f| shifted(f, body)))
+}
+
+/// Candidates whose quote is in the source, and how many were dropped because it is not.
+fn candidates(
+    raws: Vec<Raw>,
+    text: &str,
+    body: usize,
+    part: &Range<usize>,
+    index: u32,
+) -> (Vec<Candidate>, u32) {
+    let (mut found, mut skipped) = (Vec::new(), 0);
+    for raw in raws {
+        let key = title_key(&raw.title);
+        if key.is_empty() {
+            continue;
+        }
+        let Some(range) = locate_quote(text, body, part, &raw.quote) else {
+            skipped += 1;
+            continue;
+        };
+        let mut seen = HashSet::from([key]);
+        let requires = raw
+            .requires
+            .into_iter()
+            .filter(|title| seen.insert(title_key(title)) && !title_key(title).is_empty())
+            .collect();
+        found.push(Candidate {
+            key: Uuid::new_v4().to_string(),
+            title: raw.title,
+            definition: raw.definition,
+            quote: text[range.clone()].to_owned(),
+            start: utf16_offset(text, range.start),
+            end: utf16_offset(text, range.end),
+            requires,
+            part: index,
+            existing: None,
+            duplicate: false,
+        });
+    }
+    (found, skipped)
+}
+
+/// Marks a candidate that matches a confirmed concept, and whether that concept already
+/// cites this passage of this note.
+fn annotate(candidate: &mut Candidate, key: &str, existing: &[Concept], note: Uuid) {
+    let same = |title: &String| title_key(title) == key;
+    let Some(concept) = existing
+        .iter()
+        .find(|c| same(&c.title) || c.aliases.iter().any(same))
+    else {
+        return;
+    };
+    candidate.existing = Some(concept.id);
+    candidate.duplicate = concept
+        .sources
+        .iter()
+        .any(|a| a.note == note && a.start < candidate.end && candidate.start < a.end);
+}
+
+/// Adds `found` to the run's candidates. A title already in the run keeps its first quote and
+/// gains the new `requires`. Returns the candidates that are new.
+pub(super) fn merge(
+    run: &mut Vec<Candidate>,
+    existing: &[Concept],
+    note: Uuid,
+    found: Vec<Candidate>,
+) -> Vec<Candidate> {
+    let mut added = Vec::new();
+    for mut candidate in found {
+        let key = title_key(&candidate.title);
+        if let Some(first) = run.iter_mut().find(|c| title_key(&c.title) == key) {
+            for title in candidate.requires {
+                if !first
+                    .requires
+                    .iter()
+                    .any(|t| title_key(t) == title_key(&title))
+                {
+                    first.requires.push(title);
+                }
+            }
+            continue;
+        }
+        annotate(&mut candidate, &key, existing, note);
+        run.push(candidate.clone());
+        added.push(candidate);
+    }
+    added
+}
+
+/// Titles to show the model: those found earlier in this run, newest first, then the
+/// confirmed concepts. At most 150.
+pub(super) fn known_titles(run: &[Candidate], existing: &[Concept]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    run.iter()
+        .rev()
+        .map(|c| &c.title)
+        .chain(existing.iter().map(|c| &c.title))
+        .filter(|title| {
+            let key = title_key(title);
+            !key.is_empty() && seen.insert(key)
+        })
+        .take(MAX_KNOWN)
+        .cloned()
+        .collect()
+}
+
+// ---- asking the model --------------------------------------------------------------------
+
+/// Why a part ended without an answer.
+enum Stop {
+    Cancelled,
+    Failed(Error),
+}
+
+/// Errors that would repeat for every part.
+fn fatal(error: &Error) -> bool {
+    use ai::Error::*;
+    matches!(
+        error,
+        Error::Ai(
+            NoModel
+                | MissingKey
+                | InvalidKey
+                | Billing
+                | ModelNotFound
+                | KeychainUnavailable
+                | Offline
+                | UnknownProvider
+                | BadRequest
+                | InvalidUrl
+                | InvalidKeyFormat
+                | InvalidInput
+        )
+    )
+}
+
+struct Model<'a> {
+    engine: &'a Arc<Engine>,
+    provider: &'a str,
+    model: &'a str,
+    request_id: &'a str,
+    cancel: &'a Notify,
+}
+
+impl Model<'_> {
+    async fn attempt(&self, messages: Vec<Message>) -> std::result::Result<Completion, Stop> {
+        let request = ChatRequest {
+            provider: Some(self.provider.to_owned()),
+            model: Some(self.model.to_owned()),
+            messages,
+            system: Some(prompt::SYSTEM.to_owned()),
+        };
+        let done = tokio::select! {
+            biased;
+            () = self.cancel.notified() => return Err(Stop::Cancelled),
+            done = self.engine.complete(request, self.request_id) => done,
+        };
+        let done = done.map_err(|e| Stop::Failed(e.into()))?;
+        match done.stop_reason {
+            StopReason::Cancelled => Err(Stop::Cancelled),
+            StopReason::Refused => Err(Stop::Failed(ConceptError::Refused.into())),
+            _ => Ok(done),
+        }
+    }
+
+    /// The concepts the model found in one part. An unreadable or cut-off answer is retried
+    /// once with a request for valid JSON.
+    async fn ask(&self, message: String) -> std::result::Result<Vec<Raw>, Stop> {
+        let readable = |done: &Completion| {
+            (done.stop_reason != StopReason::MaxTokens)
+                .then(|| prompt::parse(&done.text))
+                .flatten()
+        };
+        let say = |role, content: &str| Message {
+            role,
+            content: content.to_owned(),
+        };
+        let mut messages = vec![say(Role::User, &message)];
+        let first = self.attempt(messages.clone()).await?;
+        if let Some(raws) = readable(&first) {
+            return Ok(raws);
+        }
+        if !first.text.trim().is_empty() {
+            messages.push(say(Role::Assistant, &first.text));
+        }
+        messages.push(say(Role::User, prompt::RETRY));
+        let second = self.attempt(messages).await?;
+        readable(&second).ok_or(Stop::Failed(ConceptError::UnreadableAnswer.into()))
+    }
+}
+
+// ---- the run -----------------------------------------------------------------------------
+
+struct Active {
+    document: Uuid,
+    request_id: String,
+    cancel: Arc<Notify>,
+}
+
+static ACTIVE: Mutex<Vec<Active>> = Mutex::new(Vec::new());
+
+/// Holds a document's place among the running extractions until dropped.
+struct Registration(Uuid);
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        ACTIVE.lock().unwrap().retain(|a| a.document != self.0);
+    }
+}
+
+fn register(document: Uuid, request_id: &str) -> Result<(Registration, Arc<Notify>)> {
+    let mut active = ACTIVE.lock().unwrap();
+    if active.iter().any(|a| a.document == document) {
+        return Err(ConceptError::Busy.into());
+    }
+    let cancel = Arc::new(Notify::new());
+    active.push(Active {
+        document,
+        request_id: request_id.to_owned(),
+        cancel: cancel.clone(),
+    });
+    Ok((Registration(document), cancel))
+}
+
+/// Whether an extraction of this note is running.
+pub(super) fn is_running(note: Uuid) -> bool {
+    ACTIVE.lock().unwrap().iter().any(|a| a.document == note)
+}
+
+/// Ends the request being run and every later one. Unknown ids are ignored.
+pub(super) fn cancel(request_id: &str) {
+    for run in ACTIVE
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|a| a.request_id == request_id)
+    {
+        run.cancel.notify_one();
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Extracts concepts from `text` part by part, saving the draft in `drafts` after each part.
+/// A cancelled run returns its draft with `finished: false`; a run stopped by an error that
+/// would repeat for every part returns the error. Both save the draft only once a part has
+/// finished, so an earlier draft survives a run that never got going.
+pub(super) async fn run(
+    engine: &Arc<Engine>,
+    drafts: &Path,
+    document: Uuid,
+    text: &str,
+    existing: &[Concept],
+    request_id: &str,
+    emit: impl Fn(ExtractEvent) + Send + Sync,
+) -> Result<Draft> {
+    if request_id.is_empty() || request_id.len() > 128 {
+        return Err(ConceptError::InvalidInput.into());
+    }
+    let (_registration, cancel) = register(document, request_id)?;
+    let (provider, model) = engine
+        .default_model()
+        .map(|d| (d.provider, d.model))
+        .ok_or(ai::Error::NoModel)?;
+    let asker = Model {
+        engine,
+        provider: &provider,
+        model: &model,
+        request_id,
+        cancel: &cancel,
+    };
+    let (body, parts) = (body_start(text), split(text));
+    let mut draft = Draft {
+        document_id: document,
+        candidates: Vec::new(),
+        skipped: 0,
+        parts: count(parts.len()),
+        failed_parts: Vec::new(),
+        finished: false,
+        provider: provider.clone(),
+        model: model.clone(),
+        created_at: now(),
+    };
+    emit(ExtractEvent::Started { parts: draft.parts });
+    for (index, range) in parts.iter().enumerate() {
+        let index = count(index);
+        emit(ExtractEvent::Part { index });
+        let known = known_titles(&draft.candidates, existing);
+        match asker
+            .ask(prompt::user_message(&known, &text[range.clone()]))
+            .await
+        {
+            Ok(raws) => {
+                let (found, skipped) = candidates(raws, text, body, range, index);
+                draft.skipped += skipped;
+                let items = merge(&mut draft.candidates, existing, document, found);
+                emit(ExtractEvent::Candidates { items });
+            }
+            // Before any part has finished there is nothing new to keep: an earlier draft stays.
+            Err(Stop::Cancelled) => {
+                if index > 0 {
+                    draft::save(drafts, &draft)?;
+                }
+                return Ok(draft);
+            }
+            Err(Stop::Failed(error)) if fatal(&error) => {
+                if index > 0 {
+                    draft::save(drafts, &draft)?;
+                }
+                return Err(error);
+            }
+            Err(Stop::Failed(error)) => {
+                draft.failed_parts.push(index);
+                emit(ExtractEvent::PartFailed { index, error });
+            }
+        }
+        draft::save(drafts, &draft)?;
+    }
+    draft.finished = true;
+    draft::save(drafts, &draft)?;
+    emit(ExtractEvent::Done {
+        found: count(draft.candidates.len()),
+        skipped: draft.skipped,
+        failed_parts: draft.failed_parts.clone(),
+    });
+    Ok(draft)
+}
+
+// ---- commands ----------------------------------------------------------------------------
+
+/// What an extraction would send and where, for the consent sheet.
+pub(super) fn plan(text: &str, default: Option<(String, String)>) -> ExtractionPlan {
+    let words = text[body_start(text)..].split_whitespace().count();
+    let default = default.and_then(|(id, model)| {
+        let (name, local) = ai::provider_summary(&id)?;
+        Some((
+            PlanProvider {
+                id,
+                name: name.to_owned(),
+                local,
+            },
+            model,
+        ))
+    });
+    let (provider, model) = default.unzip();
+    ExtractionPlan {
+        words: count(words),
+        parts: count(split(text).len()),
+        provider,
+        model,
+    }
+}
+
+async fn read(app: tauri::AppHandle, id: Uuid) -> Result<(String, PathBuf)> {
+    Ok(
+        crate::library::blocking(app, move |lib| Ok((lib.note_text(id)?, lib.vault_root()?)))
+            .await?,
+    )
+}
+
+#[tauri::command]
+pub async fn plan_extraction(
+    app: tauri::AppHandle,
+    ai: State<'_, Arc<Engine>>,
+    document_id: Uuid,
+) -> Result<ExtractionPlan> {
+    let (text, _) = read(app, document_id).await?;
+    Ok(plan(
+        &text,
+        ai.default_model().map(|d| (d.provider, d.model)),
+    ))
+}
+
+#[tauri::command]
+pub async fn extract_concepts(
+    app: tauri::AppHandle,
+    ai: State<'_, Arc<Engine>>,
+    document_id: Uuid,
+    request_id: String,
+    on_event: Channel<ExtractEvent>,
+) -> Result<Draft> {
+    let drafts = draft::dir(&app)?;
+    let (text, vault) = read(app, document_id).await?;
+    let existing = tauri::async_runtime::spawn_blocking(move || super::store::load_all(&vault))
+        .await
+        .map_err(|_| crate::library::Error::Worker)??;
+    run(
+        ai.inner(),
+        &drafts,
+        document_id,
+        &text,
+        &existing,
+        &request_id,
+        move |event| {
+            let _ = on_event.send(event);
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn cancel_extraction(request_id: String) {
+    cancel(&request_id);
+}
+
+#[tauri::command]
+pub async fn load_concept_draft(app: tauri::AppHandle, document_id: Uuid) -> Result<Option<Draft>> {
+    draft::load(&draft::dir(&app)?, document_id)
+}
+
+#[tauri::command]
+pub async fn discard_concept_draft(app: tauri::AppHandle, document_id: Uuid) -> Result<()> {
+    if is_running(document_id) {
+        return Err(ConceptError::Busy.into());
+    }
+    draft::remove(&draft::dir(&app)?, document_id)
+}

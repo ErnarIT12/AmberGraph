@@ -54,7 +54,7 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-struct Library {
+pub(crate) struct Library {
     documents: Box<dyn Fn() -> Result<PathBuf>>,
     home: PathBuf,
     app_cache: PathBuf,
@@ -185,7 +185,8 @@ fn resolve_location(path: &Path) -> Result<PathBuf> {
     }
 }
 
-async fn blocking<T: Send + 'static>(
+/// Runs `op` on a worker thread under the library lock.
+pub(crate) async fn blocking<T: Send + 'static>(
     app: tauri::AppHandle,
     op: impl FnOnce(&Library) -> Result<T> + Send + 'static,
 ) -> Result<T> {
@@ -210,6 +211,20 @@ async fn blocking<T: Send + 'static>(
     })
     .await
     .map_err(|_| Error::Worker)?
+}
+
+/// Read access for other modules (concepts). Call inside `blocking`.
+impl Library {
+    pub(crate) fn vault_root(&self) -> Result<PathBuf> {
+        self.vault()
+    }
+    pub(crate) fn note_text(&self, id: uuid::Uuid) -> Result<String> {
+        self.read(id)
+    }
+    /// Vault-relative path of an indexed note.
+    pub(crate) fn note_path(&self, id: uuid::Uuid) -> Result<Option<String>> {
+        self.with_index(&self.vault()?, |db| index::path(&db, &id.to_string()))
+    }
 }
 
 #[tauri::command]

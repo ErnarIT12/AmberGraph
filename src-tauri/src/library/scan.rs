@@ -61,8 +61,10 @@ pub(super) fn markdown(vault: &Path) -> Scan {
             };
             if kind.is_dir() {
                 let name = entry.file_name();
+                // Concept files are not documents; a nested `Concepts` folder is.
                 if name.to_string_lossy().starts_with('.')
                     || name.eq_ignore_ascii_case("node_modules")
+                    || (dir == vault && name == "Concepts")
                 {
                     continue;
                 }

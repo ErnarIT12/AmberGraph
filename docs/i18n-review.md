@@ -56,6 +56,11 @@ Register used: polite plural "сіз" form (`-ыңыз`, `-іңіз`), calm and 
 | `header.palette.label` | Пәрмендер | Commands | Toolbar button that opens the command palette ("Пәрмендер палитрасы"). Library has its own "Іздеу" field. |
 | `theme.system` | Авто | Auto | Third appearance option. |
 | `demo.source.*`, `demo.review.*` | Терең оқыту, 3-тарау; Градиентті түсу… | Deep Learning, chapter 3; Gradient descent… | Sample content for `?demo=1` only. |
+| `concepts.*` | Ұғымдарды табу; Ұғымдарды тексеру ({{total}}); Осы дереккөздегі ұғымдар:; Ұсынылған ұғымдар; Тастау; {{count}} ұғымды қосу; {{count}} ұғым қосылды | Find concepts; Review concepts (n); Concepts in this source:; Suggested concepts; Discard; Add n concepts; Added n concepts | "Ұғым" for concept (as in `today.continue.progress`). "Дереккөз" for source; "Тастау" (throw away) for Discard; "Ұсыныс" for suggestion; "дәйексөз" for quote. |
+| `concepts.consent.*` | Amber «…» мәтінін … провайдеріне (…) жібереді: шамамен 62 сөз, 3 бөлікке бөлінген. | Amber will send the text of “…” to … (…): about 62 words in 3 parts. | The plural pieces are separate keys (`words_*`, `inParts_*`), so the sentence is assembled; "бөлікке бөлінген" (divided into parts) is a free rendering. `noModel` uses "Баптаулар › ЖИ модельдері". |
+| `concepts.panel.progress` | Оқылуда: {{part}}-бөлік, барлығы {{parts}}… | Reading part {{part}} of {{parts}}… | Ordinal suffix "-бөлік" directly after the digit; is "барлығы" natural here? |
+| `concepts.footer.*` | {{total}} ішінен {{selected}} таңдалды; {{count}} ұсыныс өткізілді: дәйексөзі мәтінде жоқ.; {{list}}-бөлікті оқу мүмкін болмады. | {{selected}} of {{total}} selected; n suggestions skipped: their quote isn't in the text.; Part {{list}} couldn't be read. | With a list ("2, 3") the case suffix attaches only to the last number. |
+| `concepts.row.*`, `concepts.error.*` | Қажет: …; Графыңызда; Бұрыннан бар; Модель жауап беруден бас тартты… | Needs: …; In your graph; Already here; The model declined to answer… | "Графыңызда" for "in your graph". |
 | `palette.goTo` | Өту: {{screen}} | Go to {{screen}} | Colon form avoids case endings on screen names. |
 
 ## Notes for the reviewer

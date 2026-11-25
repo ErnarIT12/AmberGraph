@@ -554,3 +554,24 @@ fn unreadable_vault_root_is_an_error() {
         assert_eq!(result, Err(Error::PermissionDenied));
     }
 }
+
+#[test]
+fn scan_skips_only_the_top_level_concepts_folder() {
+    let (_temp, lib) = setup();
+    let _lock = lib.lock().unwrap();
+    let vault = lib.vault().unwrap();
+    for dir in ["Concepts", "Notes/Concepts"] {
+        ensure_dir(&vault.join(dir)).unwrap();
+    }
+    write(&vault.join("Concepts"), "c.md", b"concept file");
+    write(&vault.join("Notes/Concepts"), "n.md", b"nested note");
+    write(&vault, "top.md", b"top note");
+    assert!(lib.rebuild(&vault).unwrap().is_empty());
+    let mut paths: Vec<_> = index::list(&lib.connection(&vault).unwrap())
+        .unwrap()
+        .into_iter()
+        .map(|d| d.path.replace('\\', "/"))
+        .collect();
+    paths.sort();
+    assert_eq!(paths, ["Notes/Concepts/n.md", "top.md"]);
+}

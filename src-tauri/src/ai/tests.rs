@@ -12,25 +12,27 @@ use tokio::{
 // ---- a tiny mock HTTP server -------------------------------------------------------------
 
 #[derive(Clone)]
-enum Reply {
+pub(crate) enum Reply {
     Json(u16, String),
     /// Raw SSE bytes written one chunk at a time; `hold` keeps the socket open afterwards.
     Sse {
         chunks: Vec<Vec<u8>>,
         hold: bool,
     },
+    /// Chooses the reply (never another `Dynamic`) from the request, for scripted conversations.
+    Dynamic(Arc<dyn Fn(&Recorded) -> Reply + Send + Sync>),
 }
 
 #[derive(Clone, Debug)]
-struct Recorded {
-    path: String,
-    headers: HashMap<String, String>,
-    body: String,
+pub(crate) struct Recorded {
+    pub path: String,
+    pub headers: HashMap<String, String>,
+    pub body: String,
 }
 
-struct Mock {
-    base: String,
-    seen: Arc<Mutex<Vec<Recorded>>>,
+pub(crate) struct Mock {
+    pub base: String,
+    pub seen: Arc<Mutex<Vec<Recorded>>>,
 }
 
 impl Mock {
@@ -84,7 +86,7 @@ async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<Recorded> {
     })
 }
 
-async fn mock(routes: Vec<(&'static str, Reply)>) -> Mock {
+pub(crate) async fn mock(routes: Vec<(&'static str, Reply)>) -> Mock {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr: SocketAddr = listener.local_addr().unwrap();
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -100,11 +102,14 @@ async fn mock(routes: Vec<(&'static str, Reply)>) -> Mock {
                     return;
                 };
                 log.lock().unwrap().push(request.clone());
-                let reply = routes
+                let mut reply = routes
                     .iter()
                     .find(|(path, _)| *path == request.path)
                     .map(|(_, r)| r.clone())
                     .unwrap_or(Reply::Json(404, "{}".into()));
+                if let Reply::Dynamic(choose) = &reply {
+                    reply = choose(&request);
+                }
                 match reply {
                     Reply::Json(status, body) => {
                         let head = format!(
@@ -114,6 +119,7 @@ async fn mock(routes: Vec<(&'static str, Reply)>) -> Mock {
                         let _ = socket.write_all(head.as_bytes()).await;
                         let _ = socket.write_all(body.as_bytes()).await;
                     }
+                    Reply::Dynamic(_) => unreachable!("a dynamic reply returned another one"),
                     Reply::Sse { chunks, hold } => {
                         let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
                         let _ = socket.write_all(head.as_bytes()).await;
@@ -137,11 +143,11 @@ async fn mock(routes: Vec<(&'static str, Reply)>) -> Mock {
     }
 }
 
-fn reply(status: u16, body: Value) -> Reply {
+pub(crate) fn reply(status: u16, body: Value) -> Reply {
     Reply::Json(status, body.to_string())
 }
 
-fn sse(text: &str) -> Reply {
+pub(crate) fn sse(text: &str) -> Reply {
     Reply::Sse {
         chunks: vec![text.as_bytes().to_vec()],
         hold: false,
@@ -150,13 +156,13 @@ fn sse(text: &str) -> Reply {
 
 // ---- helpers -----------------------------------------------------------------------------
 
-struct Fixture {
+pub(crate) struct Fixture {
     _dir: TempDir,
     dir: PathBuf,
     keys: Arc<MemoryKeys>,
 }
 
-fn fixture() -> Fixture {
+pub(crate) fn fixture() -> Fixture {
     let dir = TempDir::new().unwrap();
     Fixture {
         dir: dir.path().to_owned(),
@@ -166,7 +172,7 @@ fn fixture() -> Fixture {
 }
 
 impl Fixture {
-    fn engine(&self, overrides: &[(&str, &str)]) -> Engine {
+    pub(crate) fn engine(&self, overrides: &[(&str, &str)]) -> Engine {
         let mut engine = Engine::new(self.dir.clone(), self.keys.clone());
         engine.cloud = http::client(false);
         engine.base_overrides = overrides
@@ -234,7 +240,7 @@ fn text_of(events: &[ChatEvent]) -> String {
         .collect()
 }
 
-fn openai_chunk(text: &str) -> String {
+pub(crate) fn openai_chunk(text: &str) -> String {
     let data = json!({"choices": [{"delta": {"content": text}}]});
     format!("data: {data}\n\n")
 }
@@ -1106,6 +1112,61 @@ async fn cancel_mid_stream_ends_with_cancelled_and_clears_the_registry() {
     assert!(engine.inflight.lock().unwrap().is_empty());
     engine.cancel(&id);
     engine.cancel("unknown");
+}
+
+async fn held_engine() -> (Mock, Fixture, Arc<Engine>) {
+    let server = mock(vec![(
+        "/chat/completions",
+        Reply::Sse {
+            chunks: vec![openai_chunk("first").into_bytes()],
+            hold: true,
+        },
+    )])
+    .await;
+    let fx = fixture();
+    let engine = Arc::new(fx.engine(&[("ollama", &server.base)]));
+    (server, fx, engine)
+}
+
+async fn wait_inflight(engine: &Engine) {
+    for _ in 0..200 {
+        if !engine.inflight.lock().unwrap().is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("request never started");
+}
+
+#[tokio::test]
+async fn complete_rejects_a_request_id_in_flight_and_frees_it_afterwards() {
+    let (_server, _fx, engine) = held_engine().await;
+    let first = {
+        let engine = engine.clone();
+        tokio::spawn(async move { engine.complete(request("ollama", "llama"), "r1").await })
+    };
+    wait_inflight(&engine).await;
+    let second = engine.complete(request("ollama", "llama"), "r1").await;
+    assert_eq!(second.unwrap_err(), Error::InvalidInput);
+    assert_eq!(engine.inflight.lock().unwrap().len(), 1);
+    engine.cancel("r1");
+    let done = first.await.unwrap().unwrap();
+    assert_eq!(done.stop_reason, StopReason::Cancelled);
+    assert!(engine.inflight.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn complete_is_not_cancelled_by_a_dropped_sender() {
+    let (_server, _fx, engine) = held_engine().await;
+    let task = {
+        let engine = engine.clone();
+        tokio::spawn(async move { engine.complete(request("ollama", "llama"), "r1").await })
+    };
+    wait_inflight(&engine).await;
+    drop(engine.inflight.lock().unwrap().remove("r1"));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!task.is_finished());
+    task.abort();
 }
 
 #[tokio::test]

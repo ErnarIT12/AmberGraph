@@ -1,4 +1,5 @@
 mod ai;
+mod concepts;
 mod library;
 mod scheduler;
 use serde::Serialize;
@@ -44,6 +45,15 @@ pub fn run() {
             ai::get_default_model,
             ai::chat_stream,
             ai::cancel_chat,
+            concepts::store::list_concepts,
+            concepts::store::concept_marks,
+            concepts::store::delete_concept,
+            concepts::store::save_concepts,
+            concepts::extract::plan_extraction,
+            concepts::extract::extract_concepts,
+            concepts::extract::cancel_extraction,
+            concepts::extract::load_concept_draft,
+            concepts::extract::discard_concept_draft,
             scheduler::get_card_state,
             scheduler::record_review
         ])

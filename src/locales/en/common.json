@@ -150,6 +150,61 @@
       "unknown": "Something went wrong."
     }
   },
+  "concepts": {
+    "find": "Find concepts",
+    "review": "Review concepts ({{total}})",
+    "count_one": "{{count}} concept",
+    "count_other": "{{count}} concepts",
+    "added_one": "Added {{count}} concept",
+    "added_other": "Added {{count}} concepts",
+    "inSource": "Concepts in this source:",
+    "consent": {
+      "cloud": "Amber will send the text of “{{title}}” to {{provider}} ({{model}}): about {{words}} {{parts}}. Nothing else leaves your device.",
+      "words_one": "{{count, number}} word",
+      "words_other": "{{count, number}} words",
+      "inParts_one": "in {{count}} part",
+      "inParts_other": "in {{count}} parts",
+      "local": "The model runs on this device ({{provider}}, {{model}}). Nothing leaves your device.",
+      "long": "This is a long source. It can take several minutes.",
+      "footnote": "You review every concept before it’s added.",
+      "noModel": "Choose a model in Settings › AI models first.",
+      "openModels": "Open AI models"
+    },
+    "panel": {
+      "title": "Concepts",
+      "list": "Suggested concepts",
+      "starting": "Getting ready…",
+      "progress": "Reading part {{part}} of {{parts}}…",
+      "stop": "Stop",
+      "empty": "No concepts found in this source.",
+      "retry": "Try again"
+    },
+    "row": {
+      "select": "Add {{title}}",
+      "titleLabel": "Title",
+      "definitionLabel": "Definition",
+      "edit": "Click to edit",
+      "needs": "Builds on: {{list}}",
+      "inGraph": "In your graph",
+      "duplicate": "Already saved"
+    },
+    "footer": {
+      "selected": "{{selected}} of {{total}} selected",
+      "skipped_one": "{{count}} suggestion skipped: its quote isn’t in the text.",
+      "skipped_other": "{{count}} suggestions skipped: their quote isn’t in the text.",
+      "failedParts_one": "Part {{list}} couldn’t be read.",
+      "failedParts_other": "Parts {{list}} couldn’t be read.",
+      "discard": "Discard",
+      "add_one": "Add {{count}} concept",
+      "add_other": "Add {{count}} concepts"
+    },
+    "error": {
+      "unreadable_answer": "The model’s answer couldn’t be read. Try again, or choose another model.",
+      "refused": "The model declined to answer. Try another model.",
+      "busy": "Another search for concepts is already running.",
+      "unknown": "Something went wrong while finding concepts."
+    }
+  },
   "review": {
     "empty": {
       "title": "You’re all caught up",
