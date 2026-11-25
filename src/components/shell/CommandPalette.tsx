@@ -1,38 +1,19 @@
-import type { ComponentType, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Command } from 'cmdk';
-import {
-  BookOpen,
-  Brain,
-  Home,
-  Languages,
-  Network,
-  PanelLeft,
-  PanelRight,
-  Settings,
-  SunMoon,
-  type LucideProps,
-} from 'lucide-react';
+import { Languages, PanelLeft, SunMoon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Dialog, DialogContent } from '@/components/ui/Dialog';
 import { Shortcut } from '@/components/ui/Kbd';
 import { SUPPORTED_LANGUAGES } from '@/i18n';
 import { modKeyLabel } from '@/lib/platform';
-import { useAppStore, type Route } from '@/store/app';
+import { ROUTES, useAppStore } from '@/store/app';
 import { useThemeStore } from '@/store/theme';
-
-const NAV_ICONS: Record<Route, ComponentType<LucideProps>> = {
-  home: Home,
-  library: BookOpen,
-  review: Brain,
-  graph: Network,
-  settings: Settings,
-};
-const ROUTES = Object.keys(NAV_ICONS) as Route[];
+import { NAV_ICONS } from './Sidebar';
 
 const ITEM =
-  'flex h-8 cursor-default select-none items-center gap-2.5 rounded-control px-2.5 text-body text-fg data-[selected=true]:bg-active';
+  'flex h-9 cursor-default select-none items-center gap-3 rounded-control px-3 text-body text-fg data-[selected=true]:bg-active';
 const GROUP =
-  '**:[[cmdk-group-heading]]:section-label **:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:pt-3 first:**:[[cmdk-group-heading]]:pt-1';
+  '**:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:pt-3 **:[[cmdk-group-heading]]:text-footnote **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-fg-muted first:**:[[cmdk-group-heading]]:pt-1';
 
 function Item({
   icon,
@@ -51,7 +32,7 @@ function Item({
 }) {
   return (
     <Command.Item value={value} keywords={keywords} onSelect={onSelect} className={ITEM}>
-      <span className="flex size-4 items-center justify-center text-accent-icon">{icon}</span>
+      <span className="flex size-4 items-center justify-center text-fg-muted">{icon}</span>
       <span className="flex-1 truncate">{children}</span>
       {trailing}
     </Command.Item>
@@ -66,7 +47,6 @@ export function CommandPalette() {
   const navigate = useAppStore((s) => s.navigate);
   const setLanguage = useAppStore((s) => s.setLanguage);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
-  const toggleRightPanel = useAppStore((s) => s.toggleRightPanel);
   const resolved = useThemeStore((s) => s.resolved);
   const setMode = useThemeStore((s) => s.setMode);
   const mod = modKeyLabel();
@@ -84,7 +64,7 @@ export function CommandPalette() {
           <Command.Input
             autoFocus
             placeholder={t('palette.placeholder')}
-            className="h-14 w-full border-b-[0.5px] border-border-subtle bg-transparent px-5 text-title2 font-normal text-fg outline-none placeholder:text-fg-faint"
+            className="h-14 w-full border-b-[0.5px] border-border-subtle bg-transparent px-5 text-title3 font-normal text-fg outline-none placeholder:text-fg-faint"
           />
           <Command.List className="max-h-[340px] overflow-y-auto p-2">
             <Command.Empty className="px-3 py-6 text-center text-body text-fg-muted">
@@ -101,6 +81,7 @@ export function CommandPalette() {
                     keywords={[name, route]}
                     icon={<Icon {...icon} />}
                     onSelect={run(() => navigate(route))}
+                    trailing={route === 'settings' ? <Shortcut keys={[mod, ',']} /> : undefined}
                   >
                     {t('palette.goTo', { screen: name })}
                   </Item>
@@ -137,14 +118,6 @@ export function CommandPalette() {
                 trailing={<Shortcut keys={[mod, '\\']} />}
               >
                 {t('header.sidebar.toggle')}
-              </Item>
-              <Item
-                value="view-right-panel"
-                keywords={[t('header.rightPanel.toggle')]}
-                icon={<PanelRight {...icon} />}
-                onSelect={run(toggleRightPanel)}
-              >
-                {t('header.rightPanel.toggle')}
               </Item>
             </Command.Group>
           </Command.List>

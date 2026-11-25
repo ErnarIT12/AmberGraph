@@ -28,11 +28,11 @@ describe('locales', () => {
 
   it('ru defines all Russian plural forms', () => {
     for (const form of ['one', 'few', 'many', 'other']) {
-      expect(flatten(ru)).toContain(`home.cards_${form}`);
+      expect(flatten(ru)).toContain(`today.cards_${form}`);
     }
   });
 
   it('kk defines one/other plural forms', () => {
-    expect(flatten(kk)).toEqual(expect.arrayContaining(['home.cards_one', 'home.cards_other']));
+    expect(flatten(kk)).toEqual(expect.arrayContaining(['today.cards_one', 'today.cards_other']));
   });
 });

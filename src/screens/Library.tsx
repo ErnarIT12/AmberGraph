@@ -1,42 +1,55 @@
-import { FolderOpen, Upload } from 'lucide-react';
+import { useState } from 'react';
+import { HardDrive, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { Tooltip } from '@/components/ui/Tooltip';
-
-const FORMATS = ['PDF', 'DOCX', 'MD', 'EPUB', 'TXT'] as const;
+import { Page } from '@/components/shell/Page';
+import { PageHeader } from '@/components/shell/PageHeader';
+import { ToolbarActions } from '@/components/shell/ToolbarSlot';
+import { ToolbarButton } from '@/components/shell/ToolbarButton';
+import { DropZone, ImportNote, useImportNote } from '@/components/ui/DropZone';
+import { isDemo } from '@/lib/demo';
+import { DEMO_SOURCES } from '@/lib/demoData';
+import { LibraryGrid, LibraryList } from './library/LibraryItems';
+import { ViewToggle, type LibraryView } from './library/ViewToggle';
 
 export function Library() {
   const { t } = useTranslation();
+  const demo = isDemo();
+  const [view, setView] = useState<LibraryView>('list');
+  const { noted, trigger } = useImportNote();
+
   return (
-    <div className="flex min-h-full items-center justify-center px-6 py-10">
-      <EmptyState
-        icon={<FolderOpen size={20} strokeWidth={1.75} aria-hidden="true" />}
-        title={t('library.empty.title')}
-        description={t('library.empty.body')}
-      >
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5">
-          <span className="section-label mr-1">{t('library.formats')}</span>
-          {FORMATS.map((format) => (
-            <Badge key={format} variant="outline">
-              {format}
-            </Badge>
-          ))}
-        </div>
-        <Tooltip content={t('common.comingSoon')}>
-          <span tabIndex={0} className="focus-ring mt-6 inline-flex rounded-control">
-            <Button
-              variant="prominent"
-              disabled
-              tabIndex={-1}
-              icon={<Upload size={16} strokeWidth={1.75} aria-hidden="true" />}
-            >
-              {t('library.import')}
-            </Button>
-          </span>
-        </Tooltip>
-      </EmptyState>
-    </div>
+    <Page width="wide">
+      <ToolbarActions>
+        {demo && <ViewToggle value={view} onChange={setView} />}
+        <ToolbarButton
+          onClick={trigger}
+          icon={<Upload size={14} strokeWidth={1.6} aria-hidden="true" />}
+        >
+          {t('import.action')}
+        </ToolbarButton>
+      </ToolbarActions>
+      <PageHeader
+        title={t('nav.library')}
+        subtitle={demo ? t('library.summary', { count: DEMO_SOURCES.length }) : undefined}
+      />
+      {demo ? (
+        <>
+          {noted && (
+            <div className="mb-4">
+              <ImportNote show />
+            </div>
+          )}
+          {view === 'list' ? <LibraryList /> : <LibraryGrid />}
+        </>
+      ) : (
+        <>
+          <DropZone noted={noted} onImport={trigger} className="min-h-56" />
+          <p className="mt-4 flex items-center gap-2 text-callout text-fg-muted">
+            <HardDrive size={14} strokeWidth={1.6} aria-hidden="true" className="shrink-0" />
+            {t('library.empty.note')}
+          </p>
+        </>
+      )}
+    </Page>
   );
 }

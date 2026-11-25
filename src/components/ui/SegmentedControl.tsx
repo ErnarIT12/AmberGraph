@@ -50,7 +50,7 @@ export function SegmentedControl<T extends string>({
     >
       <span
         aria-hidden="true"
-        className="absolute inset-y-0.5 left-0.5 rounded-[5px] bg-elevated shadow-thumb transition-transform duration-300 ease-spring"
+        className="absolute inset-y-0.5 left-0.5 rounded-thumb bg-elevated shadow-thumb transition-transform duration-280 ease-spring"
         style={{
           width: `calc((100% - 4px) / ${options.length})`,
           transform: `translateX(${selectedIndex * 100}%)`,
@@ -71,7 +71,7 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => onKeyDown(event, index)}
             className={cn(
-              'focus-ring relative h-6 whitespace-nowrap rounded-[5px] px-3 text-callout font-medium transition-colors duration-150 ease-out',
+              'focus-ring relative h-6 whitespace-nowrap rounded-thumb px-3.5 text-callout font-medium transition-colors duration-120 ease-out',
               selected ? 'text-fg' : 'text-fg-muted hover:text-fg',
             )}
           >

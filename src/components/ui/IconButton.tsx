@@ -7,7 +7,8 @@ export interface IconButtonProps extends Omit<ComponentProps<'button'>, 'childre
   /** Accessible name, also shown as the tooltip. */
   label: string;
   icon: ReactNode;
-  size?: 'sm' | 'md';
+  /** plain = rounded square on hover; glass = round glass item (toolbar, canvas overlays). */
+  variant?: 'plain' | 'glass';
   /** Shortcut keys shown next to the label in the tooltip. */
   shortcut?: readonly string[];
   side?: 'top' | 'right' | 'bottom' | 'left';
@@ -16,7 +17,7 @@ export interface IconButtonProps extends Omit<ComponentProps<'button'>, 'childre
 export function IconButton({
   label,
   icon,
-  size = 'sm',
+  variant = 'plain',
   shortcut,
   side = 'bottom',
   className,
@@ -37,8 +38,10 @@ export function IconButton({
         type={type}
         aria-label={label}
         className={cn(
-          'focus-ring inline-flex shrink-0 items-center justify-center rounded-control text-fg-muted transition-colors duration-150 ease-out hover:bg-hover hover:text-fg active:bg-active disabled:opacity-45',
-          size === 'sm' ? 'size-7' : 'size-8',
+          'focus-ring inline-flex shrink-0 items-center justify-center text-fg-muted transition-colors duration-120 ease-out hover:text-fg disabled:opacity-45',
+          variant === 'glass'
+            ? 'glass-chip size-8 rounded-full hover:bg-hover active:bg-active'
+            : 'size-7 rounded-control hover:bg-hover active:bg-active',
           className,
         )}
         {...props}

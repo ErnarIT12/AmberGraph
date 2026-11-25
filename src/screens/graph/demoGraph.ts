@@ -11,7 +11,7 @@ export interface DemoNode {
 }
 
 /** ViewBox of the demo graph: x, y, width, height. */
-export const GRAPH_VIEWBOX = { x: 30, y: 20, width: 740, height: 500 } as const;
+export const GRAPH_VIEWBOX = { x: -40, y: 20, width: 840, height: 580 } as const;
 
 export const DEMO_NODES: readonly DemoNode[] = [
   { id: 'neuron', x: 150, y: 250, retention: 0.96 },

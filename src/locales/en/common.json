@@ -5,10 +5,10 @@
   },
   "common": {
     "comingSoon": "Coming soon",
-    "soon": "Soon"
+    "close": "Close"
   },
   "nav": {
-    "home": "Home",
+    "today": "Today",
     "library": "Library",
     "review": "Review",
     "graph": "Graph",
@@ -31,35 +31,16 @@
   },
   "sidebar": {
     "label": "Sidebar",
-    "nav": "Main navigation",
-    "section": {
-      "learn": "Learn",
-      "materials": "Materials"
-    },
-    "notebooksEmpty": "No notebooks yet",
-    "status": {
-      "local": "Local only",
-      "localHint": "Nothing leaves this device",
-      "provider": "No AI connected",
-      "providerHint": "Open settings to connect an AI model"
-    }
+    "nav": "Main navigation"
   },
   "header": {
     "sidebar": {
       "toggle": "Toggle sidebar"
     },
-    "rightPanel": {
-      "toggle": "Toggle right panel"
-    },
     "palette": {
       "open": "Open command palette",
       "label": "Search"
     }
-  },
-  "rightPanel": {
-    "title": "Sources & context",
-    "close": "Close panel",
-    "empty": "Sources, citations and context for your current session will appear here."
   },
   "palette": {
     "title": "Command palette",
@@ -76,78 +57,77 @@
       "toggle": "Toggle dark / light theme"
     }
   },
-  "home": {
-    "title": "What do you want to learn?",
-    "soon": "Learning sessions arrive soon. For now, add your materials to the Library.",
-    "input": {
-      "placeholder": "A topic, a question or an exam to prepare for"
+  "import": {
+    "action": "Import…",
+    "drop": "Drop PDFs, notes or text files here",
+    "soon": "Import arrives in the next update"
+  },
+  "today": {
+    "empty": {
+      "title": "Start with a source",
+      "body": "Amber turns what you read into what you remember: Recall → Explain → Connect → Retain.",
+      "model": "Or connect an AI model in Settings"
     },
-    "stats": {
-      "due": "Due today",
-      "dueHint": "Nothing to review",
-      "concepts": "Concepts",
-      "conceptsHint": "Added as you learn",
-      "retention": "Retention",
-      "retentionHint": "Shown after a few reviews"
+    "due": {
+      "title": "Due for review",
+      "meta": "About {{minutes}} min",
+      "start": "Start review"
     },
-    "start": {
-      "title": "Getting started",
-      "button": "Start",
-      "materials": {
-        "title": "Add your materials",
-        "hint": "Import PDF, DOCX, Markdown, EPUB or text files."
-      },
-      "model": {
-        "title": "Connect an AI model or a local one",
-        "hint": "Use your own key, or run a model on this device."
-      },
-      "session": {
-        "title": "Run your first session",
-        "hint": "Recall, explain and connect. Amber schedules the review."
-      }
+    "cards_one": "{{count}} card due",
+    "cards_other": "{{count}} cards due",
+    "continue": {
+      "title": "Continue learning",
+      "progress": "{{done}} of {{total}} concepts"
     },
-    "cards_one": "{{count}} card due today",
-    "cards_other": "{{count}} cards due today"
+    "fading": {
+      "title": "Fading soon"
+    }
   },
   "library": {
+    "summary_one": "{{count}} item",
+    "summary_other": "{{count}} items",
     "empty": {
-      "title": "Your library is empty",
-      "body": "Add notes, papers and books. Amber keeps them as Markdown files on your device, so you can open them in any editor."
+      "note": "Files stay on your device as Markdown, so you can open them in any editor."
     },
-    "formats": "Supported formats",
-    "import": "Import files"
+    "col": {
+      "name": "Name",
+      "kind": "Kind",
+      "added": "Added",
+      "concepts": "Concepts"
+    },
+    "kind": {
+      "pdf": "PDF document",
+      "md": "Markdown",
+      "txt": "Plain text"
+    },
+    "view": {
+      "label": "View",
+      "list": "As list",
+      "grid": "As grid"
+    }
   },
   "review": {
     "empty": {
-      "title": "Nothing due",
-      "body": "Come back tomorrow. Amber schedules each concept for the moment you are about to forget it."
+      "title": "You’re all caught up",
+      "next": "Nothing scheduled yet",
+      "loop": "Recall → Explain → Connect → Retain. Amber schedules each concept for the moment you’re about to forget it."
     },
-    "loop": {
-      "title": "How a review works",
-      "recall": {
-        "title": "Recall",
-        "body": "Try to answer from memory before you see anything."
-      },
-      "explain": {
-        "title": "Explain",
-        "body": "Put the idea into your own words."
-      },
-      "connect": {
-        "title": "Connect",
-        "body": "Link it to what you already know."
-      },
-      "retain": {
-        "title": "Retain",
-        "body": "Rate how it went. The next review is scheduled for you."
-      }
+    "card": {
+      "progress": "Card {{current}} of {{total}}",
+      "show": "Show answer",
+      "space": "Space",
+      "rate": "How well did you remember it?"
+    },
+    "rate": {
+      "again": "Again",
+      "hard": "Hard",
+      "good": "Good",
+      "easy": "Easy"
     }
   },
   "graph": {
     "title": "Memory graph",
     "demo": "Demo data",
-    "description": "A preview of your concept map. The brighter the amber, the stronger the memory.",
-    "summary_one": "{{count}} concept",
-    "summary_other": "{{count}} concepts",
     "aria": "Memory graph preview with {{count}} demo concepts",
     "tooltip": {
       "retained": "{{name}}: {{percent}}% retained",
@@ -181,27 +161,50 @@
       "dataset": "Dataset",
       "embedding": "Embedding",
       "attention": "Attention"
+    },
+    "zoom": {
+      "label": "Zoom",
+      "out": "Zoom out",
+      "in": "Zoom in",
+      "fit": "Fit to view"
     }
   },
   "settings": {
-    "general": {
-      "title": "General"
+    "nav": "Settings categories",
+    "sections": {
+      "general": "General",
+      "appearance": "Appearance",
+      "ai": "AI models",
+      "privacy": "Privacy",
+      "about": "About"
     },
     "language": {
       "label": "Language",
       "hint": "Applies right away and is remembered."
     },
+    "start": {
+      "label": "Start with",
+      "hint": "The screen Amber opens on."
+    },
     "theme": {
       "label": "Appearance",
       "hint": "Auto follows your operating system."
     },
-    "providers": {
-      "title": "AI models",
-      "intro": "Connect the model you prefer. Amber has no built-in key and works without one. Provider setup arrives soon.",
-      "keychain": "API keys will be stored in your operating system keychain, never in files or app settings.",
-      "connect": "Connect…",
-      "status": {
-        "none": "Not configured"
+    "accent": {
+      "label": "Accent",
+      "value": "Amber"
+    },
+    "ai": {
+      "add": "Add model…",
+      "empty": {
+        "title": "No AI models connected",
+        "body": "Connect the model you prefer, or run one on this device. Amber has no built-in key and works without one."
+      },
+      "keychain": "Keys are stored in your system keychain.",
+      "sheet": {
+        "description": "Choose where Amber gets its answers from.",
+        "providers": "Providers",
+        "soon": "Setup for this provider arrives in a later update."
       },
       "local": {
         "name": "Local — Ollama / LM Studio",
@@ -224,29 +227,45 @@
       },
       "gigachat": {
         "desc": "GigaChat from Sber with your own credentials."
-      },
-      "cost": "Session cost"
+      }
     },
     "privacy": {
-      "title": "Privacy",
-      "device": {
-        "title": "Your files stay here",
-        "body": "Notes, sources and your progress are stored on this device as plain Markdown and local files. By default nothing leaves it."
+      "local": {
+        "title": "Local only",
+        "body": "No AI model is connected, so nothing leaves this device."
+      },
+      "leaves": "What leaves the device",
+      "files": {
+        "title": "Your files",
+        "body": "Notes, sources and progress stay on this device as Markdown and local files."
       },
       "cloud": {
-        "title": "Cloud models see only what you ask",
-        "body": "If you connect a cloud provider, Amber sends your question and the excerpts needed to answer it to that provider. The sidebar always shows where your data goes. With a local model nothing is sent."
+        "title": "Questions to cloud models",
+        "body": "Only if you connect a cloud provider: Amber then sends your question and the excerpts needed to answer it. A model on this device sends nothing."
       },
       "keys": {
-        "title": "Keys are kept in the keychain",
-        "body": "API keys go to your operating system keychain. They are never written to files, logs or browser storage."
+        "title": "API keys",
+        "body": "They live in your system keychain and are never written to files, logs or browser storage."
       }
     },
     "about": {
-      "title": "About",
       "copyright": "© 2026 Ernar and the Amber contributors",
       "license": "License",
       "version": "Version"
+    }
+  },
+  "demo": {
+    "source": {
+      "deepLearning": "Deep Learning, chapter 3",
+      "linearAlgebra": "Linear algebra notes",
+      "attention": "Attention Is All You Need",
+      "gradient": "Gradient descent explained",
+      "statistics": "Statistics lecture 5",
+      "seminar": "Seminar summary"
+    },
+    "review": {
+      "question": "What does the learning rate control in gradient descent?",
+      "answer": "The size of each step along the gradient. Too high overshoots the minimum; too low trains slowly."
     }
   },
   "info": {

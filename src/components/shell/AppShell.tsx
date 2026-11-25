@@ -3,14 +3,14 @@ import { TooltipProvider } from '@/components/ui/Tooltip';
 import { cn } from '@/lib/cn';
 import { useAppStore, type Route } from '@/store/app';
 import { CommandPalette } from './CommandPalette';
-import { RightPanel } from './RightPanel';
 import { Sidebar } from './Sidebar';
 import { Toolbar } from './Toolbar';
+import { ToolbarSlotProvider } from './ToolbarSlot';
 
-/** Screens made of grouped lists sit on the grouped background; the rest on plain content. */
-const GROUPED_ROUTES: readonly Route[] = ['home', 'settings'];
+/** Screens made of cards sit on the grouped background; the rest on plain content. */
+const GROUPED_ROUTES: readonly Route[] = ['today', 'settings'];
 
-/** Global shortcuts: Ctrl/Cmd+K opens the palette, Ctrl/Cmd+\ toggles the sidebar. */
+/** Global shortcuts: Ctrl/Cmd+K palette, Ctrl/Cmd+\ sidebar, Ctrl/Cmd+, Settings. */
 function useShellShortcuts() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -22,6 +22,9 @@ function useShellShortcuts() {
       } else if (event.key === '\\') {
         event.preventDefault();
         state.toggleSidebar();
+      } else if (event.key === ',') {
+        event.preventDefault();
+        state.openSettings();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -29,37 +32,33 @@ function useShellShortcuts() {
   }, []);
 }
 
-/** Desktop shell: floating glass sidebar, content pane with a toolbar, optional inspector. */
+/** Desktop shell: floating glass sidebar and a solid content pane under a floating toolbar. */
 export function AppShell({ children }: { children: ReactNode }) {
   useShellShortcuts();
   const route = useAppStore((s) => s.route);
-  // Remember which route the scroll offset belongs to, so a new screen starts unscrolled.
-  const [scroll, setScroll] = useState({ route, scrolled: false });
-  const scrolled = scroll.route === route && scroll.scrolled;
-  const grouped = GROUPED_ROUTES.includes(route);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
 
   return (
     <TooltipProvider>
-      <div className="flex h-full gap-(--shell-gap) p-(--shell-gap) text-fg">
-        <Sidebar />
-        <div
-          className={cn(
-            'relative min-w-0 flex-1 overflow-hidden rounded-card border-[0.5px] border-border-subtle bg-(--pane-bg) shadow-pane',
-            grouped ? '[--pane-bg:var(--bg-grouped)]' : '[--pane-bg:var(--bg-panel)]',
-          )}
-        >
-          <Toolbar scrolled={scrolled} />
-          <main
-            key={route}
-            onScroll={(event) => setScroll({ route, scrolled: event.currentTarget.scrollTop > 4 })}
-            className="absolute inset-0 overflow-y-auto pt-(--toolbar-h)"
+      <ToolbarSlotProvider value={slot}>
+        <div className="flex h-full gap-(--shell-gap) p-(--shell-gap) text-fg">
+          <Sidebar />
+          <div
+            className={cn(
+              'relative min-w-0 flex-1 overflow-hidden rounded-card border-[0.5px] border-border-subtle bg-(--pane-bg) shadow-pane',
+              GROUPED_ROUTES.includes(route)
+                ? '[--pane-bg:var(--bg-grouped)]'
+                : '[--pane-bg:var(--bg-panel)]',
+            )}
           >
-            {children}
-          </main>
+            <main key={route} className="absolute inset-0">
+              {children}
+            </main>
+            <Toolbar slotRef={setSlot} />
+          </div>
         </div>
-        <RightPanel />
-      </div>
-      <CommandPalette />
+        <CommandPalette />
+      </ToolbarSlotProvider>
     </TooltipProvider>
   );
 }
