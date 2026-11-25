@@ -92,17 +92,29 @@ pub(super) fn markdown(vault: &Path) -> Scan {
     }
     // Keep the managed original ahead of Finder/Explorer copies with the same ID.
     let sources = vault.join("Sources");
+    // Otherwise prefer the oldest file: earliest creation, then modification, then path.
     result.files.sort_by_cached_key(|p| {
         let original = p.parent() == Some(&sources)
             && p.file_stem()
                 .and_then(|s| s.to_str())
                 .is_some_and(|s| uuid::Uuid::try_parse(s).is_ok());
-        (!original, p.clone())
+        let meta = fs::metadata(p).ok();
+        let created = meta.as_ref().and_then(|m| m.created().ok());
+        let modified = meta.as_ref().and_then(|m| m.modified().ok());
+        (
+            !original,
+            created.is_none(),
+            created,
+            modified.is_none(),
+            modified,
+            p.clone(),
+        )
     });
     result
 }
 
-pub(super) fn read_note(path: &Path) -> Result<String> {
+// Returns the text without a UTF-8 BOM and the BOM length in bytes.
+pub(super) fn read_note(path: &Path) -> Result<(String, usize)> {
     let file = File::open(path)?;
     if file.metadata()?.len() > MAX_NOTE_BYTES {
         return Err(Error::TooLarge);
@@ -112,5 +124,14 @@ pub(super) fn read_note(path: &Path) -> Result<String> {
     if bytes.len() as u64 > MAX_NOTE_BYTES {
         return Err(Error::TooLarge);
     }
-    String::from_utf8(bytes).map_err(|_| Error::InvalidText)
+    let bom = if bytes.starts_with(b"\xEF\xBB\xBF") {
+        3
+    } else {
+        0
+    };
+    bytes.drain(..bom);
+    Ok((
+        String::from_utf8(bytes).map_err(|_| Error::InvalidText)?,
+        bom,
+    ))
 }

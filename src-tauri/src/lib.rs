@@ -28,6 +28,8 @@ pub fn run() {
             library::list_documents,
             library::search,
             library::rebuild_index,
+            library::list_skipped,
+            library::read_note,
             scheduler::get_card_state,
             scheduler::record_review
         ])

@@ -5,7 +5,7 @@ mod search;
 #[cfg(test)]
 mod tests;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Write},
@@ -13,10 +13,11 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Error {
     NoDefaultVault,
+    NotFound,
     PermissionDenied,
     InvalidPath,
     UnsupportedFormat,
@@ -45,10 +46,7 @@ impl From<io::Error> for Error {
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
         use rusqlite::ErrorCode::*;
-        if matches!(
-            e.sqlite_error_code(),
-            Some(DatabaseCorrupt | NotADatabase | SchemaChanged | Unknown)
-        ) {
+        if matches!(e.sqlite_error_code(), Some(DatabaseCorrupt | NotADatabase)) {
             Self::CorruptIndex
         } else {
             Self::Database
@@ -205,7 +203,7 @@ async fn blocking<T: Send + 'static>(
             cache: dirs
                 .app_local_data_dir()
                 .map_err(|_| Error::InvalidPath)?
-                .join("index-v1"),
+                .join("index-v2"),
         };
         let _lock = lib.lock()?;
         op(&lib)
@@ -242,6 +240,17 @@ pub async fn search(app: tauri::AppHandle, query: String, limit: u32) -> Result<
         lib.with_index(&lib.vault()?, |db| search::find(&db, &query, limit))
     })
     .await
+}
+#[tauri::command]
+pub async fn list_skipped(app: tauri::AppHandle) -> Result<Vec<scan::Skipped>> {
+    blocking(app, |lib| {
+        lib.with_index(&lib.vault()?, |db| index::skipped(&db))
+    })
+    .await
+}
+#[tauri::command]
+pub async fn read_note(app: tauri::AppHandle, document_id: uuid::Uuid) -> Result<String> {
+    blocking(app, move |lib| lib.read(document_id)).await
 }
 #[tauri::command]
 pub async fn rebuild_index(app: tauri::AppHandle) -> Result<Vec<scan::Skipped>> {
