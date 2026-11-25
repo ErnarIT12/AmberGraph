@@ -18,7 +18,7 @@ Shared guide for every AI agent (Codex, Claude, others). Read fully each session
 
 ## Commands (pnpm)
 `dev` · `build` · `preview` · `tauri` · `typecheck` · `lint` · `format` · `test` (vitest) · `test:e2e` (playwright, always `--trace off`) · `check` (typecheck+lint+test)
-Rust: `cd src-tauri && cargo test && cargo clippy -- -D warnings`
+Rust: `cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings`
 
 ## Code conventions
 - TypeScript strict, no `any`. Functional React components and hooks only.

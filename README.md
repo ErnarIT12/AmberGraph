@@ -10,7 +10,7 @@ Amber is a local-first AI learning desktop app. It turns your own materials (not
 
 - Done: macOS-native UI shell (Today, Library, Review, Graph, Settings; EN/RU/KZ; light/dark).
 - Done: FSRS-6 review scheduler (Rust).
-- Done: Library core (vault, MD/TXT/PDF import, SQLite FTS5 search); review fixes pending.
+- Done: Library core in Rust (vault, MD/TXT/PDF import, SQLite FTS5 search with RU/KZ support). The UI is not wired to it yet; that is next.
 - Next: see [docs/TASKS.md](docs/TASKS.md).
 
 ## Screenshots
