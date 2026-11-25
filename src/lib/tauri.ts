@@ -22,5 +22,3 @@ export async function safeInvoke<T>(
     return null;
   }
 }
-
-export const getAppInfo = () => safeInvoke<AppInfo>('app_info');

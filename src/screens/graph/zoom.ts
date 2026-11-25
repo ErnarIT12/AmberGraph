@@ -1,6 +1,6 @@
 export const ZOOM_MIN = 0.6;
 export const ZOOM_MAX = 2;
-export const ZOOM_STEP = 0.2;
+const ZOOM_STEP = 0.2;
 export const ZOOM_FIT = 1;
 
 /** One zoom step in or out, clamped to the allowed range and free of float drift. */

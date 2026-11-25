@@ -3,7 +3,7 @@ import { cn } from '@/lib/cn';
 import { Shortcut } from './Kbd';
 import { Tooltip } from './Tooltip';
 
-export interface IconButtonProps extends Omit<ComponentProps<'button'>, 'children'> {
+interface IconButtonProps extends Omit<ComponentProps<'button'>, 'children'> {
   /** Accessible name, also shown as the tooltip. */
   label: string;
   icon: ReactNode;

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 export type ThemeMode = 'dark' | 'light' | 'system';
-export type ResolvedTheme = 'dark' | 'light';
+type ResolvedTheme = 'dark' | 'light';
 
 export const THEME_STORAGE_KEY = 'amber.theme';
 export const THEME_MODES: readonly ThemeMode[] = ['light', 'dark', 'system'];
@@ -35,7 +35,7 @@ function systemTheme(): ResolvedTheme {
   return window.matchMedia(DARK_QUERY).matches ? 'dark' : 'light';
 }
 
-export function resolveTheme(mode: ThemeMode): ResolvedTheme {
+function resolveTheme(mode: ThemeMode): ResolvedTheme {
   return mode === 'system' ? systemTheme() : mode;
 }
 

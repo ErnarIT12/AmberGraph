@@ -7,8 +7,7 @@ import { Kbd } from '@/components/ui/Kbd';
 import { DEMO_REVIEW_TOTAL } from '@/lib/demoData';
 import { cn } from '@/lib/cn';
 
-export const RATINGS = ['again', 'hard', 'good', 'easy'] as const;
-export type Rating = (typeof RATINGS)[number];
+const RATINGS = ['again', 'hard', 'good', 'easy'] as const;
 
 /** Review card mock (sample data, `?demo=1`): question, Show answer, then four ratings (keys 1-4). */
 export function ReviewCard() {

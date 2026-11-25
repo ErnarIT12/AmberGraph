@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/cn';
 
-export type BadgeVariant = 'neutral' | 'accent' | 'success';
+type BadgeVariant = 'neutral' | 'accent' | 'success';
 
 const variants: Record<BadgeVariant, string> = {
   neutral: 'bg-control text-fg-muted',
@@ -9,7 +9,7 @@ const variants: Record<BadgeVariant, string> = {
   success: 'bg-success/15 text-success',
 };
 
-export interface BadgeProps extends ComponentProps<'span'> {
+interface BadgeProps extends ComponentProps<'span'> {
   variant?: BadgeVariant;
 }
 
