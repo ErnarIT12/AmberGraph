@@ -1,0 +1,357 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Candidate, Concept, Draft, ExtractEvent } from '@/lib/api/concepts';
+import * as api from '@/lib/api/concepts';
+import {
+  IDLE,
+  acceptedConcepts,
+  addCandidates,
+  applyEvent,
+  conceptCounts,
+  editItem,
+  fromDraft,
+  mergeDraft,
+  newItem,
+  renames,
+  rewriteRequires,
+  selectedCount,
+  toggleItem,
+  useConceptsStore,
+  type Extraction,
+} from './concepts';
+
+vi.mock('@/lib/api/concepts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/concepts')>()),
+  listConcepts: vi.fn(),
+  conceptMarks: vi.fn(),
+  planExtraction: vi.fn(),
+  extractConcepts: vi.fn(),
+  cancelExtraction: vi.fn(),
+  loadConceptDraft: vi.fn(),
+  discardConceptDraft: vi.fn(),
+  saveConcepts: vi.fn(),
+}));
+
+const mocked = vi.mocked(api);
+
+const cand = (key: string, over: Partial<Candidate> = {}): Candidate => ({
+  key,
+  title: `Title ${key}`,
+  definition: `Definition ${key}`,
+  quote: `Quote ${key}`,
+  start: 10,
+  end: 20,
+  requires: [],
+  part: 0,
+  existing: null,
+  duplicate: false,
+  ...over,
+});
+
+const draftOf = (candidates: Candidate[], over: Partial<Draft> = {}): Draft => ({
+  document_id: 'doc',
+  candidates,
+  skipped: 0,
+  parts: 2,
+  failed_parts: [],
+  finished: true,
+  provider: 'openai',
+  model: 'gpt-4o',
+  created_at: 1,
+  ...over,
+});
+
+const running = (over: Partial<Extraction> = {}): Extraction => ({
+  ...IDLE,
+  status: 'running',
+  documentId: 'doc',
+  ...over,
+});
+
+describe('applyEvent', () => {
+  it('tracks the part being read, counting from 1', () => {
+    let state = applyEvent(running(), { type: 'started', parts: 3 });
+    expect(state).toMatchObject({ parts: 3, part: 0 });
+    state = applyEvent(state, { type: 'part', index: 0 });
+    expect(state.part).toBe(1);
+    state = applyEvent(state, { type: 'part', index: 2 });
+    expect(state.part).toBe(3);
+  });
+
+  it('appends candidates with duplicates unchecked', () => {
+    const state = applyEvent(running(), {
+      type: 'candidates',
+      items: [cand('a'), cand('b', { duplicate: true, existing: 'c1' })],
+    });
+    expect(state.items.map((i) => [i.candidate.key, i.checked])).toEqual([
+      ['a', true],
+      ['b', false],
+    ]);
+  });
+
+  it('records failed parts once and the final counts', () => {
+    let state = applyEvent(running(), { type: 'part_failed', index: 1, error: 'bad_response' });
+    state = applyEvent(state, { type: 'part_failed', index: 1, error: 'bad_response' });
+    expect(state.failedParts).toEqual([1]);
+    state = applyEvent(state, { type: 'done', found: 4, skipped: 2, failed_parts: [1, 3] });
+    expect(state).toMatchObject({ skipped: 2, failedParts: [1, 3] });
+  });
+});
+
+describe('addCandidates', () => {
+  it('refreshes a known key without losing the user’s choices', () => {
+    let items = addCandidates([], [cand('a')]);
+    items = items.map((i) => ({ ...i, checked: false, title: 'Mine' }));
+    items = addCandidates(items, [cand('a', { quote: 'Fresh' }), cand('b')]);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({ checked: false, title: 'Mine' });
+    expect(items[0].candidate.quote).toBe('Fresh');
+  });
+});
+
+describe('mergeDraft', () => {
+  it('replaces the list with the draft but keeps checks and edits by key', () => {
+    let state = running({ items: [newItem(cand('a')), newItem(cand('b')), newItem(cand('gone'))] });
+    state = toggleItem(state, 'a');
+    state = editItem(state, 'b', { title: 'Renamed', definition: 'New text' });
+    state = { ...state, selectedKey: 'gone' };
+
+    const merged = mergeDraft(
+      state,
+      draftOf([cand('b'), cand('a'), cand('c', { duplicate: true })], {
+        skipped: 3,
+        failed_parts: [1],
+      }),
+    );
+    expect(merged.items.map((i) => i.candidate.key)).toEqual(['b', 'a', 'c']);
+    expect(merged.items[0]).toMatchObject({
+      title: 'Renamed',
+      definition: 'New text',
+      checked: true,
+    });
+    expect(merged.items[1].checked).toBe(false);
+    expect(merged.items[2].checked).toBe(false);
+    expect(merged).toMatchObject({ skipped: 3, failedParts: [1], parts: 2, selectedKey: null });
+  });
+
+  it('opens a saved draft for review', () => {
+    const state = fromDraft(draftOf([cand('a')]));
+    expect(state).toMatchObject({ status: 'review', documentId: 'doc' });
+    expect(selectedCount(state.items)).toBe(1);
+  });
+});
+
+describe('accepted concepts', () => {
+  it('sends only checked candidates, trimmed, with edits and the original anchor', () => {
+    let state = running({
+      items: [
+        newItem(cand('a', { existing: 'c9' })),
+        newItem(cand('b')),
+        newItem(cand('c', { duplicate: true })),
+      ],
+    });
+    state = editItem(state, 'a', { title: '  Better  ', definition: ' Mine ' });
+    expect(acceptedConcepts(state.items)).toEqual([
+      {
+        title: 'Better',
+        definition: 'Mine',
+        quote: 'Quote a',
+        start: 10,
+        end: 20,
+        requires: [],
+        existing: 'c9',
+      },
+      expect.objectContaining({ title: 'Title b', definition: 'Definition b', existing: null }),
+    ]);
+  });
+
+  it('falls back to the original text when an edit is blank', () => {
+    const state = editItem(running({ items: [newItem(cand('a'))] }), 'a', {
+      title: ' ',
+      definition: '',
+    });
+    expect(acceptedConcepts(state.items)[0]).toMatchObject({
+      title: 'Title a',
+      definition: 'Definition a',
+    });
+  });
+
+  it('rewrites a renamed title inside other candidates’ requires', () => {
+    let state = running({
+      items: [
+        newItem(cand('a', { title: 'Chlorophyll' })),
+        newItem(cand('b', { requires: ['Chlorophyll', 'Light', 'Chlorophyll'] })),
+      ],
+    });
+    state = editItem(state, 'a', { title: 'Хлорофилл' });
+    expect([...renames(state.items)]).toEqual([['Chlorophyll', 'Хлорофилл']]);
+    expect(acceptedConcepts(state.items)[1].requires).toEqual(['Хлорофилл', 'Light']);
+    expect(rewriteRequires(['x'], new Map())).toEqual(['x']);
+  });
+});
+
+describe('conceptCounts', () => {
+  const concept = (id: string, notes: string[]): Concept => ({
+    id,
+    title: id,
+    aliases: [],
+    definition: '',
+    requires: [],
+    path: `Concepts/${id}.md`,
+    sources: notes.map((note) => ({ note, path: `${note}.md`, quote: 'q', start: 0, end: 1 })),
+  });
+
+  it('counts each concept once per document', () => {
+    const counts = conceptCounts([
+      concept('a', ['n1', 'n1', 'n2']),
+      concept('b', ['n1']),
+      concept('c', []),
+    ]);
+    expect(counts.get('n1')).toBe(2);
+    expect(counts.get('n2')).toBe(1);
+    expect(counts.has('n3')).toBe(false);
+  });
+});
+
+describe('store flow', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useConceptsStore.setState({
+      concepts: [],
+      marks: {},
+      draft: null,
+      extraction: IDLE,
+      added: null,
+    });
+    mocked.cancelExtraction.mockResolvedValue(null);
+    mocked.loadConceptDraft.mockResolvedValue(null);
+    mocked.listConcepts.mockResolvedValue([]);
+    mocked.conceptMarks.mockResolvedValue([]);
+  });
+
+  const plan = {
+    words: 900,
+    parts: 2,
+    provider: { id: 'openai', name: 'OpenAI', local: false },
+    model: 'gpt-4o',
+  };
+  const extraction = () => useConceptsStore.getState().extraction;
+
+  it('plans, runs, streams candidates and ends in review with the draft', async () => {
+    mocked.planExtraction.mockResolvedValue(plan);
+    await useConceptsStore.getState().plan('doc');
+    expect(extraction()).toMatchObject({ status: 'planning', plan });
+
+    mocked.extractConcepts.mockImplementation(async (_doc, _id, onEvent) => {
+      const events: ExtractEvent[] = [
+        { type: 'started', parts: 2 },
+        { type: 'part', index: 0 },
+        { type: 'candidates', items: [cand('a')] },
+      ];
+      events.forEach(onEvent);
+      expect(extraction()).toMatchObject({ status: 'running', part: 1, parts: 2 });
+      expect(extraction().items).toHaveLength(1);
+      return draftOf([cand('a'), cand('b')]);
+    });
+    await useConceptsStore.getState().start();
+    expect(extraction().status).toBe('review');
+    expect(extraction().items).toHaveLength(2);
+    expect(mocked.extractConcepts.mock.calls[0][0]).toBe('doc');
+    expect(mocked.extractConcepts.mock.calls[0][1]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(useConceptsStore.getState().draft?.candidates).toHaveLength(2);
+  });
+
+  it('stop cancels the running request and keeps what was found', async () => {
+    mocked.planExtraction.mockResolvedValue(plan);
+    await useConceptsStore.getState().plan('doc');
+    let release: (draft: Draft) => void = () => undefined;
+    mocked.extractConcepts.mockImplementation(
+      (_doc, _id, onEvent) =>
+        new Promise<Draft>((resolve) => {
+          onEvent({ type: 'candidates', items: [cand('a')] });
+          release = resolve;
+        }),
+    );
+    const run = useConceptsStore.getState().start();
+    const requestId = extraction().requestId;
+    await useConceptsStore.getState().stop();
+    expect(mocked.cancelExtraction).toHaveBeenCalledWith(requestId);
+    release(draftOf([cand('a')], { finished: false }));
+    await run;
+    expect(extraction().status).toBe('review');
+    expect(extraction().items).toHaveLength(1);
+  });
+
+  it('shows the saved draft together with the error when the run rejects', async () => {
+    mocked.planExtraction.mockResolvedValue(plan);
+    await useConceptsStore.getState().plan('doc');
+    mocked.extractConcepts.mockRejectedValue('rate_limited');
+    mocked.loadConceptDraft.mockResolvedValue(draftOf([cand('a')], { finished: false }));
+    await useConceptsStore.getState().start();
+    expect(extraction()).toMatchObject({ status: 'error', error: 'rate_limited' });
+    expect(extraction().items).toHaveLength(1);
+  });
+
+  it('does not start without a model in the plan', async () => {
+    mocked.planExtraction.mockResolvedValue({ ...plan, provider: null, model: null });
+    await useConceptsStore.getState().plan('doc');
+    await useConceptsStore.getState().start();
+    expect(mocked.extractConcepts).not.toHaveBeenCalled();
+    expect(extraction().status).toBe('planning');
+  });
+
+  it('saves the checked candidates, then reloads concepts and marks', async () => {
+    useConceptsStore.setState({
+      extraction: running({
+        status: 'review',
+        items: [newItem(cand('a')), newItem(cand('b'))],
+      }),
+    });
+    useConceptsStore.getState().toggle('b');
+    mocked.saveConcepts.mockResolvedValue([]);
+    await useConceptsStore.getState().save();
+    expect(mocked.saveConcepts).toHaveBeenCalledWith('doc', [
+      expect.objectContaining({ title: 'Title a' }),
+    ]);
+    expect(extraction()).toEqual(IDLE);
+    expect(useConceptsStore.getState().added).toEqual({ documentId: 'doc', count: 1 });
+    expect(mocked.listConcepts).toHaveBeenCalled();
+    expect(mocked.conceptMarks).toHaveBeenCalledWith('doc');
+  });
+
+  it('keeps the review open when saving fails', async () => {
+    useConceptsStore.setState({
+      extraction: running({ status: 'review', items: [newItem(cand('a'))] }),
+    });
+    mocked.saveConcepts.mockRejectedValue('io');
+    await useConceptsStore.getState().save();
+    expect(extraction()).toMatchObject({ status: 'review', error: 'io' });
+    expect(extraction().items).toHaveLength(1);
+  });
+
+  it('discard removes the draft and clears the review', async () => {
+    useConceptsStore.setState({
+      draft: draftOf([cand('a')]),
+      extraction: running({ status: 'review', items: [newItem(cand('a'))] }),
+    });
+    mocked.discardConceptDraft.mockResolvedValue(null);
+    await useConceptsStore.getState().discard();
+    expect(mocked.discardConceptDraft).toHaveBeenCalledWith('doc');
+    expect(extraction()).toEqual(IDLE);
+    expect(useConceptsStore.getState().draft).toBeNull();
+  });
+
+  it('loads a draft and opens it for review', async () => {
+    mocked.loadConceptDraft.mockResolvedValue(draftOf([cand('a'), cand('b')]));
+    await useConceptsStore.getState().loadDraft('doc');
+    useConceptsStore.getState().openDraft();
+    expect(extraction()).toMatchObject({ status: 'review', documentId: 'doc' });
+    expect(extraction().items).toHaveLength(2);
+  });
+
+  it('reset stops a running request', () => {
+    useConceptsStore.setState({ extraction: running({ requestId: 'req-1' }) });
+    useConceptsStore.getState().reset();
+    expect(mocked.cancelExtraction).toHaveBeenCalledWith('req-1');
+    expect(extraction()).toEqual(IDLE);
+  });
+});

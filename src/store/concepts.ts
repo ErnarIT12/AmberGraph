@@ -1,0 +1,354 @@
+import { create } from 'zustand';
+import {
+  cancelExtraction,
+  conceptMarks,
+  discardConceptDraft,
+  extractConcepts,
+  listConcepts,
+  loadConceptDraft,
+  planExtraction,
+  saveConcepts,
+  type AcceptedConcept,
+  type Candidate,
+  type Concept,
+  type ConceptMark,
+  type Draft,
+  type ExtractEvent,
+  type ExtractionPlan,
+} from '@/lib/api/concepts';
+
+export type ExtractionStatus = 'idle' | 'planning' | 'running' | 'review' | 'saving' | 'error';
+
+/** Who changed the selection: a click in the list scrolls the text, a hover in the text the list. */
+export type SelectOrigin = 'row' | 'text';
+
+/** A candidate with the user's choices. `candidate` stays as the backend sent it. */
+export interface ReviewItem {
+  candidate: Candidate;
+  checked: boolean;
+  title: string;
+  definition: string;
+}
+
+export interface Extraction {
+  status: ExtractionStatus;
+  documentId: string | null;
+  requestId: string | null;
+  plan: ExtractionPlan | null;
+  parts: number;
+  /** The part being read, counted from 1; 0 before the first one starts. */
+  part: number;
+  items: ReviewItem[];
+  skipped: number;
+  /** Counted from 0, as the backend reports them. */
+  failedParts: number[];
+  selectedKey: string | null;
+  selectOrigin: SelectOrigin;
+  /** An error code from the backend. */
+  error: string | null;
+}
+
+export const IDLE: Extraction = {
+  status: 'idle',
+  documentId: null,
+  requestId: null,
+  plan: null,
+  parts: 0,
+  part: 0,
+  items: [],
+  skipped: 0,
+  failedParts: [],
+  selectedKey: null,
+  selectOrigin: 'row',
+  error: null,
+};
+
+export const newItem = (candidate: Candidate): ReviewItem => ({
+  candidate,
+  checked: !candidate.duplicate,
+  title: candidate.title,
+  definition: candidate.definition,
+});
+
+/** Adds new candidates; one already listed gets the fresh data but keeps the user's choices. */
+export function addCandidates(items: ReviewItem[], incoming: Candidate[]): ReviewItem[] {
+  const next = [...items];
+  for (const candidate of incoming) {
+    const at = next.findIndex((item) => item.candidate.key === candidate.key);
+    if (at < 0) next.push(newItem(candidate));
+    else next[at] = { ...next[at], candidate };
+  }
+  return next;
+}
+
+export function applyEvent(state: Extraction, event: ExtractEvent): Extraction {
+  switch (event.type) {
+    case 'started':
+      return { ...state, parts: event.parts, part: 0 };
+    case 'part':
+      return { ...state, part: event.index + 1 };
+    case 'candidates':
+      return { ...state, items: addCandidates(state.items, event.items) };
+    case 'part_failed':
+      return state.failedParts.includes(event.index)
+        ? state
+        : { ...state, failedParts: [...state.failedParts, event.index] };
+    case 'done':
+      return { ...state, skipped: event.skipped, failedParts: event.failed_parts };
+  }
+}
+
+/** The draft's candidates replace the list; the user's checks and edits stay, matched by key. */
+export function mergeDraft(state: Extraction, draft: Draft): Extraction {
+  const previous = new Map(state.items.map((item) => [item.candidate.key, item]));
+  const items = draft.candidates.map((candidate) => {
+    const kept = previous.get(candidate.key);
+    return kept ? { ...kept, candidate } : newItem(candidate);
+  });
+  const selected = items.some((item) => item.candidate.key === state.selectedKey);
+  return {
+    ...state,
+    items,
+    parts: draft.parts,
+    skipped: draft.skipped,
+    failedParts: draft.failed_parts,
+    selectedKey: selected ? state.selectedKey : null,
+  };
+}
+
+/** The review state for a draft saved earlier. */
+export const fromDraft = (draft: Draft): Extraction =>
+  mergeDraft({ ...IDLE, status: 'review', documentId: draft.document_id }, draft);
+
+const mapItem = (
+  state: Extraction,
+  key: string,
+  change: (item: ReviewItem) => ReviewItem,
+): Extraction => ({
+  ...state,
+  items: state.items.map((item) => (item.candidate.key === key ? change(item) : item)),
+});
+
+export const toggleItem = (state: Extraction, key: string): Extraction =>
+  mapItem(state, key, (item) => ({ ...item, checked: !item.checked }));
+
+export const editItem = (
+  state: Extraction,
+  key: string,
+  patch: Partial<Pick<ReviewItem, 'title' | 'definition'>>,
+): Extraction => mapItem(state, key, (item) => ({ ...item, ...patch }));
+
+export const selectedCount = (items: ReviewItem[]): number =>
+  items.filter((item) => item.checked).length;
+
+/** Old title to new title for every candidate the user renamed. */
+export function renames(items: ReviewItem[]): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const { candidate, title } of items) {
+    const renamed = title.trim();
+    if (renamed && renamed !== candidate.title) map.set(candidate.title, renamed);
+  }
+  return map;
+}
+
+/** `requires` titles with renamed ones swapped for their new title, without repeats. */
+export function rewriteRequires(requires: string[], map: Map<string, string>): string[] {
+  return [...new Set(requires.map((title) => map.get(title) ?? title))];
+}
+
+/** What `save_concepts` gets: the checked candidates, with the user's edits. */
+export function acceptedConcepts(items: ReviewItem[]): AcceptedConcept[] {
+  const map = renames(items);
+  return items
+    .filter((item) => item.checked)
+    .map(({ candidate, title, definition }) => ({
+      title: title.trim() || candidate.title,
+      definition: definition.trim() || candidate.definition,
+      quote: candidate.quote,
+      start: candidate.start,
+      end: candidate.end,
+      requires: rewriteRequires(candidate.requires, map),
+      existing: candidate.existing,
+    }));
+}
+
+/** Concepts with an anchor in each document, counted once per concept. */
+export function conceptCounts(concepts: Concept[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const concept of concepts) {
+    for (const note of new Set(concept.sources.map((anchor) => anchor.note))) {
+      counts.set(note, (counts.get(note) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+const errorCode = (error: unknown): string => (typeof error === 'string' ? error : 'unknown');
+
+interface ConceptsState {
+  concepts: Concept[];
+  /** Concept passages per document id. */
+  marks: Record<string, ConceptMark[]>;
+  /** The saved draft of the note being read; null when there is none. */
+  draft: Draft | null;
+  extraction: Extraction;
+  /** Concepts just added to a note, for the line under its title. */
+  added: { documentId: string; count: number } | null;
+  loadConcepts: () => Promise<void>;
+  loadMarks: (documentId: string) => Promise<void>;
+  loadDraft: (documentId: string) => Promise<void>;
+  /** Opens the consent sheet. */
+  plan: (documentId: string) => Promise<void>;
+  closePlan: () => void;
+  /** Runs the extraction for the planned note. */
+  start: () => Promise<void>;
+  stop: () => Promise<void>;
+  openDraft: () => void;
+  toggle: (key: string) => void;
+  edit: (key: string, patch: Partial<Pick<ReviewItem, 'title' | 'definition'>>) => void;
+  select: (key: string | null, origin?: SelectOrigin) => void;
+  save: () => Promise<void>;
+  discard: () => Promise<void>;
+  /** Leaves the note: stops a running extraction and forgets the review state. */
+  reset: () => void;
+}
+
+let draftSeq = 0;
+let planSeq = 0;
+
+export const useConceptsStore = create<ConceptsState>((set, get) => {
+  const setExtraction = (change: (state: Extraction) => Extraction) =>
+    set((s) => ({ extraction: change(s.extraction) }));
+
+  return {
+    concepts: [],
+    marks: {},
+    draft: null,
+    extraction: IDLE,
+    added: null,
+
+    loadConcepts: async () => {
+      try {
+        set({ concepts: (await listConcepts()) ?? [] });
+      } catch {
+        set({ concepts: [] });
+      }
+    },
+
+    loadMarks: async (documentId) => {
+      try {
+        const marks = (await conceptMarks(documentId)) ?? [];
+        set((s) => ({ marks: { ...s.marks, [documentId]: marks } }));
+      } catch {
+        set((s) => ({ marks: { ...s.marks, [documentId]: [] } }));
+      }
+    },
+
+    loadDraft: async (documentId) => {
+      const seq = ++draftSeq;
+      set({ draft: null });
+      try {
+        const draft = await loadConceptDraft(documentId);
+        if (seq === draftSeq) set({ draft: draft ?? null });
+      } catch {
+        if (seq === draftSeq) set({ draft: null });
+      }
+    },
+
+    plan: async (documentId) => {
+      const seq = ++planSeq;
+      set({ added: null, extraction: { ...IDLE, status: 'planning', documentId } });
+      try {
+        const plan = await planExtraction(documentId);
+        if (seq !== planSeq) return;
+        if (plan) setExtraction((s) => ({ ...s, plan }));
+        else set({ extraction: IDLE });
+      } catch (error) {
+        if (seq === planSeq) setExtraction((s) => ({ ...s, error: errorCode(error) }));
+      }
+    },
+
+    closePlan: () => {
+      planSeq += 1;
+      if (get().extraction.status === 'planning') set({ extraction: IDLE });
+    },
+
+    start: async () => {
+      const { status, documentId, plan } = get().extraction;
+      if (!documentId || !plan?.model || (status !== 'planning' && status !== 'error')) return;
+      const requestId = crypto.randomUUID();
+      const current = () => get().extraction.requestId === requestId;
+      set({
+        extraction: { ...IDLE, status: 'running', documentId, requestId, plan, parts: plan.parts },
+      });
+      try {
+        const draft = await extractConcepts(documentId, requestId, (event) => {
+          if (current()) setExtraction((s) => applyEvent(s, event));
+        });
+        if (!current()) return;
+        setExtraction((s) => ({ ...(draft ? mergeDraft(s, draft) : s), status: 'review' }));
+        set({ draft });
+      } catch (error) {
+        const code = errorCode(error);
+        const saved = await loadConceptDraft(documentId).catch(() => null);
+        if (!current()) return;
+        setExtraction((s) => ({
+          ...(saved ? mergeDraft(s, saved) : s),
+          status: 'error',
+          error: code,
+        }));
+        set({ draft: saved });
+      }
+    },
+
+    stop: async () => {
+      const { status, requestId } = get().extraction;
+      if (status === 'running' && requestId) await cancelExtraction(requestId).catch(() => null);
+    },
+
+    openDraft: () => {
+      const { draft } = get();
+      if (draft) set({ added: null, extraction: fromDraft(draft) });
+    },
+
+    toggle: (key) => setExtraction((s) => toggleItem(s, key)),
+    edit: (key, patch) => setExtraction((s) => editItem(s, key, patch)),
+    select: (key, origin = 'row') =>
+      setExtraction((s) => ({ ...s, selectedKey: key, selectOrigin: origin })),
+
+    save: async () => {
+      const { documentId, items } = get().extraction;
+      const accepted = acceptedConcepts(items);
+      if (!documentId || accepted.length === 0) return;
+      setExtraction((s) => ({ ...s, status: 'saving', error: null }));
+      try {
+        await saveConcepts(documentId, accepted);
+      } catch (error) {
+        setExtraction((s) => ({ ...s, status: 'review', error: errorCode(error) }));
+        return;
+      }
+      set({ extraction: IDLE, draft: null, added: { documentId, count: accepted.length } });
+      await Promise.all([get().loadConcepts(), get().loadMarks(documentId)]);
+    },
+
+    discard: async () => {
+      const { documentId } = get().extraction;
+      if (!documentId) return;
+      try {
+        await discardConceptDraft(documentId);
+      } catch (error) {
+        setExtraction((s) => ({ ...s, error: errorCode(error) }));
+        return;
+      }
+      set({ extraction: IDLE, draft: null });
+    },
+
+    reset: () => {
+      const { status, requestId } = get().extraction;
+      planSeq += 1;
+      draftSeq += 1;
+      if (status === 'running' && requestId) void cancelExtraction(requestId).catch(() => null);
+      set({ extraction: IDLE, draft: null, added: null });
+    },
+  };
+});

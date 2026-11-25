@@ -1,8 +1,9 @@
 import { File, FileText, Type, type LucideProps } from 'lucide-react';
-import type { ComponentType, ReactNode } from 'react';
+import { useEffect, useMemo, type ComponentType, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/Badge';
 import type { LibraryDocument, SearchHit } from '@/lib/api/library';
+import { conceptCounts, useConceptsStore } from '@/store/concepts';
 import { useLibraryStore } from '@/store/library';
 import { Snippet } from './Snippet';
 
@@ -30,10 +31,18 @@ function Row({ onOpen, children }: { onOpen: () => void; children: ReactNode }) 
 export function DocumentList({ documents }: { documents: LibraryDocument[] }) {
   const { t } = useTranslation();
   const openNote = useLibraryStore((s) => s.openNote);
+  const concepts = useConceptsStore((s) => s.concepts);
+  const counts = useMemo(() => conceptCounts(concepts), [concepts]);
+
+  useEffect(() => {
+    void useConceptsStore.getState().loadConcepts();
+  }, []);
+
   return (
     <ul>
       {documents.map((doc) => {
         const Icon = KIND_ICONS[doc.kind];
+        const count = counts.get(doc.id) ?? 0;
         return (
           <Row key={doc.id} onOpen={() => void openNote(doc.id)}>
             <Icon
@@ -46,6 +55,11 @@ export function DocumentList({ documents }: { documents: LibraryDocument[] }) {
               <span className="block truncate text-body text-fg">{doc.title}</span>
               <span className="block truncate text-callout text-fg-muted">{doc.path}</span>
             </span>
+            {count > 0 && (
+              <span className="shrink-0 whitespace-nowrap text-footnote text-fg-muted">
+                {t('concepts.count', { count })}
+              </span>
+            )}
             <Badge>{t(`library.kind.${doc.kind}`)}</Badge>
           </Row>
         );
