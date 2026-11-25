@@ -3,7 +3,9 @@
 
 mod draft;
 pub mod extract;
+mod locate;
 mod model;
+mod prompt;
 pub mod store;
 #[cfg(test)]
 mod tests_extract;
@@ -28,6 +30,8 @@ pub enum ConceptError {
     NotFound,
     InvalidInput,
     UnreadableAnswer,
+    /// The provider declined to answer.
+    Refused,
     Busy,
 }
 
