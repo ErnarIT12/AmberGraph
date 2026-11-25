@@ -184,9 +184,9 @@
       "titleLabel": "Title",
       "definitionLabel": "Definition",
       "edit": "Click to edit",
-      "needs": "Needs: {{list}}",
+      "needs": "Builds on: {{list}}",
       "inGraph": "In your graph",
-      "duplicate": "Already here"
+      "duplicate": "Already saved"
     },
     "footer": {
       "selected": "{{selected}} of {{total}} selected",

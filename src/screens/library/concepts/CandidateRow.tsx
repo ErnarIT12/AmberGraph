@@ -69,7 +69,7 @@ export function CandidateRow({
             onCommit={(definition) => onEdit({ definition })}
           />
           {(requires.length > 0 || candidate.existing || candidate.duplicate) && (
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-footnote text-fg-muted">
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-footnote text-fg-muted">
               {requires.length > 0 && (
                 <span>{t('concepts.row.needs', { list: requires.join(', ') })}</span>
               )}

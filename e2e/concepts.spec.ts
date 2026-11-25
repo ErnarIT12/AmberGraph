@@ -79,7 +79,7 @@ test('a run fills the panel, the user edits it, and Add puts concepts in the rea
   await expect(panel(page).getByText('3 of 3 selected')).toBeVisible();
   await expect(panel(page)).toContainText('1 suggestion skipped');
   await expect(panel(page).getByText('In your graph')).toBeVisible();
-  await expect(panel(page).getByText('Needs: Limit')).toBeVisible();
+  await expect(panel(page).getByText('Builds on: Limit')).toBeVisible();
   const article = page.getByRole('article');
   await expect(article.locator('mark')).toHaveCount(3);
 
@@ -88,7 +88,7 @@ test('a run fills the panel, the user edits it, and Add puts concepts in the rea
   await page.getByRole('textbox', { name: 'Title' }).fill('Limits');
   await page.keyboard.press('Enter');
   await expect(list.getByRole('button', { name: 'Limits', exact: true })).toBeVisible();
-  await expect(panel(page).getByText('Needs: Limits')).toBeVisible();
+  await expect(panel(page).getByText('Builds on: Limits')).toBeVisible();
   await expect(panel(page).getByText('2 of 3 selected')).toBeVisible();
 
   await panel(page).getByRole('button', { name: 'Add 2 concepts' }).click();
