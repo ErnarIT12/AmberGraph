@@ -38,6 +38,10 @@ export function saveLanguage(lang: Language): void {
   }
 }
 
+function syncHtmlLang(lng: string): void {
+  if (typeof document !== 'undefined') document.documentElement.lang = lng;
+}
+
 void i18n.use(initReactI18next).init({
   resources: { en: { common: en }, ru: { common: ru }, kk: { common: kk } },
   lng: detectLanguage(),
@@ -47,5 +51,8 @@ void i18n.use(initReactI18next).init({
   ns: ['common'],
   interpolation: { escapeValue: false },
 });
+
+syncHtmlLang(i18n.language);
+i18n.on('languageChanged', syncHtmlLang);
 
 export default i18n;

@@ -3,21 +3,283 @@
     "title": "Amber",
     "tagline": "Local-first AI learning"
   },
-  "home": {
-    "welcome": "Your learning space is getting ready.",
-    "cards_one": "{{count}} card due today",
-    "cards_other": "{{count}} cards due today"
+  "common": {
+    "comingSoon": "Coming soon",
+    "soon": "Soon"
   },
-  "settings": {
-    "language": "Language"
-  },
-  "info": {
-    "version": "Version {{version}}",
-    "browser": "Running in a browser"
+  "nav": {
+    "home": "Home",
+    "library": "Library",
+    "review": "Review",
+    "graph": "Graph",
+    "settings": "Settings"
   },
   "languages": {
     "en": "English",
     "ru": "Русский",
-    "kk": "Қазақша"
+    "kk": "Қазақша",
+    "code": {
+      "en": "EN",
+      "ru": "RU",
+      "kk": "KZ"
+    }
+  },
+  "theme": {
+    "dark": "Dark",
+    "light": "Light",
+    "system": "System"
+  },
+  "ribbon": {
+    "label": "Main navigation"
+  },
+  "sidebar": {
+    "label": "Sidebar",
+    "home": {
+      "recent": "Recent",
+      "recentEmpty": "No sessions yet",
+      "notebooks": "Notebooks",
+      "notebooksEmpty": "No notebooks yet",
+      "openLibrary": "Open Library"
+    },
+    "library": {
+      "notebooks": "Notebooks",
+      "empty": "No notebooks yet. Imported files will be grouped here."
+    },
+    "review": {
+      "queue": "Queue",
+      "empty": "Nothing due today"
+    },
+    "graph": {
+      "concepts": "Concepts"
+    },
+    "settings": {
+      "sections": "Sections"
+    }
+  },
+  "header": {
+    "breadcrumb": "Breadcrumb",
+    "sidebar": {
+      "toggle": "Toggle sidebar"
+    },
+    "rightPanel": {
+      "toggle": "Toggle right panel"
+    },
+    "palette": {
+      "open": "Open command palette",
+      "label": "Commands"
+    }
+  },
+  "rightPanel": {
+    "title": "Sources & context",
+    "close": "Close panel",
+    "empty": "Sources, citations and context for your current session will appear here."
+  },
+  "statusbar": {
+    "label": "Status bar",
+    "provider": {
+      "none": "No AI connected",
+      "hint": "Open settings to connect an AI model"
+    },
+    "flow": {
+      "local": "Local only",
+      "hint": "Nothing leaves this device"
+    },
+    "cost": {
+      "label": "Session cost"
+    },
+    "language": {
+      "label": "{{code}}: interface language is {{name}}",
+      "hint": "Switch to {{name}}"
+    }
+  },
+  "palette": {
+    "title": "Command palette",
+    "description": "Search for a command and press Enter to run it.",
+    "placeholder": "Type a command or search…",
+    "empty": "No matching commands",
+    "goTo": "Go to {{screen}}",
+    "group": {
+      "navigate": "Navigate",
+      "language": "Language",
+      "view": "View"
+    },
+    "theme": {
+      "toggle": "Toggle dark / light theme"
+    }
+  },
+  "home": {
+    "title": "What do you want to learn?",
+    "soon": "Learning sessions arrive soon. For now, add your materials to the Library.",
+    "input": {
+      "placeholder": "A topic, a question or an exam to prepare for"
+    },
+    "stats": {
+      "due": "Due today",
+      "dueHint": "Nothing to review",
+      "concepts": "Concepts",
+      "conceptsHint": "Added as you learn",
+      "retention": "Retention",
+      "retentionHint": "Shown after a few reviews"
+    },
+    "start": {
+      "title": "Getting started",
+      "button": "Start",
+      "materials": {
+        "title": "Add your materials",
+        "hint": "Import PDF, DOCX, Markdown, EPUB or text files."
+      },
+      "model": {
+        "title": "Connect an AI model or a local one",
+        "hint": "Use your own key, or run a model on this device."
+      },
+      "session": {
+        "title": "Run your first session",
+        "hint": "Recall, explain and connect. Amber schedules the review."
+      }
+    },
+    "cards_one": "{{count}} card due today",
+    "cards_other": "{{count}} cards due today"
+  },
+  "library": {
+    "empty": {
+      "title": "Your library is empty",
+      "body": "Add notes, papers and books. Amber keeps them as Markdown files on your device, so you can open them in any editor."
+    },
+    "formats": "Supported formats",
+    "import": "Import files"
+  },
+  "review": {
+    "empty": {
+      "title": "Nothing due",
+      "body": "Come back tomorrow. Amber schedules each concept for the moment you are about to forget it."
+    },
+    "loop": {
+      "title": "How a review works",
+      "recall": {
+        "title": "Recall",
+        "body": "Try to answer from memory before you see anything."
+      },
+      "explain": {
+        "title": "Explain",
+        "body": "Put the idea into your own words."
+      },
+      "connect": {
+        "title": "Connect",
+        "body": "Link it to what you already know."
+      },
+      "retain": {
+        "title": "Retain",
+        "body": "Rate how it went. The next review is scheduled for you."
+      }
+    }
+  },
+  "graph": {
+    "title": "Memory graph",
+    "demo": "Demo data",
+    "description": "A preview of your concept map. The brighter the amber, the stronger the memory.",
+    "summary_one": "{{count}} concept",
+    "summary_other": "{{count}} concepts",
+    "aria": "Memory graph preview with {{count}} demo concepts",
+    "tooltip": {
+      "retained": "{{name}}: {{percent}}% retained",
+      "new": "{{name}}: not studied yet"
+    },
+    "legend": {
+      "title": "Memory strength",
+      "strong": "Strong",
+      "strongRange": "90%+",
+      "good": "Good",
+      "goodRange": "70–90%",
+      "fading": "Fading",
+      "fadingRange": "50–70%",
+      "weak": "Weak",
+      "weakRange": "< 50%",
+      "new": "New",
+      "newRange": "Not studied"
+    },
+    "node": {
+      "neuron": "Neuron",
+      "weights": "Weights",
+      "activation": "Activation",
+      "layers": "Layers",
+      "loss": "Loss",
+      "gradient": "Gradient",
+      "backprop": "Backpropagation",
+      "optimizer": "Optimizer",
+      "lr": "Learning rate",
+      "overfitting": "Overfitting",
+      "regularization": "Regularization",
+      "dataset": "Dataset",
+      "embedding": "Embedding",
+      "attention": "Attention"
+    }
+  },
+  "settings": {
+    "general": {
+      "title": "General"
+    },
+    "language": {
+      "label": "Language",
+      "hint": "Applies right away and is remembered."
+    },
+    "theme": {
+      "label": "Theme",
+      "hint": "System follows your operating system."
+    },
+    "providers": {
+      "title": "AI providers",
+      "intro": "Connect the model you prefer. Amber has no built-in key and works without one. Provider setup arrives soon.",
+      "keychain": "API keys will be stored in your operating system keychain, never in files or app settings.",
+      "connect": "Connect",
+      "status": {
+        "none": "Not configured"
+      },
+      "local": {
+        "name": "Local — Ollama / LM Studio",
+        "desc": "Runs on this device. Nothing is sent anywhere."
+      },
+      "openai": {
+        "desc": "GPT models with your own API key."
+      },
+      "anthropic": {
+        "desc": "Claude models with your own API key."
+      },
+      "gemini": {
+        "desc": "Gemini models with your own API key."
+      },
+      "openrouter": {
+        "desc": "Many models behind a single API key."
+      },
+      "yandex": {
+        "desc": "YandexGPT through Yandex Cloud."
+      },
+      "gigachat": {
+        "desc": "GigaChat from Sber with your own credentials."
+      }
+    },
+    "privacy": {
+      "title": "Privacy",
+      "device": {
+        "title": "Your files stay here",
+        "body": "Notes, sources and your progress are stored on this device as plain Markdown and local files. By default nothing leaves it."
+      },
+      "cloud": {
+        "title": "Cloud models see only what you ask",
+        "body": "If you connect a cloud provider, Amber sends your question and the excerpts needed to answer it to that provider. The status bar always shows where your data goes. With a local model nothing is sent."
+      },
+      "keys": {
+        "title": "Keys are kept in the keychain",
+        "body": "API keys go to your operating system keychain. They are never written to files, logs or browser storage."
+      }
+    },
+    "about": {
+      "title": "About",
+      "copyright": "© 2026 Ernar and the Amber contributors",
+      "license": "License: {{name}}"
+    }
+  },
+  "info": {
+    "version": "Version {{version}}",
+    "browser": "Running in a browser"
   }
 }

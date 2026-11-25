@@ -1,0 +1,100 @@
+/* Amber design tokens. Source of truth: docs/design-system.md.
+   Components never hard-code colours, radii or fonts: they use these variables
+   through the Tailwind theme in src/styles.css. */
+
+/* Dark is the default theme (also applies when no data-theme is set). */
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg-app: #0c0d10;
+  --bg-sidebar: #101115;
+  --bg-panel: #141519;
+  --bg-elevated: #1a1b20;
+  --bg-hover: #202228;
+  --bg-active: #272930;
+
+  --border-subtle: #1f2127;
+  --border: #2a2c33;
+  --border-strong: #3a3d45;
+
+  --fg: #ece9e4;
+  --fg-muted: #a3a7b0;
+  --fg-faint: #6b7080;
+
+  --accent: #ffb703;
+  --accent-hover: #ffc233;
+  --accent-strong: #ff9e00;
+  --accent-fg: #1a1206;
+  --accent-text: #ffc233;
+  --accent-soft: rgb(255 183 3 / 0.12);
+  --accent-ring: rgb(255 183 3 / 0.45);
+  --glow: #ffd166;
+
+  --danger: #f2555a;
+  --success: #4cc38a;
+
+  --elev-card: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --elev-popover: 0 8px 28px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.02);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  --bg-app: #f7f5f1;
+  --bg-sidebar: #f0ede7;
+  --bg-panel: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-hover: #ebe7e0;
+  --bg-active: #e3ded5;
+
+  --border-subtle: #ebe7e0;
+  --border: #ddd8cf;
+  --border-strong: #c9c3b8;
+
+  --fg: #1b1c20;
+  --fg-muted: #5b5f6a;
+  --fg-faint: #8a8e98;
+
+  /* The fill stays bright; text on it uses --accent-fg. */
+  --accent: #ffb703;
+  --accent-hover: #ffc233;
+  --accent-strong: #f29100;
+  --accent-fg: #1a1206;
+  --accent-text: #9a5800;
+  --accent-soft: rgb(255 158 0 / 0.14);
+  --accent-ring: rgb(214 130 0 / 0.5);
+  --glow: #ffb703;
+
+  --danger: #d92d33;
+  --success: #1f9d63;
+
+  --elev-card: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --elev-popover: 0 8px 28px rgb(27 28 32 / 0.14), 0 0 0 1px rgb(27 28 32 / 0.03);
+}
+
+/* Memory scale: FSRS retrievability R. Same in both themes. */
+:root {
+  --mem-strong: #ffd166; /* R >= 0.9, drawn with a glow */
+  --mem-good: #ffb703; /* 0.7 - 0.9 */
+  --mem-fading: #c98a1a; /* 0.5 - 0.7 */
+  --mem-weak: #7a6340; /* < 0.5 */
+  --mem-new: #3a3d45; /* not studied (obsidian) */
+
+  /* Shape */
+  --r-control: 6px;
+  --r-card: 10px;
+  --r-dialog: 14px;
+
+  /* Fonts. Mono lacks Kazakh letters: code and shortcuts only. */
+  --font-ui: 'Inter Variable', system-ui, sans-serif;
+  --font-reading: 'Literata Variable', Georgia, serif;
+  --font-code: 'JetBrains Mono Variable', ui-monospace, monospace;
+
+  /* Shell metrics */
+  --ribbon-w: 48px;
+  --sidebar-w: 260px;
+  --right-w: 300px;
+  --header-h: 40px;
+  --statusbar-h: 24px;
+}
