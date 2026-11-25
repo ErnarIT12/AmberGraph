@@ -5,13 +5,12 @@ Lightweight board until GitHub Issues are used. Claim format:
 One owner per file area. Move items between sections as they progress, and tick an item when its PR is merged.
 
 ## Now
-- [ ] Concept extraction: turn imported sources into concepts with citation anchors, confirmed by the user, using the default AI model (design: `docs/architecture/concepts.md`) — owner: claude — claude/elegant-wright-r80rdz
+- [ ] Memory graph on real concepts (layered layout, edges from `requires`, retention from reviews, detail panel with the source passage) — owner: claude — claude/elegant-wright-r80rdz
 
 ## Next
 - [ ] Library follow-ups: FTS snippets get an ellipsis (`…`) when a match starts mid-sentence (Rust `snippet()`); Markdown rendering in the note reader; the reader as its own route — owner: claude —
 - [ ] Native window material (macOS vibrancy, Windows Mica) in the Tauri shell — owner: claude —
 - [ ] Learning session state machine (Recall → Explain → Connect → Retain) — owner: — —
-- [ ] Memory graph on real concepts (layout, edges from `requires`, retention from reviews) — owner: claude —
 
 ## Later
 - [ ] Manual concepts from a text selection (works without AI)
@@ -20,6 +19,8 @@ One owner per file area. Move items between sections as they progress, and tick 
 - [ ] Mobile
 
 ## Done
+- [x] Vendored skills: impeccable (trimmed, no engine), ui-ux-pro-max, ponytail — claude (#9)
+- [x] Concept extraction: suggestions from the default model with verified quotes, review next to the source, concepts as Markdown files with Obsidian links — claude (#8)
 - [x] AI providers by API key: OpenAI, Anthropic, Google Gemini (free tier hint), xAI, DeepSeek, OpenRouter, Ollama, LM Studio; keys in the OS keychain; live model lists; streaming "Try it". Subscriptions decided against for policy reasons (see docs/architecture/ai-providers.md) — claude (#7)
 - [x] Library UI wired to the Rust core: file dialog, drag & drop, document list, search with highlighted snippets, note reader with citation highlight, skipped-files banner, library folder in Settings — claude (#6)
 - [x] Library core polish: BOM-safe offsets, persisted skipped notes (`list_skipped`), narrower corrupt-index detection, original wins over a copy, `read_note` for citations — claude (#6), taken over from Codex
