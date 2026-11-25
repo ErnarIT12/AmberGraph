@@ -19,3 +19,10 @@ measured in whole 24-hour periods. Intervals are rounded to 1–36,500 days.
 Again and Hard can both schedule the first repeat one day later, with different
 memory states. Intra-day learning steps are outside this policy. Changes to
 retention or learning steps must preserve replay of existing v1 events.
+
+## Batch memory for the Graph
+
+`concept_memory(conceptIds)` (max 5,000 ids) returns one
+`{ id, retrievability, due, reviews }` per unique id, in request order. Concept
+ids are card ids. Retrievability is computed at call time from the replayed
+state; a card with no reviews or an unreadable journal gets `null`, `null`, `0`.

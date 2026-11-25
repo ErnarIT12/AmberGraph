@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { Maximize, Minus, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/ui/IconButton';
@@ -8,17 +9,22 @@ const ICON = { size: 16, strokeWidth: 1.6, 'aria-hidden': true } as const;
 /** Floating glass zoom capsule: out, level, in, fit. */
 export function ZoomControls({
   zoom,
+  panned = false,
   onChange,
   className,
+  style,
 }: {
   zoom: number;
+  /** The canvas was dragged: Fit is still useful at 100%. */
+  panned?: boolean;
   onChange: (zoom: number) => void;
   className?: string;
+  style?: CSSProperties;
 }) {
   const { t } = useTranslation();
   const button = 'rounded-full';
   return (
-    <div role="group" aria-label={t('graph.zoom.label')} className={className}>
+    <div role="group" aria-label={t('graph.zoom.label')} className={className} style={style}>
       <div className="glass flex items-center gap-0.5 rounded-full p-1">
         <IconButton
           side="top"
@@ -47,7 +53,7 @@ export function ZoomControls({
           className={button}
           label={t('graph.zoom.fit')}
           icon={<Maximize {...ICON} />}
-          disabled={zoom === ZOOM_FIT}
+          disabled={zoom === ZOOM_FIT && !panned}
           onClick={() => onChange(ZOOM_FIT)}
         />
       </div>

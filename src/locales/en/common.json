@@ -228,6 +228,8 @@
     "title": "Memory graph",
     "demo": "Demo data",
     "aria": "Memory graph preview with {{count}} demo concepts",
+    "canvas_one": "Memory graph with {{count}} concept",
+    "canvas_other": "Memory graph with {{count}} concepts",
     "tooltip": {
       "retained": "{{name}}: {{percent}}% retained",
       "new": "{{name}}: not studied yet"
@@ -266,6 +268,43 @@
       "out": "Zoom out",
       "in": "Zoom in",
       "fit": "Fit to view"
+    },
+    "unlinked": "Not linked yet",
+    "large": "This is a large graph. The list view is easier to scan.",
+    "view": {
+      "label": "View",
+      "graph": "Path",
+      "list": "List"
+    },
+    "empty": {
+      "title": "Your graph grows from your sources",
+      "body": "Find concepts in a source in Library; each one becomes a node here.",
+      "open": "Open Library"
+    },
+    "list": {
+      "foundations": "Foundations",
+      "step": "Step {{n}}",
+      "buildsOn": "Builds on: {{names}}",
+      "retained": "{{percent}}% retained",
+      "new": "Not studied"
+    },
+    "panel": {
+      "label": "Concept details",
+      "close": "Close",
+      "new": "Not studied yet",
+      "retention": "Retention {{percent}}%",
+      "retentionNext": "Retention {{percent}}% · next review {{date}}",
+      "retentionDue": "Retention {{percent}}% · due now",
+      "buildsOn": "Builds on",
+      "leadsTo": "Leads to",
+      "sources": "Sources",
+      "openPassage": "Open passage",
+      "openPassageIn": "Open passage in {{name}}"
+    },
+    "error": {
+      "concepts": "Concepts couldn't be loaded.",
+      "memory": "Memory state couldn't be loaded.",
+      "retry": "Try again"
     }
   },
   "settings": {

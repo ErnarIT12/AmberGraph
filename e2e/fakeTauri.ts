@@ -16,6 +16,11 @@ export interface FakeOptions {
     keychainUnavailable?: boolean;
   };
   /**
+   * The Graph screen: twelve concepts about calculus, connected and anchored in the `calc` note
+   * (use with `seeded`), with `concept_memory` answers. Two have no links.
+   */
+  graph?: boolean;
+  /**
    * The concept commands. Omit to leave them unanswered. With it, the library also holds a
    * Russian note (`bio`) next to the English one (`calc`), both with scripted concepts.
    */
@@ -283,6 +288,47 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
     let concepts: FakeConcept[] = opts.concepts
       ? [vaultConcept('c-deriv', 'Derivative'), vaultConcept('c-chl', 'Хлорофилл')]
       : [];
+    // The Graph screen: id, title, requires (ids), quote in `calc`, retrievability, days to review.
+    type GraphRow = [string, string, string[], string, number | null, number];
+    const graphRows: GraphRow[] = [
+      ['g-limit', 'Limit', [], 'Limits 😀 and continuity.', 0.96, 9],
+      ['g-cont', 'Continuity', ['g-limit'], 'continuity', 0.91, 6],
+      [
+        'g-deriv',
+        'Derivative',
+        ['g-limit', 'g-cont'],
+        'The derivative measures how fast a function changes.',
+        0.72,
+        2,
+      ],
+      ['g-tan', 'Tangent line', ['g-deriv'], 'the slope of the tangent line', 0.55, 1],
+      ['g-chain', 'Chain rule', ['g-deriv'], 'how fast a function changes', 0.84, 4],
+      ['g-int', 'Integral', ['g-deriv'], 'Limits', 0.4, 0],
+      ['g-ftc', 'Fundamental theorem of calculus', ['g-deriv', 'g-int'], 'Limits', null, 0],
+      ['g-opt', 'Optimisation', ['g-deriv', 'g-tan'], 'slope', null, 0],
+      ['g-series', 'Series', ['g-limit'], 'Limits', 0.66, 3],
+      ['g-taylor', 'Taylor series', ['g-series', 'g-deriv'], 'derivative', null, 0],
+      ['g-vec', 'Vectors', [], 'Limits', 0.3, 0],
+      ['g-mat', 'Matrices', [], 'Limits', null, 0],
+    ];
+    const anchorIn = (quote: string) => ({
+      note: 'calc',
+      path: 'Sources/calc.md',
+      quote,
+      start: NOTE_A.indexOf(quote),
+      end: NOTE_A.indexOf(quote) + quote.length,
+    });
+    if (opts.graph) {
+      concepts = graphRows.map(([id, title, requires, quote]) => ({
+        id,
+        title,
+        aliases: [],
+        definition: `${title} is explained in the calculus notes.`,
+        requires,
+        sources: [anchorIn(quote)],
+        path: `Concepts/${title}.md`,
+      }));
+    }
     const drafts = new Map<string, Record<string, unknown>>();
     const cancelledRuns = new Set<string>();
     const planFor = (documentId: string) => {
@@ -546,6 +592,19 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
           return null;
         case 'list_concepts':
           return concepts;
+        case 'concept_memory': {
+          const now = Math.floor(Date.now() / 1000);
+          return (args.conceptIds as string[]).map((id) => {
+            const row = graphRows.find((r) => r[0] === id);
+            const r = row?.[4] ?? null;
+            return {
+              id,
+              retrievability: r,
+              due: r === null ? null : now + (row?.[5] ?? 0) * 86400,
+              reviews: r === null ? 0 : 3,
+            };
+          });
+        }
         case 'concept_marks':
           return concepts.flatMap((c) =>
             c.sources

@@ -102,7 +102,7 @@ Errors are strings: library error codes, AI error codes, or `not_found`, `invali
 
 ```ts
 interface Anchor { note: string; path: string; quote: string; start: number; end: number }
-interface Concept { id: string; title: string; aliases: string[]; definition: string; requires: string[]; sources: Anchor[]; path: string }
+interface Concept { id: string; title: string; aliases: string[]; definition: string; requires: string[] /* ids of resolved concepts */; sources: Anchor[]; path: string }
 interface Candidate { key: string; title: string; definition: string; quote: string; start: number; end: number; requires: string[]; part: number; existing: string | null; duplicate: boolean }
 interface Draft { document_id: string; candidates: Candidate[]; skipped: number; parts: number; failed_parts: number[]; finished: boolean; provider: string; model: string; created_at: number }
 interface ExtractionPlan { words: number; parts: number; provider: { id: string; name: string; local: boolean } | null; model: string | null }

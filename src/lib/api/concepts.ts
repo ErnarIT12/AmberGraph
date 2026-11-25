@@ -81,6 +81,14 @@ export interface ConceptMark {
   end: number;
 }
 
+/** Review state of one concept. `retrievability` is null until it has been studied; `due` is UTC Unix seconds. */
+export interface ConceptMemory {
+  id: string;
+  retrievability: number | null;
+  due: number | null;
+  reviews: number;
+}
+
 const CONCEPT_ERRORS = ['unreadable_answer', 'refused', 'busy'] as const;
 
 /**
@@ -100,6 +108,8 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T | n
 }
 
 export const listConcepts = () => call<Concept[]>('list_concepts');
+export const conceptMemory = (conceptIds: string[]) =>
+  call<ConceptMemory[]>('concept_memory', { conceptIds });
 export const conceptMarks = (documentId: string) =>
   call<ConceptMark[]>('concept_marks', { documentId });
 export const planExtraction = (documentId: string) =>

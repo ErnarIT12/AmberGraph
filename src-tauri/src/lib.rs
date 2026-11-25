@@ -55,6 +55,7 @@ pub fn run() {
             concepts::extract::load_concept_draft,
             concepts::extract::discard_concept_draft,
             scheduler::get_card_state,
+            scheduler::concept_memory,
             scheduler::record_review
         ])
         .run(tauri::generate_context!())

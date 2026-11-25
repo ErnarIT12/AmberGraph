@@ -3,6 +3,7 @@ import type { Candidate, Concept, Draft, ExtractEvent } from '@/lib/api/concepts
 import * as api from '@/lib/api/concepts';
 import {
   IDLE,
+  MEMORY_CHUNK,
   acceptedConcepts,
   addCandidates,
   applyEvent,
@@ -24,6 +25,7 @@ vi.mock('@/lib/api/concepts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/concepts')>()),
   listConcepts: vi.fn(),
   conceptMarks: vi.fn(),
+  conceptMemory: vi.fn(),
   planExtraction: vi.fn(),
   extractConcepts: vi.fn(),
   cancelExtraction: vi.fn(),
@@ -236,6 +238,9 @@ describe('store flow', () => {
     vi.clearAllMocks();
     useConceptsStore.setState({
       concepts: [],
+      conceptsFailed: false,
+      memory: {},
+      memoryFailed: false,
       marks: {},
       draft: null,
       extraction: IDLE,
@@ -485,5 +490,118 @@ describe('store flow', () => {
     useConceptsStore.getState().reset();
     expect(mocked.cancelExtraction).toHaveBeenCalledWith('req-1');
     expect(extraction()).toEqual(IDLE);
+  });
+
+  describe('loadMemory', () => {
+    const concept = (id: string): Concept => ({
+      id,
+      title: id,
+      aliases: [],
+      definition: '',
+      requires: [],
+      sources: [],
+      path: `Concepts/${id}.md`,
+    });
+    const row = (id: string, retrievability: number | null) => ({
+      id,
+      retrievability,
+      due: retrievability === null ? null : 1_700_000_000,
+      reviews: retrievability === null ? 0 : 2,
+    });
+
+    it('asks for the ids of the loaded concepts and keys the answer by id', async () => {
+      useConceptsStore.setState({ concepts: [concept('a'), concept('b')] });
+      mocked.conceptMemory.mockResolvedValue([row('a', 0.82), row('b', null)]);
+      await useConceptsStore.getState().loadMemory();
+      expect(mocked.conceptMemory).toHaveBeenCalledWith(['a', 'b']);
+      expect(useConceptsStore.getState().memory).toEqual({
+        a: row('a', 0.82),
+        b: row('b', null),
+      });
+    });
+
+    it('does not ask without concepts, nor outside the desktop app', async () => {
+      await useConceptsStore.getState().loadMemory();
+      expect(mocked.conceptMemory).not.toHaveBeenCalled();
+      useConceptsStore.setState({ concepts: [concept('a')] });
+      mocked.conceptMemory.mockResolvedValue(null);
+      await useConceptsStore.getState().loadMemory();
+      expect(useConceptsStore.getState().memory).toEqual({});
+    });
+
+    it('asks in chunks the backend accepts', async () => {
+      const many = Array.from({ length: MEMORY_CHUNK + 2 }, (_, i) => concept(`c${i}`));
+      useConceptsStore.setState({ concepts: many });
+      const answer = async (ids: string[]) => ids.map((id) => row(id, 0.8));
+      mocked.conceptMemory.mockImplementationOnce(answer).mockImplementationOnce(answer);
+      await useConceptsStore.getState().loadMemory();
+      expect(mocked.conceptMemory.mock.calls.map(([ids]) => ids.length)).toEqual([MEMORY_CHUNK, 2]);
+      expect(Object.keys(useConceptsStore.getState().memory)).toHaveLength(many.length);
+    });
+
+    it('keeps the previous state and flags a failed read, then recovers', async () => {
+      useConceptsStore.setState({ concepts: [concept('a')], memory: { a: row('a', 0.5) } });
+      mocked.conceptMemory.mockRejectedValueOnce({ kind: 'invalid_input' });
+      await useConceptsStore.getState().loadMemory();
+      expect(useConceptsStore.getState()).toMatchObject({
+        memory: { a: row('a', 0.5) },
+        memoryFailed: true,
+      });
+      mocked.conceptMemory.mockResolvedValueOnce([row('a', 0.9)]);
+      await useConceptsStore.getState().loadMemory();
+      expect(useConceptsStore.getState()).toMatchObject({
+        memory: { a: row('a', 0.9) },
+        memoryFailed: false,
+      });
+    });
+
+    it('lets the newest read win over a slower earlier one', async () => {
+      useConceptsStore.setState({ concepts: [concept('a')] });
+      let slow: (rows: ReturnType<typeof row>[]) => void = () => undefined;
+      mocked.conceptMemory.mockReturnValueOnce(new Promise((resolve) => (slow = resolve)));
+      const first = useConceptsStore.getState().loadMemory();
+      mocked.conceptMemory.mockResolvedValueOnce([row('a', 0.9)]);
+      await useConceptsStore.getState().loadMemory();
+      slow([row('a', 0.1)]);
+      await first;
+      expect(useConceptsStore.getState().memory.a.retrievability).toBe(0.9);
+    });
+  });
+
+  describe('loadConcepts', () => {
+    const one = (id: string): Concept => ({
+      id,
+      title: id,
+      aliases: [],
+      definition: '',
+      requires: [],
+      sources: [],
+      path: `Concepts/${id}.md`,
+    });
+
+    it('keeps the previous concepts and flags a failure, then recovers', async () => {
+      useConceptsStore.setState({ concepts: [one('a')] });
+      mocked.listConcepts.mockRejectedValueOnce('io');
+      await useConceptsStore.getState().loadConcepts();
+      expect(useConceptsStore.getState()).toMatchObject({
+        concepts: [one('a')],
+        conceptsFailed: true,
+      });
+      mocked.listConcepts.mockResolvedValueOnce([one('a'), one('b')]);
+      await useConceptsStore.getState().loadConcepts();
+      expect(useConceptsStore.getState().conceptsFailed).toBe(false);
+      expect(useConceptsStore.getState().concepts).toHaveLength(2);
+    });
+
+    it('lets the newest load win over a slower earlier one', async () => {
+      let slow: (concepts: Concept[]) => void = () => undefined;
+      mocked.listConcepts.mockReturnValueOnce(new Promise((resolve) => (slow = resolve)));
+      const first = useConceptsStore.getState().loadConcepts();
+      mocked.listConcepts.mockResolvedValueOnce([one('new')]);
+      await useConceptsStore.getState().loadConcepts();
+      slow([one('stale')]);
+      await first;
+      expect(useConceptsStore.getState().concepts.map((c) => c.id)).toEqual(['new']);
+    });
   });
 });
