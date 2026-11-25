@@ -155,30 +155,42 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
 impl Library {
     pub(super) fn import(&self, paths: &[PathBuf]) -> Result<Vec<ImportResult>> {
         let vault = self.vault()?;
-        let mut db = self.connection(&vault)?;
+        self.with_index(&vault, |db| self.import_batch(&vault, db, paths))
+    }
+
+    fn import_batch(
+        &self,
+        vault: &Path,
+        mut db: Connection,
+        paths: &[PathBuf],
+    ) -> Result<Vec<ImportResult>> {
         // Notes can be moved, copied in, or removed by an external editor.
-        if !index::inventory_matches(&db, &vault)? {
+        if !index::inventory_matches(&db, vault)? {
             drop(db);
-            self.rebuild(&vault)?;
-            db = self.connection(&vault)?;
+            self.rebuild(vault)?;
+            db = self.connection(vault)?;
         }
         db.execute("UPDATE catalog SET dirty=1", [])?;
         let mut consistent = true;
         let results = paths
             .iter()
             .map(|path| {
-                let outcome = import_one(&mut db, &vault, path).unwrap_or_else(|error| {
-                    if matches!(error, Error::Io | Error::Database) {
-                        consistent = false;
+                let outcome = match import_one(&mut db, vault, path) {
+                    Ok(outcome) => outcome,
+                    Err(Error::CorruptIndex) => return Err(Error::CorruptIndex),
+                    Err(error) => {
+                        if matches!(error, Error::Io | Error::PermissionDenied | Error::Database) {
+                            consistent = false;
+                        }
+                        Outcome::Failed { error }
                     }
-                    Outcome::Failed { error }
-                });
-                ImportResult {
+                };
+                Ok(ImportResult {
                     path: path.clone(),
                     outcome,
-                }
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>>>()?;
         if consistent {
             db.execute("UPDATE catalog SET dirty=0", [])?;
         }

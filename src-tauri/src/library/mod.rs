@@ -1,5 +1,6 @@
 mod index;
 mod notes;
+mod scan;
 mod search;
 #[cfg(test)]
 mod tests;
@@ -15,6 +16,8 @@ use tempfile::NamedTempFile;
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Error {
+    NoDefaultVault,
+    PermissionDenied,
     InvalidPath,
     UnsupportedFormat,
     TooLarge,
@@ -25,23 +28,38 @@ pub enum Error {
     ConflictingId,
     Io,
     Database,
+    CorruptIndex,
     InvalidQuery,
     Worker,
 }
 type Result<T> = std::result::Result<T, Error>;
 impl From<io::Error> for Error {
-    fn from(_: io::Error) -> Self {
-        Self::Io
+    fn from(error: io::Error) -> Self {
+        if error.kind() == io::ErrorKind::PermissionDenied {
+            Self::PermissionDenied
+        } else {
+            Self::Io
+        }
     }
 }
 impl From<rusqlite::Error> for Error {
-    fn from(_: rusqlite::Error) -> Self {
-        Self::Database
+    fn from(e: rusqlite::Error) -> Self {
+        use rusqlite::ErrorCode::*;
+        if matches!(
+            e.sqlite_error_code(),
+            Some(DatabaseCorrupt | NotADatabase | SchemaChanged | Unknown)
+        ) {
+            Self::CorruptIndex
+        } else {
+            Self::Database
+        }
     }
 }
 
 struct Library {
-    documents: PathBuf,
+    documents: Box<dyn Fn() -> Result<PathBuf>>,
+    home: PathBuf,
+    app_cache: PathBuf,
     config: PathBuf,
     cache: PathBuf,
 }
@@ -122,30 +140,51 @@ impl Library {
         let path = match fs::read(self.config.join("vault.json")) {
             Ok(data) => serde_json::from_slice(&data).map_err(|_| Error::InvalidPath)?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let default = self.documents.join("Amber");
+                let default = (self.documents)()?.join("Amber");
                 ensure_dir(&default)?;
                 default
             }
             Err(e) => return Err(e.into()),
         };
-        canonical_vault(&path)
+        self.canonical_vault(&path)
     }
 
     fn set(&self, path: &Path) -> Result<PathBuf> {
-        let path = canonical_vault(path)?;
+        let path = self.canonical_vault(path)?;
         let json = serde_json::to_vec(&path).map_err(|_| Error::InvalidPath)?;
         atomic_write(&self.config.join("vault.json"), &json, true)?;
         Ok(path)
     }
+
+    fn canonical_vault(&self, path: &Path) -> Result<PathBuf> {
+        validate_path(path)?;
+        let path = path.canonicalize().map_err(|_| Error::InvalidPath)?;
+        if path.parent().is_none() || !path.is_dir() || path.to_str().is_none() {
+            return Err(Error::InvalidPath);
+        }
+        if path == self.home.canonicalize()? {
+            return Err(Error::InvalidPath);
+        }
+        for internal in [&self.config, &self.cache, &self.app_cache] {
+            let internal = resolve_location(internal)?;
+            if internal.starts_with(&path) || path.starts_with(&internal) {
+                return Err(Error::InvalidPath);
+            }
+        }
+        Ok(path)
+    }
 }
 
-fn canonical_vault(path: &Path) -> Result<PathBuf> {
-    validate_path(path)?;
-    let path = path.canonicalize().map_err(|_| Error::InvalidPath)?;
-    if path.parent().is_none() || !path.is_dir() || path.to_str().is_none() {
-        return Err(Error::InvalidPath);
+// Internal directories need not exist yet. Resolve links in the existing prefix.
+fn resolve_location(path: &Path) -> Result<PathBuf> {
+    match path.canonicalize() {
+        Ok(p) => Ok(p),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            Ok(resolve_location(path.parent().ok_or(Error::InvalidPath)?)?
+                .join(path.file_name().ok_or(Error::InvalidPath)?))
+        }
+        Err(e) => Err(e.into()),
     }
-    Ok(path)
 }
 
 async fn blocking<T: Send + 'static>(
@@ -156,7 +195,12 @@ async fn blocking<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(move || {
         let dirs = app.path();
         let lib = Library {
-            documents: dirs.document_dir().map_err(|_| Error::InvalidPath)?,
+            documents: Box::new({
+                let app = app.clone();
+                move || app.path().document_dir().map_err(|_| Error::NoDefaultVault)
+            }),
+            home: dirs.home_dir().map_err(|_| Error::InvalidPath)?,
+            app_cache: dirs.app_cache_dir().map_err(|_| Error::InvalidPath)?,
             config: dirs.app_config_dir().map_err(|_| Error::InvalidPath)?,
             cache: dirs
                 .app_local_data_dir()
@@ -187,16 +231,19 @@ pub async fn import_files(
 }
 #[tauri::command]
 pub async fn list_documents(app: tauri::AppHandle) -> Result<Vec<index::Document>> {
-    blocking(app, |lib| index::list(&lib.connection(&lib.vault()?)?)).await
-}
-#[tauri::command]
-pub async fn search(app: tauri::AppHandle, query: String, limit: u32) -> Result<Vec<search::Hit>> {
-    blocking(app, move |lib| {
-        search::find(&lib.connection(&lib.vault()?)?, &query, limit)
+    blocking(app, |lib| {
+        lib.with_index(&lib.vault()?, |db| index::list(&db))
     })
     .await
 }
 #[tauri::command]
-pub async fn rebuild_index(app: tauri::AppHandle) -> Result<()> {
+pub async fn search(app: tauri::AppHandle, query: String, limit: u32) -> Result<Vec<search::Hit>> {
+    blocking(app, move |lib| {
+        lib.with_index(&lib.vault()?, |db| search::find(&db, &query, limit))
+    })
+    .await
+}
+#[tauri::command]
+pub async fn rebuild_index(app: tauri::AppHandle) -> Result<Vec<scan::Skipped>> {
     blocking(app, |lib| lib.rebuild(&lib.vault()?)).await
 }

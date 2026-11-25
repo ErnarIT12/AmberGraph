@@ -88,6 +88,8 @@ pub struct Hit {
     pub snippet: String,
     pub start: i64,
     pub end: i64,
+    pub start_utf16: i64,
+    pub end_utf16: i64,
 }
 
 // SQLite marks normalized tokens. Project those marks onto the original words
@@ -148,7 +150,7 @@ pub fn find(db: &Connection, query: &str, limit: u32) -> Result<Vec<Hit>> {
     }
     let mut statement=db.prepare("SELECT d.id,d.title,c.text,c.start,c.end,
         CASE c.lang WHEN 'ru' THEN highlight(terms,0,'[',']') WHEN 'kk' THEN highlight(terms,1,'[',']')
-        ELSE highlight(terms,2,'[',']') END
+        ELSE highlight(terms,2,'[',']') END, c.start_utf16, c.end_utf16
         FROM terms JOIN chunks c ON c.id=terms.rowid JOIN documents d ON d.id=c.document_id
         WHERE terms MATCH ? ORDER BY bm25(terms),d.id,c.start LIMIT ?")?;
     let rows = statement.query_map(params![clauses.join(" AND "), limit.min(100)], |r| {
@@ -161,6 +163,8 @@ pub fn find(db: &Connection, query: &str, limit: u32) -> Result<Vec<Hit>> {
             snippet: snippet(&r.get::<_, String>(2)?, &r.get::<_, String>(5)?),
             start,
             end: r.get(4)?,
+            start_utf16: r.get(6)?,
+            end_utf16: r.get(7)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
