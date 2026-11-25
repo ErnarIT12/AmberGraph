@@ -15,6 +15,24 @@ export interface FakeOptions {
     /** `list_providers` reports the system keychain as unavailable. */
     keychainUnavailable?: boolean;
   };
+  /**
+   * The concept commands. Omit to leave them unanswered. With it, the library also holds a
+   * Russian note (`bio`) next to the English one (`calc`), both with scripted concepts.
+   */
+  concepts?: {
+    /** The run waits after its first part until `cancel_extraction` arrives. */
+    hold?: boolean;
+    /** No default model is chosen: the plan has no provider and the run fails with `no_model`. */
+    noModel?: boolean;
+    /** The default model runs on this device (Ollama). */
+    local?: boolean;
+    /** Parts in the plan, instead of one per scripted concept. */
+    parts?: number;
+    /** `extract_concepts` rejects with this code after its first part (a draft is kept). */
+    failWith?: string;
+    /** The library already holds the concepts of `bio`. */
+    saved?: boolean;
+  };
 }
 
 interface FakeWindow {
@@ -55,6 +73,23 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         source: '/Users/demo/Course/lecture.txt',
       },
     ];
+    const NOTE_BIO =
+      '---\nid: bio\ntitle: Фотосинтез\nkind: md\n---\n' +
+      'Фотосинтез — это процесс образования органических веществ из углекислого газа и воды на свету. ' +
+      'Он идёт в хлоропластах — клеточных органеллах, которые содержат хлорофилл.\n\n' +
+      'Хлорофилл поглощает красный и синий свет. ' +
+      'Поглощённая энергия запускает световые реакции, в которых образуются АТФ и кислород.\n\n' +
+      'В темновой фазе цикл Кальвина использует АТФ, чтобы связать углекислый газ в глюкозу.\n';
+    if (opts.concepts) {
+      catalogue.push({
+        id: 'bio',
+        title: 'Фотосинтез',
+        path: 'Sources/bio.md',
+        kind: 'md',
+        text: NOTE_BIO,
+        source: '/Users/demo/Course/photosynthesis.md',
+      });
+    }
     let documents = opts.seeded ? [...catalogue] : [];
     let vault = '/Users/demo/Documents/Amber';
     const calls: Array<{ cmd: string; args: unknown }> = [];
@@ -136,6 +171,238 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       })();
       return id;
     };
+
+    // Concepts: scripted candidates per note, an in-memory vault and one draft per note.
+    interface Scripted {
+      title: string;
+      definition: string;
+      quote: string;
+      requires: string[];
+      existing?: string;
+      duplicate?: boolean;
+    }
+    const script: Record<string, Scripted[][]> = {
+      calc: [
+        [
+          {
+            title: 'Limit',
+            definition: 'The value a function approaches as its input gets close to a point.',
+            quote: 'Limits 😀 and continuity.',
+            requires: [],
+          },
+        ],
+        [
+          {
+            title: 'Derivative',
+            definition: 'How fast a function changes at a point: the slope of its tangent line.',
+            quote: 'The derivative measures how fast a function changes.',
+            requires: ['Limit'],
+            existing: 'c-deriv',
+          },
+        ],
+        [
+          {
+            title: 'Tangent line',
+            definition:
+              'A straight line that touches a curve at one point and has the same slope there.',
+            quote: 'It is the slope of the tangent line.',
+            requires: ['Derivative'],
+          },
+        ],
+      ],
+      bio: [
+        [
+          {
+            title: 'Фотосинтез',
+            definition:
+              'Процесс, в котором растения на свету превращают углекислый газ и воду в органические вещества и кислород.',
+            quote:
+              'Фотосинтез — это процесс образования органических веществ из углекислого газа и воды на свету.',
+            requires: ['Хлорофилл', 'Световые реакции'],
+          },
+          {
+            title: 'Хлоропласт',
+            definition: 'Органелла растительной клетки, в которой идёт фотосинтез.',
+            quote: 'Он идёт в хлоропластах — клеточных органеллах, которые содержат хлорофилл.',
+            requires: [],
+          },
+        ],
+        [
+          {
+            title: 'Хлорофилл',
+            definition: 'Зелёный пигмент, который поглощает красный и синий свет.',
+            quote: 'Хлорофилл поглощает красный и синий свет.',
+            requires: [],
+            existing: 'c-chl',
+          },
+          {
+            title: 'Световые реакции',
+            definition: 'Стадия фотосинтеза, где энергия света превращается в АТФ и кислород.',
+            quote:
+              'Поглощённая энергия запускает световые реакции, в которых образуются АТФ и кислород.',
+            requires: ['Хлорофилл'],
+          },
+        ],
+        [
+          {
+            title: 'Цикл Кальвина',
+            definition:
+              'Темновая стадия, где АТФ используется для связывания углекислого газа в глюкозу.',
+            quote:
+              'В темновой фазе цикл Кальвина использует АТФ, чтобы связать углекислый газ в глюкозу.',
+            requires: ['Световые реакции'],
+            existing: 'c-calvin',
+            duplicate: true,
+          },
+        ],
+      ],
+    };
+    const cx = opts.concepts ?? {};
+    interface FakeConcept {
+      id: string;
+      title: string;
+      aliases: string[];
+      definition: string;
+      requires: string[];
+      sources: Array<{ note: string; path: string; quote: string; start: number; end: number }>;
+      path: string;
+    }
+    const vaultConcept = (id: string, title: string, note = 'other'): FakeConcept => ({
+      id,
+      title,
+      aliases: [],
+      definition: `${title}.`,
+      requires: [],
+      sources: [{ note, path: `Sources/${note}.md`, quote: title, start: 0, end: title.length }],
+      path: `Concepts/${title}.md`,
+    });
+    let concepts: FakeConcept[] = opts.concepts
+      ? [vaultConcept('c-deriv', 'Derivative'), vaultConcept('c-chl', 'Хлорофилл')]
+      : [];
+    const drafts = new Map<string, Record<string, unknown>>();
+    const cancelledRuns = new Set<string>();
+    const planFor = (documentId: string) => {
+      const doc = catalogue.find((d) => d.id === documentId);
+      if (!doc) throw 'not_found';
+      const local = cx.local === true;
+      return {
+        words: doc.text.split(/\s+/).filter(Boolean).length,
+        parts: cx.parts ?? (script[documentId]?.length || 1),
+        provider: cx.noModel
+          ? null
+          : local
+            ? { id: 'ollama', name: 'Ollama', local: true }
+            : { id: 'anthropic', name: 'Anthropic', local: false },
+        model: cx.noModel ? null : local ? 'llama3.2:3b' : 'claude-sonnet-5-5',
+      };
+    };
+    const candidatesOf = (documentId: string, part: number) => {
+      const doc = catalogue.find((d) => d.id === documentId);
+      return (script[documentId]?.[part] ?? []).map((item, index) => {
+        const start = doc?.text.indexOf(item.quote) ?? -1;
+        return {
+          key: `${documentId}-${part}-${index}`,
+          title: item.title,
+          definition: item.definition,
+          quote: item.quote,
+          start,
+          end: start + item.quote.length,
+          requires: item.requires,
+          part,
+          existing: item.existing ?? null,
+          duplicate: item.duplicate ?? false,
+        };
+      });
+    };
+    const extract = async (args: Record<string, unknown>) => {
+      const documentId = args.documentId as string;
+      const requestId = args.requestId as string;
+      const channel = args.onEvent as { id: number };
+      if (cx.noModel) throw 'no_model';
+      const parts = planFor(documentId).parts;
+      let index = 0;
+      const send = (message: unknown) => callbacks.get(channel.id)?.({ message, index: index++ });
+      const found: Array<ReturnType<typeof candidatesOf>[number]> = [];
+      const pause = () => new Promise((resolve) => setTimeout(resolve, 90));
+      let failure: string | null = null;
+      send({ type: 'started', parts });
+      for (let part = 0; part < parts && !cancelledRuns.has(requestId); part++) {
+        await pause();
+        send({ type: 'part', index: part });
+        await pause();
+        const items = candidatesOf(documentId, part);
+        found.push(...items);
+        send({ type: 'candidates', items });
+        if (cx.failWith && part === 0) {
+          failure = cx.failWith;
+          break;
+        }
+        while (cx.hold && part === 0 && !cancelledRuns.has(requestId)) await pause();
+      }
+      const finished = !failure && !cancelledRuns.has(requestId);
+      const skipped = finished && found.length > 0 ? 1 : 0;
+      if (finished) send({ type: 'done', found: found.length, skipped, failed_parts: [] });
+      const draft = {
+        document_id: documentId,
+        candidates: found,
+        skipped,
+        parts,
+        failed_parts: [],
+        finished,
+        provider: planFor(documentId).provider?.id ?? '',
+        model: planFor(documentId).model ?? '',
+        created_at: 1,
+      };
+      drafts.set(documentId, draft);
+      if (failure) throw failure;
+      return draft;
+    };
+    const saveConcepts = (documentId: string, accepted: Array<Record<string, unknown>>) => {
+      const doc = catalogue.find((d) => d.id === documentId);
+      for (const item of accepted) {
+        const anchor = {
+          note: documentId,
+          path: doc?.path ?? '',
+          quote: item.quote as string,
+          start: item.start as number,
+          end: item.end as number,
+        };
+        const target = concepts.find(
+          (c) =>
+            c.id === item.existing || c.title.toLowerCase() === String(item.title).toLowerCase(),
+        );
+        if (target) {
+          target.sources.push(anchor);
+        } else {
+          concepts.push({
+            id: `c-${concepts.length + 1}`,
+            title: item.title as string,
+            aliases: [],
+            definition: item.definition as string,
+            requires: item.requires as string[],
+            sources: [anchor],
+            path: `Concepts/${item.title}.md`,
+          });
+        }
+      }
+      drafts.delete(documentId);
+      return concepts;
+    };
+    if (opts.concepts) {
+      // Already in the vault, and already anchored where `bio` explains it.
+      const [calvin] = candidatesOf('bio', 2);
+      const anchor = { note: 'bio', path: 'Sources/bio.md', quote: calvin.quote };
+      concepts.push({
+        ...vaultConcept('c-calvin', calvin.title),
+        sources: [{ ...anchor, start: calvin.start, end: calvin.end }],
+      });
+    }
+    if (cx.saved) {
+      saveConcepts(
+        'bio',
+        [0, 1, 2].flatMap((part) => candidatesOf('bio', part)).filter((c) => !c.duplicate),
+      );
+    }
 
     const strip = ({ id, title, path, kind }: (typeof catalogue)[number]) => ({
       id,
@@ -244,6 +511,34 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         case 'cancel_chat':
           cancelled.add(args.requestId as string);
           return null;
+        case 'list_concepts':
+          return concepts;
+        case 'concept_marks':
+          return concepts.flatMap((c) =>
+            c.sources
+              .filter((a) => a.note === args.documentId)
+              .map((a) => ({ concept_id: c.id, title: c.title, start: a.start, end: a.end })),
+          );
+        case 'delete_concept':
+          concepts = concepts.filter((c) => c.id !== args.conceptId);
+          return null;
+        case 'plan_extraction':
+          return planFor(args.documentId as string);
+        case 'extract_concepts':
+          return extract(args);
+        case 'cancel_extraction':
+          cancelledRuns.add(args.requestId as string);
+          return null;
+        case 'load_concept_draft':
+          return drafts.get(args.documentId as string) ?? null;
+        case 'discard_concept_draft':
+          drafts.delete(args.documentId as string);
+          return null;
+        case 'save_concepts':
+          return saveConcepts(
+            args.documentId as string,
+            args.concepts as Array<Record<string, unknown>>,
+          );
         default:
           return undefined;
       }
