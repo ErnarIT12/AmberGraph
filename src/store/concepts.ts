@@ -213,8 +213,12 @@ const errorCode = (error: unknown): string => (typeof error === 'string' ? error
 
 interface ConceptsState {
   concepts: Concept[];
+  /** The last `loadConcepts` failed; `concepts` still holds the previous list. */
+  conceptsFailed: boolean;
   /** Review state per concept id; a concept missing here has not been studied. */
   memory: Record<string, ConceptMemory>;
+  /** The last `loadMemory` failed; `memory` still holds the previous state. */
+  memoryFailed: boolean;
   /** Concept passages per document id. */
   marks: Record<string, ConceptMark[]>;
   /** The saved draft of the note being read; null when there is none. */
@@ -223,7 +227,7 @@ interface ConceptsState {
   /** Concepts just added to a note, for the line under its title. */
   added: { documentId: string; count: number } | null;
   loadConcepts: () => Promise<void>;
-  /** Reads the review state of the loaded concepts; a failure leaves them all unstudied. */
+  /** Reads the review state of the loaded concepts. A failure keeps the previous state. */
   loadMemory: () => Promise<void>;
   loadMarks: (documentId: string) => Promise<void>;
   loadDraft: (documentId: string) => Promise<void>;
@@ -245,6 +249,11 @@ interface ConceptsState {
   reset: () => void;
 }
 
+/** `concept_memory` takes at most this many ids per call. */
+export const MEMORY_CHUNK = 5000;
+
+let conceptsSeq = 0;
+let memorySeq = 0;
 let draftSeq = 0;
 let planSeq = 0;
 
@@ -254,27 +263,40 @@ export const useConceptsStore = create<ConceptsState>((set, get) => {
 
   return {
     concepts: [],
+    conceptsFailed: false,
     memory: {},
+    memoryFailed: false,
     marks: {},
     draft: null,
     extraction: IDLE,
     added: null,
 
     loadConcepts: async () => {
+      const seq = ++conceptsSeq;
       try {
-        set({ concepts: (await listConcepts()) ?? [] });
+        const concepts = (await listConcepts()) ?? [];
+        if (seq === conceptsSeq) set({ concepts, conceptsFailed: false });
       } catch {
-        set({ concepts: [] });
+        if (seq === conceptsSeq) set({ conceptsFailed: true });
       }
     },
 
     loadMemory: async () => {
+      const seq = ++memorySeq;
       const ids = get().concepts.map((concept) => concept.id);
       try {
-        const rows = ids.length > 0 ? ((await conceptMemory(ids)) ?? []) : [];
-        set({ memory: Object.fromEntries(rows.map((row) => [row.id, row])) });
+        const rows: ConceptMemory[] = [];
+        for (let i = 0; i < ids.length; i += MEMORY_CHUNK) {
+          rows.push(...((await conceptMemory(ids.slice(i, i + MEMORY_CHUNK))) ?? []));
+        }
+        if (seq === memorySeq) {
+          set({
+            memory: Object.fromEntries(rows.map((row) => [row.id, row])),
+            memoryFailed: false,
+          });
+        }
       } catch {
-        set({ memory: {} });
+        if (seq === memorySeq) set({ memoryFailed: true });
       }
     },
 

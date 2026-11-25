@@ -1,21 +1,25 @@
-import { memo, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { memo, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { cn } from '@/lib/cn';
-import type { GraphEdge, ViewBox } from '@/lib/graphLayout';
+import { LAYER_GAP, type GraphEdge, type ViewBox } from '@/lib/graphLayout';
 import { memoryLevel, type MemoryLevel } from '@/lib/memory';
 import { NODE_RADIUS } from './demoGraph';
+import { NAV_KEYS, nextNode, type NavKey } from './nav';
 
 const FILL: Record<MemoryLevel, string> = {
   strong: 'fill-mem-strong',
   good: 'fill-mem-good',
   fading: 'fill-mem-fading',
   weak: 'fill-mem-weak',
-  new: 'fill-mem-new',
+  new: 'fill-panel',
 };
 
 const LABEL_MAX = 22;
-/** Above this many nodes only the hovered and selected nodes and their neighbours get a label. */
+/** Above this many nodes only the interesting ones get a label, until the user zooms in. */
 const LABELS_ALL_UP_TO = 40;
+/** Labels and lines are drawn at this many screen px whatever the zoom; text is never scaled past x5. */
+const LABEL_PX = 12;
+const MAX_UNIT = 5;
 
 export interface GraphNodeView {
   id: string;
@@ -26,6 +30,8 @@ export interface GraphNodeView {
   label: string;
   /** Tooltip and accessible name: the full title and the memory state. */
   description: string;
+  /** Weak or due: labelled even in a crowded graph. */
+  emphasis?: boolean;
 }
 
 interface MemoryGraphProps {
@@ -34,6 +40,10 @@ interface MemoryGraphProps {
   edges: ReadonlyArray<Pick<GraphEdge, 'from' | 'to'> & { back?: boolean }>;
   viewBox: ViewBox;
   ariaLabel: string;
+  /** Graph units per screen px, so text and lines keep their size on screen. */
+  unit: number;
+  /** Zoomed in far enough to label every node. */
+  labelAll?: boolean;
   /** Title of the band of concepts without links, at its top-left. */
   band?: { x: number; y: number; text: string } | null;
   selectedId?: string | null;
@@ -41,11 +51,15 @@ interface MemoryGraphProps {
   onSelect?: (id: string) => void;
 }
 
+/** Characters that fit between two columns at this scale (about 6.5px each), at least 7. */
+const fitChars = (unit: number) =>
+  Math.min(LABEL_MAX, Math.max(7, Math.floor((LAYER_GAP / unit - 16) / 6.5)));
+
 /** Cuts at a word end where there is one, so "Fundamental theorem of calculus" reads "Fundamental theorem…". */
-const truncate = (label: string) => {
+const truncate = (label: string, max: number) => {
   const chars = [...label];
-  if (chars.length <= LABEL_MAX) return label;
-  const cut = chars.slice(0, LABEL_MAX - 1).join('');
+  if (chars.length <= max) return label;
+  const cut = chars.slice(0, max - 1).join('');
   const space = cut.lastIndexOf(' ');
   return `${(space > 8 ? cut.slice(0, space) : cut).trimEnd()}…`;
 };
@@ -53,54 +67,80 @@ const truncate = (label: string) => {
 interface GraphNodeProps {
   node: GraphNodeView;
   glowFilter: string;
+  unit: number;
   selected: boolean;
+  tabStop: boolean;
   showLabel: boolean;
+  /** Longest label, in characters. */
+  labelMax: number;
   onSelect?: (id: string) => void;
   onHover: (id: string | null) => void;
+  onActive: (id: string) => void;
 }
 
 const GraphNode = memo(function GraphNode({
   node,
   glowFilter,
+  unit,
   selected,
+  tabStop,
   showLabel,
+  labelMax,
   onSelect,
   onHover,
+  onActive,
 }: GraphNodeProps) {
   const level = memoryLevel(node.retention);
   const r = NODE_RADIUS[level];
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    onSelect?.(node.id);
-  };
+  const text = LABEL_PX * Math.min(unit, MAX_UNIT);
+  const ring = { cx: node.x, cy: node.y } as const;
 
   return (
     <Tooltip content={node.description} side="top">
       <g
-        tabIndex={0}
+        tabIndex={tabStop ? 0 : -1}
         role={onSelect ? 'button' : 'img'}
         aria-label={node.description}
         aria-pressed={onSelect ? selected : undefined}
         data-concept-id={node.id}
         className={cn('group outline-none', onSelect ? 'cursor-pointer' : 'cursor-default')}
         onClick={onSelect && (() => onSelect(node.id))}
-        onKeyDown={onSelect && onKeyDown}
         onPointerEnter={() => onHover(node.id)}
         onPointerLeave={() => onHover(null)}
-        onFocus={() => onHover(node.id)}
+        onFocus={() => {
+          onHover(node.id);
+          onActive(node.id);
+        }}
         onBlur={() => onHover(null)}
       >
+        {/* Keyboard focus: the design system's 3px focus ring, plus a hairline that holds 3:1. */}
         <circle
-          cx={node.x}
-          cy={node.y}
-          r={r + 7}
-          className={cn(
-            'fill-transparent stroke-accent transition-opacity duration-150 group-hover:opacity-60 group-focus-visible:opacity-100',
-            selected ? 'opacity-100' : 'opacity-0',
-          )}
-          strokeWidth={1.5}
+          {...ring}
+          r={r + 9 * unit}
+          className="fill-transparent stroke-accent-ring opacity-0 group-focus-visible:opacity-100"
+          strokeWidth={3 * unit}
         />
+        <circle
+          {...ring}
+          r={r + 6 * unit}
+          className="fill-transparent stroke-fg opacity-0 group-focus-visible:opacity-100"
+          strokeWidth={1.25 * unit}
+        />
+        {/* Hover is a faint ring; selected is the solid accent one. */}
+        <circle
+          {...ring}
+          r={r + 4 * unit}
+          className="fill-transparent stroke-accent opacity-0 transition-opacity duration-150 group-hover:opacity-25"
+          strokeWidth={2 * unit}
+        />
+        {selected && (
+          <circle
+            {...ring}
+            r={r + 4 * unit}
+            className="fill-transparent stroke-accent"
+            strokeWidth={2 * unit}
+          />
+        )}
         {level === 'strong' && (
           <circle
             cx={node.x}
@@ -114,17 +154,19 @@ const GraphNode = memo(function GraphNode({
           cx={node.x}
           cy={node.y}
           r={r}
-          className={`${FILL[level]} stroke-border`}
-          strokeWidth={1.5}
+          className={cn(FILL[level], level === 'new' ? 'stroke-fg-faint' : 'stroke-border-strong')}
+          strokeWidth={(level === 'new' ? 2 : 1.5) * unit}
         />
         {showLabel && (
           <text
             x={node.x}
-            y={node.y + r + 14}
+            y={node.y + r + 5 * unit + text * 0.8}
             textAnchor="middle"
-            className="pointer-events-none fill-fg stroke-panel text-[11px] [paint-order:stroke] stroke-[4px]"
+            fontSize={text}
+            strokeWidth={4 * Math.min(unit, MAX_UNIT)}
+            className="pointer-events-none fill-fg stroke-panel [paint-order:stroke]"
           >
-            {truncate(node.label)}
+            {truncate(node.label, labelMax)}
           </text>
         )}
       </g>
@@ -132,20 +174,28 @@ const GraphNode = memo(function GraphNode({
   );
 });
 
-/** The memory graph as SVG: nodes coloured and sized by memory level, hairline prerequisite edges. */
+/**
+ * The memory graph as SVG: nodes coloured and sized by memory level, hairline prerequisite
+ * edges. The nodes are one Tab stop; arrow keys move between them.
+ */
 export function MemoryGraph({
   nodes,
   edges,
   viewBox,
   ariaLabel,
+  unit,
+  labelAll = false,
   band,
   selectedId = null,
   onSelect,
 }: MemoryGraphProps) {
   const glowFilter = `ambg${useId().replace(/[^a-zA-Z0-9_-]/g, '')}-glow`;
+  const svg = useRef<SVGSVGElement>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const byId = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
-  const crowded = nodes.length > LABELS_ALL_UP_TO;
+  const crowded = nodes.length > LABELS_ALL_UP_TO && !labelAll;
+  const tabStop = [activeId, selectedId].find((id) => id && byId.has(id)) ?? nodes[0]?.id;
 
   const neighbours = useMemo(() => {
     const map = new Map<string, Set<string>>();
@@ -166,12 +216,37 @@ export function MemoryGraph({
     return ids;
   }, [selectedId, hoverId, neighbours]);
 
+  const onKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const id = (event.target as Element)
+      .closest('[data-concept-id]')
+      ?.getAttribute('data-concept-id');
+    if (!id) return;
+    if (NAV_KEYS.includes(event.key)) {
+      event.preventDefault();
+      const next = nextNode(nodes, id, event.key as NavKey);
+      if (!next) return;
+      setActiveId(next.id);
+      [...(svg.current?.querySelectorAll<SVGGElement>('[data-concept-id]') ?? [])]
+        .find((el) => el.dataset.conceptId === next.id)
+        ?.focus();
+    } else if ((event.key === 'Enter' || event.key === ' ') && onSelect) {
+      event.preventDefault();
+      onSelect(id);
+    }
+  };
+
+  const text = LABEL_PX * Math.min(unit, MAX_UNIT);
+  const fit = fitChars(unit);
+
   return (
     <svg
+      ref={svg}
       viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`}
       role="group"
       aria-label={ariaLabel}
       className="size-full"
+      onKeyDown={onKeyDown}
     >
       <defs>
         <filter id={glowFilter} x="-100%" y="-100%" width="300%" height="300%">
@@ -179,7 +254,7 @@ export function MemoryGraph({
         </filter>
       </defs>
       {band && (
-        <text x={band.x} y={band.y} className="fill-fg-muted text-[12px] font-medium">
+        <text x={band.x} y={band.y} fontSize={text} className="fill-fg-muted font-medium">
           {band.text}
         </text>
       )}
@@ -195,8 +270,8 @@ export function MemoryGraph({
               key={`${from}-${to}`}
               d={`M${a.x} ${a.y}C${mid} ${a.y} ${mid} ${b.y} ${b.x} ${b.y}`}
               className={active ? 'stroke-accent' : 'stroke-border-strong'}
-              strokeWidth={active ? 1.75 : 1}
-              strokeDasharray={back ? '3 4' : undefined}
+              strokeWidth={(active ? 2 : 1.25) * unit}
+              strokeDasharray={back ? `${3 * unit} ${4 * unit}` : undefined}
             />
           );
         })}
@@ -206,10 +281,14 @@ export function MemoryGraph({
           key={node.id}
           node={node}
           glowFilter={glowFilter}
+          unit={unit}
           selected={node.id === selectedId}
-          showLabel={!crowded || labelled.has(node.id)}
+          tabStop={node.id === tabStop}
+          showLabel={!crowded || !!node.emphasis || labelled.has(node.id)}
+          labelMax={node.id === selectedId || node.id === hoverId ? LABEL_MAX : fit}
           onSelect={onSelect}
           onHover={setHoverId}
+          onActive={setActiveId}
         />
       ))}
     </svg>

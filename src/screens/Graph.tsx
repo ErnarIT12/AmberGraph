@@ -34,12 +34,16 @@ function DemoGraph() {
         <Badge variant="accent">{t('graph.demo')}</Badge>
       </ToolbarActions>
       <GraphCanvas viewBox={GRAPH_VIEWBOX} points={DEMO_POINTS}>
-        <MemoryGraph
-          nodes={nodes}
-          edges={DEMO_LINKS}
-          viewBox={GRAPH_VIEWBOX}
-          ariaLabel={t('graph.aria', { count: DEMO_NODES.length })}
-        />
+        {({ unit, labelAll }) => (
+          <MemoryGraph
+            nodes={nodes}
+            edges={DEMO_LINKS}
+            viewBox={GRAPH_VIEWBOX}
+            ariaLabel={t('graph.aria', { count: DEMO_NODES.length })}
+            unit={unit}
+            labelAll={labelAll}
+          />
+        )}
       </GraphCanvas>
     </>
   );

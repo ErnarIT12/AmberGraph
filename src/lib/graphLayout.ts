@@ -57,6 +57,13 @@ function hash(id: string, salt: number): number {
 
 const jitter = (id: string) => ({ dx: hash(id, 1) * 10, dy: hash(id, 2) * 12 });
 
+/** Appends `value` to the list stored under `key`. */
+export function push<V>(map: Map<string, V[]>, key: string, value: V) {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
 /** Marks the edges that close a cycle (depth-first from the first concept, in input order). */
 function markBackEdges(ids: string[], out: Map<string, GraphEdge[]>) {
   const state = new Map<string, 'open' | 'done'>();
@@ -91,7 +98,7 @@ function layerOf(ids: string[], edges: GraphEdge[]): Map<string, number> {
   for (const e of edges) {
     if (e.back) continue;
     waiting.set(e.to, (waiting.get(e.to) ?? 0) + 1);
-    out.set(e.from, [...(out.get(e.from) ?? []), e.to]);
+    push(out, e.from, e.to);
   }
   const queue = ids.filter((id) => waiting.get(id) === 0);
   for (let i = 0; i < queue.length; i++) {
@@ -111,8 +118,8 @@ function reduceCrossings(layers: string[][], edges: GraphEdge[]) {
   const preds = new Map<string, string[]>();
   const succs = new Map<string, string[]>();
   for (const e of edges) {
-    preds.set(e.to, [...(preds.get(e.to) ?? []), e.from]);
-    succs.set(e.from, [...(succs.get(e.from) ?? []), e.to]);
+    push(preds, e.to, e.from);
+    push(succs, e.from, e.to);
   }
   // Layers are centred, so a position is the offset from the middle of its own layer.
   const pos = new Map<string, number>();
@@ -180,7 +187,7 @@ export function layoutGraph(concepts: LayoutConcept[]): GraphLayout {
       seenEdge.add(key);
       const edge = { from, to: c.id, back: false };
       edges.push(edge);
-      out.set(from, [...(out.get(from) ?? []), edge]);
+      push(out, from, edge);
     }
   }
   markBackEdges(ids, out);

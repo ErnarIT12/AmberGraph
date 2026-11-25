@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GroupHeader } from '@/components/ui/Group';
 import { MemoryDot } from '@/components/ui/MemoryDot';
@@ -18,6 +19,8 @@ interface ConceptListProps {
   buildsOn: ReadonlyMap<string, string[]>;
   selectedId: string | null;
   panelOpen: boolean;
+  /** Quiet notes above the first group. */
+  notices?: ReactNode;
   onSelect: (id: string) => void;
 }
 
@@ -28,9 +31,11 @@ export function ConceptList({
   buildsOn,
   selectedId,
   panelOpen,
+  notices,
   onSelect,
 }: ConceptListProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const list = new Intl.ListFormat(i18n.language, { style: 'narrow', type: 'conjunction' });
   const heading = (layer: number | null) =>
     layer === null
       ? t('graph.unlinked')
@@ -43,9 +48,12 @@ export function ConceptList({
       <div
         className={cn(
           'flex max-w-(--content-w) flex-col gap-8 pb-8 pl-(--gutter) pt-6',
-          panelOpen ? 'pr-[calc(var(--gutter)+352px)]' : 'pr-(--gutter)',
+          panelOpen
+            ? 'pr-[calc(var(--gutter)+312px)] min-[1100px]:pr-[calc(var(--gutter)+352px)]'
+            : 'pr-(--gutter)',
         )}
       >
+        {notices}
         {groups.map(({ layer, concepts }) => {
           const id = `graph-group-${layer ?? 'unlinked'}`;
           return (
@@ -75,7 +83,7 @@ export function ConceptList({
                           <span className="truncate text-body text-fg">{concept.title}</span>
                           {needs.length > 0 && (
                             <span className="truncate text-callout text-fg-muted">
-                              {t('graph.list.buildsOn', { names: needs.join(', ') })}
+                              {t('graph.list.buildsOn', { names: list.format(needs) })}
                             </span>
                           )}
                         </span>

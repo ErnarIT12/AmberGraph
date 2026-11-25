@@ -273,7 +273,7 @@
     "large": "This is a large graph. The list view is easier to scan.",
     "view": {
       "label": "View",
-      "graph": "Graph",
+      "graph": "Path",
       "list": "List"
     },
     "empty": {
@@ -300,6 +300,11 @@
       "sources": "Sources",
       "openPassage": "Open passage",
       "openPassageIn": "Open passage in {{name}}"
+    },
+    "error": {
+      "concepts": "Concepts couldn't be loaded.",
+      "memory": "Memory state couldn't be loaded.",
+      "retry": "Try again"
     }
   },
   "settings": {

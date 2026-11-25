@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
@@ -11,6 +11,8 @@ import { memoryLevel } from '@/lib/memory';
 interface ConceptPanelProps {
   concept: Concept;
   memory: ConceptMemory | undefined;
+  /** Current time in ms. */
+  now: number;
   builds: Concept[];
   leads: Concept[];
   /** Name of the source an anchor points into. */
@@ -50,6 +52,7 @@ function Links({
 export function ConceptPanel({
   concept,
   memory,
+  now,
   builds,
   leads,
   sourceName,
@@ -59,7 +62,6 @@ export function ConceptPanel({
 }: ConceptPanelProps) {
   const { t, i18n } = useTranslation();
   const root = useRef<HTMLElement>(null);
-  const [now] = useState(Date.now);
   const retention = memory?.retrievability ?? null;
   const percent = retention === null ? 0 : Math.round(retention * 100);
 
@@ -86,7 +88,7 @@ export function ConceptPanel({
       ref={root}
       tabIndex={-1}
       aria-label={t('graph.panel.label')}
-      className="glass absolute bottom-4 right-4 top-[calc(var(--toolbar-h)+0.5rem)] flex w-80 flex-col gap-4 overflow-y-auto rounded-panel p-4 outline-none"
+      className="glass absolute bottom-4 right-4 top-[calc(var(--toolbar-h)+0.5rem)] flex w-70 min-[1100px]:w-80 flex-col gap-4 overflow-y-auto rounded-panel p-4 outline-none"
     >
       <header className="flex items-start gap-2">
         <h2 className="min-w-0 flex-1 wrap-break-word text-title3 text-fg">{concept.title}</h2>

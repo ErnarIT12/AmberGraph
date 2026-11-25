@@ -1,72 +1,72 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ToolbarActions } from '@/components/shell/ToolbarSlot';
+import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { Anchor, Concept } from '@/lib/api/concepts';
-import { layoutGraph } from '@/lib/graphLayout';
+import { layoutGraph, push } from '@/lib/graphLayout';
 import { baseName } from '@/lib/path';
 import { useConceptsStore } from '@/store/concepts';
 import { useLibraryStore } from '@/store/library';
 import { ConceptList, type ConceptGroup } from './ConceptList';
 import { ConceptPanel } from './ConceptPanel';
-import { EmptyGraph } from './EmptyGraph';
+import { EmptyGraph, LoadFailed } from './EmptyGraph';
 import { GraphCanvas } from './GraphCanvas';
 import { MemoryGraph, type GraphNodeView } from './MemoryGraph';
+import { useNow } from './useNow';
 
 type View = 'graph' | 'list';
 
 /** Above this many concepts the canvas gets hard to read and says so. */
 const LARGE_GRAPH = 300;
-
-/** Pushes `value` onto the list stored under `key`. */
-function push<V>(map: Map<string, V[]>, key: string, value: V) {
-  map.set(key, [...(map.get(key) ?? []), value]);
-}
+/** Below this retrievability a concept is weak. */
+const WEAK = 0.5;
 
 function focusConcept(id: string) {
-  const el = [...document.querySelectorAll<HTMLElement>('[data-concept-id]')].find(
-    (node) => node.dataset.conceptId === id,
-  );
-  el?.focus();
+  [...document.querySelectorAll<HTMLElement>('[data-concept-id]')]
+    .find((node) => node.dataset.conceptId === id)
+    ?.focus();
 }
 
 /** The Graph screen on the user's own concepts. */
 export function ConceptGraph() {
   const { t } = useTranslation();
   const concepts = useConceptsStore((s) => s.concepts);
+  const conceptsFailed = useConceptsStore((s) => s.conceptsFailed);
   const memory = useConceptsStore((s) => s.memory);
+  const memoryFailed = useConceptsStore((s) => s.memoryFailed);
   const documents = useLibraryStore((s) => s.documents);
+  const now = useNow();
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<View>('graph');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [reveal, setReveal] = useState<{ id: string } | null>(null);
 
-  useEffect(() => {
-    let alive = true;
-    void (async () => {
-      const { loadConcepts, loadMemory } = useConceptsStore.getState();
-      await loadConcepts();
-      await loadMemory();
-      if (alive) setReady(true);
-    })();
-    void useLibraryStore.getState().load();
-    return () => {
-      alive = false;
-    };
+  const load = useCallback(async () => {
+    const { loadConcepts, loadMemory } = useConceptsStore.getState();
+    await loadConcepts();
+    await loadMemory();
   }, []);
+
+  useEffect(() => {
+    void load().then(() => setReady(true));
+    void useLibraryStore.getState().load();
+  }, [load]);
 
   const layout = useMemo(() => layoutGraph(concepts), [concepts]);
   const byId = useMemo(() => new Map(concepts.map((c) => [c.id, c])), [concepts]);
-  const { builds, leads } = useMemo(() => {
+  const { builds, leads, buildsOn } = useMemo(() => {
     const builds = new Map<string, Concept[]>();
     const leads = new Map<string, Concept[]>();
+    const buildsOn = new Map<string, string[]>();
     for (const { from, to } of layout.edges) {
       const [a, b] = [byId.get(from), byId.get(to)];
       if (!a || !b) continue;
       push(builds, to, a);
       push(leads, from, b);
+      push(buildsOn, to, a.title);
     }
-    return { builds, leads };
+    return { builds, leads, buildsOn };
   }, [layout, byId]);
 
   const nodes = useMemo<GraphNodeView[]>(
@@ -75,6 +75,7 @@ export function ConceptGraph() {
         const concept = byId.get(id);
         if (!concept) return [];
         const retention = memory[id]?.retrievability ?? null;
+        const due = memory[id]?.due;
         const name = concept.title;
         return [
           {
@@ -87,10 +88,12 @@ export function ConceptGraph() {
               retention === null
                 ? t('graph.tooltip.new', { name })
                 : t('graph.tooltip.retained', { name, percent: Math.round(retention * 100) }),
+            emphasis:
+              retention !== null && (retention < WEAK || (due != null && due * 1000 <= now)),
           },
         ];
       }),
-    [layout, byId, memory, t],
+    [layout, byId, memory, now, t],
   );
   const points = useMemo(() => new Map(layout.nodes.map((n) => [n.id, n])), [layout]);
 
@@ -103,12 +106,11 @@ export function ConceptGraph() {
     if (layout.unlinked.length) all.push({ layer: null, concepts: named(layout.unlinked) });
     return all;
   }, [layout, byId]);
-  const buildsOn = useMemo(
-    () => new Map([...builds].map(([id, list]) => [id, list.map((c) => c.title)])),
-    [builds],
-  );
 
+  // A concept that is gone (deleted, or the list reloaded) cannot stay selected.
+  if (selectedId !== null && !byId.has(selectedId)) setSelectedId(null);
   const selected = selectedId ? byId.get(selectedId) : undefined;
+
   // Every selection brings its node into the area the panel leaves free.
   const select = useCallback((id: string) => {
     setSelectedId(id);
@@ -132,18 +134,35 @@ export function ConceptGraph() {
     documents.find((doc) => doc.id === anchor.note)?.title ?? baseName(anchor.path);
   const openPassage = (anchor: Anchor) =>
     void useLibraryStore.getState().openNote(anchor.note, {
-      document_id: anchor.note,
       title: sourceName(anchor),
-      chunk_id: '',
-      snippet: anchor.quote,
-      start: 0,
-      end: 0,
       start_utf16: anchor.start,
       end_utf16: anchor.end,
     });
 
   if (!ready) return null;
-  if (concepts.length === 0) return <EmptyGraph />;
+  if (concepts.length === 0) return conceptsFailed ? <LoadFailed onRetry={load} /> : <EmptyGraph />;
+
+  const retry = (
+    <Button size="sm" variant="plain" onClick={() => void load()}>
+      {t('graph.error.retry')}
+    </Button>
+  );
+  const notices =
+    conceptsFailed || memoryFailed || concepts.length > LARGE_GRAPH ? (
+      <div className="flex flex-col items-start gap-1 text-footnote text-fg-muted">
+        {conceptsFailed && (
+          <p className="flex items-center gap-1">
+            {t('graph.error.concepts')} {retry}
+          </p>
+        )}
+        {memoryFailed && (
+          <p className="flex items-center gap-1">
+            {t('graph.error.memory')} {retry}
+          </p>
+        )}
+        {concepts.length > LARGE_GRAPH && <p>{t('graph.large')}</p>}
+      </div>
+    ) : null;
 
   return (
     <div className="relative h-full" onKeyDown={onKeyDown}>
@@ -164,17 +183,22 @@ export function ConceptGraph() {
           points={points}
           reveal={reveal}
           panelOpen={!!selected}
-          note={concepts.length > LARGE_GRAPH ? t('graph.large') : undefined}
+          notices={notices}
+          onBackgroundClick={() => setSelectedId(null)}
         >
-          <MemoryGraph
-            nodes={nodes}
-            edges={layout.edges}
-            viewBox={layout.viewBox}
-            ariaLabel={t('graph.canvas', { count: concepts.length })}
-            band={layout.bandTitle && { ...layout.bandTitle, text: t('graph.unlinked') }}
-            selectedId={selectedId}
-            onSelect={select}
-          />
+          {({ unit, labelAll }) => (
+            <MemoryGraph
+              nodes={nodes}
+              edges={layout.edges}
+              viewBox={layout.viewBox}
+              ariaLabel={t('graph.canvas', { count: concepts.length })}
+              unit={unit}
+              labelAll={labelAll}
+              band={layout.bandTitle && { ...layout.bandTitle, text: t('graph.unlinked') }}
+              selectedId={selectedId}
+              onSelect={select}
+            />
+          )}
         </GraphCanvas>
       ) : (
         <div className="relative h-full bg-panel">
@@ -184,6 +208,7 @@ export function ConceptGraph() {
             buildsOn={buildsOn}
             selectedId={selectedId}
             panelOpen={!!selected}
+            notices={notices}
             onSelect={select}
           />
         </div>
@@ -192,6 +217,7 @@ export function ConceptGraph() {
         <ConceptPanel
           concept={selected}
           memory={memory[selected.id]}
+          now={now}
           builds={builds.get(selected.id) ?? []}
           leads={leads.get(selected.id) ?? []}
           sourceName={sourceName}

@@ -32,6 +32,14 @@ export interface ImportSummary {
   failed: ImportFailure[];
 }
 
+/** Where in a note to highlight when it opens: a search hit, or a concept's anchor. */
+export interface NoteCitation {
+  title?: string;
+  /** UTF-16 offsets into the full text from `readNote`. */
+  start_utf16: number;
+  end_utf16: number;
+}
+
 export interface OpenNote {
   id: string;
   title: string;
@@ -66,7 +74,7 @@ interface LibraryState {
   pickAndImport: () => Promise<void>;
   changeVault: () => Promise<void>;
   search: (query: string) => Promise<void>;
-  openNote: (id: string, hit?: SearchHit) => Promise<void>;
+  openNote: (id: string, citation?: NoteCitation) => Promise<void>;
   closeNote: () => void;
   dismissImport: () => void;
 }
@@ -179,10 +187,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       }
     },
 
-    openNote: async (id, hit) => {
+    openNote: async (id, from) => {
       const seq = ++noteSeq;
-      const title = hit?.title ?? get().documents.find((doc) => doc.id === id)?.title ?? '';
-      const citation = hit ? { start: hit.start_utf16, end: hit.end_utf16 } : null;
+      const title = from?.title ?? get().documents.find((doc) => doc.id === id)?.title ?? '';
+      const citation = from ? { start: from.start_utf16, end: from.end_utf16 } : null;
       set({ note: { id, title, text: null, citation, error: null } });
       useAppStore.setState({ route: 'library' });
       try {
