@@ -34,8 +34,8 @@ Amber's product ideas draw on [LearnHarness](https://github.com/amosblomqvist/le
 
 ## License
 
-Copyright (C) 2026 the Amber authors.
+Copyright (C) 2026 Ernar ([@ErnarIT12](https://github.com/ErnarIT12)) and the Amber contributors. See [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
 Amber is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, version 3 or (at your option) any later version. See [LICENSE](LICENSE).
 
-The authors keep the right to offer Amber under other licenses, for example commercial ones. Outside contributions will require a Contributor License Agreement (CLA) for that reason.
+The copyright holder keeps the right to offer Amber under other licenses, for example commercial ones. Outside contributions will require a Contributor License Agreement (CLA) for that reason.
