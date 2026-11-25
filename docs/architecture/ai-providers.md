@@ -1,0 +1,43 @@
+# AI providers
+
+Rust core in `src-tauri/src/ai/`. Frontend: `src/lib/api/ai.ts`, `src/store/ai.ts`, Settings › AI models.
+
+## Registry (`registry.rs`)
+Static table: `id`, name, `kind` (`api_key` | `local`), `protocol` (`openai_compatible` | `anthropic`), default base URL, key page URL, `key_required`. Ids: `openai`, `anthropic`, `gemini` (Google's OpenAI-compatible endpoint), `xai`, `deepseek`, `openrouter`, `ollama`, `lmstudio`. YandexGPT and GigaChat come later. Only local providers have an editable base URL: `http(s)` and `localhost`, `127.0.0.1` or `::1`.
+
+## Adapters
+- `openai.rs`: `GET {base}/models` (chat-capable filter, `models/` prefix stripped for Gemini) and `POST {base}/chat/completions` with `stream: true`. Parses `data:` lines, `[DONE]`, delta text and usage.
+- `anthropic.rs`: raw HTTP, `x-api-key` and `anthropic-version: 2026-10-21`, `max_tokens` 16000, no sampling parameters, no prefill. Opus 5.5, Sonnet 5.5 and Fable 5.2 send `fallbacks: "default"` with `anthropic-beta: server-side-fallback-2026-07-01`. `stop_reason: refusal` becomes the `refused` stop reason. Recommended models are pinned first.
+- `sse.rs` splits on raw bytes, so multi-byte characters cut by a network chunk survive. `http.rs`: connect timeout 15 s, idle timeout 120 s, no redirects, local servers bypass the system proxy.
+
+## Keys and settings
+Keys live in the OS keychain (`keyring`, service `kz.amber.app`, user = provider id) behind the `KeyStore` trait; tests use an in-memory store. No file fallback: an unreadable keychain is `keychain_unavailable`. Keys never reach JS, files, logs or command results. `ai.json` in the app config dir (atomic write) holds only enabled providers, local base URLs and the default `{provider, model}`.
+
+## Commands
+| Command | Result |
+|---|---|
+| `list_providers()` | `{keychain: "ok" \| "unavailable", providers}`: registry plus `has_key`, `base_url`, `enabled`. When the keychain is unavailable, `has_key` is false and the UI shows a warning. |
+| `set_api_key({provider, key})` | Trims, checks the shape, stores. Write-only. |
+| `delete_api_key({provider})` | Removes the key; clears a default that used it. |
+| `set_base_url({provider, baseUrl})` | Local only; empty restores the default. Returns the URL in use. |
+| `test_provider({provider})` | `{models}`. A working local server becomes `enabled`. |
+| `list_models({provider})` | Live `{id, name, recommended}[]`. |
+| `set_default_model` / `get_default_model` | Selection `{provider, model}`. |
+| `chat_stream({request}, onEvent)` | Request id. The last message must be from the user. |
+| `cancel_chat({requestId})` | Ends the stream with `done` / `cancelled`. |
+
+## Streaming events
+`{type:"delta", text}`, `{type:"done", usage?, stop_reason}` and `{type:"error", error}`. Stop reasons: `end_turn`, `max_tokens`, `refused`, `cancelled`, `other`. Errors before the first byte reject the command; later ones arrive as events.
+
+## Error codes
+`unknown_provider`, `invalid_input`, `invalid_key_format`, `invalid_url`, `keychain_unavailable`, `missing_key`, `no_model`, `invalid_key` (401/403), `billing` (402), `model_not_found` (404), `rate_limited` (429), `provider_unavailable` (5xx), `bad_request`, `bad_response`, `offline`, `timeout`, `io`. Each has a `settings.ai.error.<code>` string in en, ru and kk.
+
+## Privacy
+Only the provider chosen for a request receives it, with the key in a header. Key pages open through `tauri-plugin-opener`; its capability allows only `https` URLs on the registry's key hosts (a Rust test checks the scope against the registry). Settings › Privacy shows "Sends excerpts to <provider>" when a cloud provider is the default; local providers send nothing off the device. Keys are never logged.
+
+## Subscriptions — decided against (2026-11-25)
+Amber does not offer subscription logins; only API keys and local servers.
+- Anthropic does not permit third-party apps to offer Claude.ai login or route requests through Free/Pro/Max/Ultra plan credentials (https://code.claude.com/docs/en/legal-and-compliance).
+- Google forbids using Gemini CLI authentication from third-party software (gemini-cli `docs/resources/tos-privacy.md`).
+- OpenAI "Sign in with ChatGPT" is partner-only.
+- Revisit only through official partner programs.

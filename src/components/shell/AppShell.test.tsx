@@ -104,16 +104,16 @@ describe('settings', () => {
     expect(within(group).getByRole('radio', { name: 'Auto' })).toBeChecked();
   });
 
-  it('lists providers in a sheet and says Coming soon for the one you pick', () => {
+  it('lists the providers in three sections, disabled outside the desktop app', () => {
     render(<App />);
     act(() => useAppStore.getState().openSettings('ai'));
-    expect(screen.getByText('Keys are stored in your system keychain.')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Add model…' }));
-    const sheet = screen.getByRole('dialog', { name: 'Add model…' });
-    expect(within(sheet).getAllByRole('radio')).toHaveLength(7);
-    expect(within(sheet).queryByText('Coming soon')).not.toBeInTheDocument();
-    fireEvent.click(within(sheet).getByRole('radio', { name: /OpenRouter/ }));
-    expect(within(sheet).getByRole('status')).toHaveTextContent('Coming soon');
+    expect(screen.getByText(/Keys are stored in your system keychain/)).toBeVisible();
+    for (const section of ['Leading providers', 'More providers', 'On this device']) {
+      expect(screen.getByRole('heading', { name: section })).toBeVisible();
+    }
+    expect(screen.getAllByText('Not connected')).toHaveLength(8);
+    expect(screen.getByRole('button', { name: 'Add key… OpenAI' })).toBeDisabled();
+    expect(screen.getByText('Connecting models works in the desktop app.')).toBeVisible();
   });
 
   it('remembers the screen to start on', () => {

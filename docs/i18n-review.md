@@ -44,11 +44,13 @@ Register used: polite plural "сіз" form (`-ыңыз`, `-іңіз`), calm and 
 | `settings.sections.*` | Жалпы, Көрініс, ЖИ модельдері, Құпиялылық, Қолданба туралы | General, Appearance, AI models, Privacy, About | Category list like System Settings. "Көрініс" for Appearance. |
 | `settings.start.*` | Бастапқы бет / Amber ашылатын бет. | Start with / The screen Amber opens on. | |
 | `settings.accent.value` | Янтарь | Amber | "Янтарь" vs "Қылқан ағаш шайыры"; the brand name stays Latin elsewhere. |
-| `settings.ai.empty.body` | …Amber-де кірістірілген кілт жоқ, оның қажеті де жоқ. | …Amber has no built-in key and works without one. | Hyphenated case ending after a Latin word ("Amber-де"). Check the convention. |
-| `settings.ai.keychain` | Кілттер жүйенің кілттер сақтауышында сақталады. | Keys are stored in your system keychain. | "Кілттер сақтауышы" for keychain. |
-| `settings.ai.sheet.*` | Amber жауаптарды қайдан алатынын таңдаңыз. | Choose where Amber gets its answers from. | |
-| `settings.ai.local.name` | Жергілікті — Ollama / LM Studio | Local — Ollama / LM Studio | |
-| `settings.ai.gigachat.desc` | Сбербанктің GigaChat моделі, өз тіркелгі деректеріңізбен. | GigaChat from Sber with your own credentials. | |
+| `settings.ai.keychain` | Кілттер жүйенің кілттер сақтауышында сақталады және тек өз провайдеріне жіберіледі. Сұрақтар мен үзінділер әдепкі етіп таңдалған провайдерге барады… | Keys are stored in your system keychain and sent only to the provider they belong to… | "Кілттер сақтауышы" for keychain; "әдепкі" for default. |
+| `settings.ai.sections.*`, `settings.ai.status.*` | Негізгі провайдерлер; Басқа провайдерлер; Осы құрылғыда; Қосылмаған; Қосылған · {{count}} модель | Leading providers; More providers; On this device; Not connected; Connected · N models | "Провайдер" as a loanword. No plural suffix after numerals. |
+| `settings.ai.default.*`, `settings.ai.tryIt.*` | Әдепкі модель; Тексеру; Сынақ сұрауы; Жіберу; … | Default model; Try it; Test prompt; Send; … | "Тексеру" (check) for "Try it". `tryIt.sample` is the prompt Amber sends: "Бір қысқа сөйлеммен сәлемдес." (informal imperative, as it addresses the model). |
+| `settings.ai.sheet.*` | {{name}} API кілті; Тексеру және сақтау; Кілтті жою; Сілтемені көшіру | {{name}} API key; Test & Save; Remove key; Copy link | "Кілт" for key, "API кілті" in full. |
+| `settings.ai.hint.gemini`, `settings.ai.keychainUnavailable` | Тегін тариф бар — кілтті Google AI Studio-да жасаңыз; …GNOME Keyring немесе KWallet сияқты Secret Service сақтауышын орнатып, қосыңыз. | Free tier available — create a key in Google AI Studio; …install and enable a Secret Service keyring such as GNOME Keyring or KWallet. | Hyphenated case ending after the Latin "Studio" ("Studio-да"); "тегін тариф" for free tier. Not sure about "сақтауышын орнатып, қосыңыз". |
+| `settings.ai.error.*` | (17 backend codes plus a fallback) | Error messages for every `AiError` | Keychain, quota ("квота"), billing ("төлем мәселесі") and "провайдер" wording. |
+| `settings.privacy.sends.*`, `settings.privacy.local.deviceBody` | Үзінділерді {{name}} провайдеріне жібереді; …осы құрылғыда жұмыс істейді, сондықтан ештеңе шықпайды | Sends excerpts to {{name}}; … runs on this device, so nothing leaves it | Provider name stays Latin; dative "провайдеріне" is added after it. |
 | `settings.privacy.*` | Тек жергілікті; Құрылғыдан не шығады; Бұлттық модельдерге сұраулар | Local only; What leaves the device; Questions to cloud models | |
 | `settings.about.copyright` | © 2026 Ernar және Amber қатысушылары | © 2026 Ernar and the Amber contributors | "қатысушылар" for contributors; "үлес қосушылар" is another option. |
 | `header.palette.label` | Пәрмендер | Commands | Toolbar button that opens the command palette ("Пәрмендер палитрасы"). Library has its own "Іздеу" field. |
@@ -60,4 +62,4 @@ Register used: polite plural "сіз" form (`-ыңыз`, `-іңіз`), calm and 
 
 - The interface language code is `KZ` in the app (as agreed), while the HTML `lang` value is `kk`.
 - Kazakh letters Ә Ғ Қ Ң Ө Ұ Ү Һ І must render in Inter and Literata; JetBrains Mono is only used for keyboard shortcuts.
-- Product names (Amber, Ollama, LM Studio, OpenAI, Anthropic, Google Gemini, OpenRouter, YandexGPT, GigaChat) stay in Latin script.
+- Product names (Amber, Ollama, LM Studio, OpenAI, Anthropic, Google Gemini, xAI Grok, DeepSeek, OpenRouter, YandexGPT, GigaChat) stay in Latin script.

@@ -1,3 +1,4 @@
+mod ai;
 mod library;
 mod scheduler;
 use serde::Serialize;
@@ -21,6 +22,8 @@ fn app_info() -> AppInfo {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| ai::init(app))
         .invoke_handler(tauri::generate_handler![
             app_info,
             library::get_vault,
@@ -31,6 +34,16 @@ pub fn run() {
             library::rebuild_index,
             library::list_skipped,
             library::read_note,
+            ai::list_providers,
+            ai::set_api_key,
+            ai::delete_api_key,
+            ai::set_base_url,
+            ai::test_provider,
+            ai::list_models,
+            ai::set_default_model,
+            ai::get_default_model,
+            ai::chat_stream,
+            ai::cancel_chat,
             scheduler::get_card_state,
             scheduler::record_review
         ])

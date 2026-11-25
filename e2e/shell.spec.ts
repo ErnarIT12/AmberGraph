@@ -111,17 +111,15 @@ test('dropping a file or pressing Import… shows the inline note outside the de
   await expect(note).toBeVisible();
 });
 
-test('AI models: Add model… opens a sheet and a provider says Coming soon', async ({ page }) => {
+test('AI models: providers sit in three sections and need the desktop app', async ({ page }) => {
   await page.getByRole('button', { name: /connect an ai model in settings/i }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('AI models');
-  await expect(page.getByText('Keys are stored in your system keychain.')).toBeVisible();
-  await page.getByRole('button', { name: 'Add model…' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Add model…' });
-  await expect(sheet.getByRole('radio')).toHaveCount(7);
-  await sheet.getByRole('radio', { name: /Ollama/ }).click();
-  await expect(sheet.getByRole('status')).toContainText('Coming soon');
-  await page.keyboard.press('Escape');
-  await expect(sheet).toBeHidden();
+  await expect(page.getByText(/Keys are stored in your system keychain/)).toBeVisible();
+  for (const name of ['Leading providers', 'More providers', 'On this device']) {
+    await expect(page.getByRole('heading', { name })).toBeVisible();
+  }
+  await expect(page.getByText('Connecting models works in the desktop app.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add key… OpenAI' })).toBeDisabled();
 });
 
 test.describe('demo data (?demo=1)', () => {
