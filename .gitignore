@@ -11,3 +11,6 @@ coverage
 *.log
 .vite
 *.tsbuildinfo
+
+# Agent worktrees
+.claude/worktrees/
