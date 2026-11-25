@@ -1,95 +1,122 @@
 use super::*;
 use tempfile::tempdir;
 
+fn record(dir: &Path, id: u128, rating: Rating, now: u64) -> JournalResult {
+    journal(
+        dir,
+        Uuid::nil(),
+        Some((Uuid::from_u128(id), rating)),
+        || Ok(now),
+    )
+    .unwrap()
+}
+
+fn replay(dir: &Path) -> JournalResult {
+    journal(dir, Uuid::nil(), None, || {
+        panic!("replay must not consult the clock")
+    })
+    .unwrap()
+}
+
 #[test]
-fn each_rating_selects_its_fsrs6_interval() {
-    let dir = tempdir().unwrap();
-    let mut last = 0.;
-    for (i, rating) in [Rating::Again, Rating::Hard, Rating::Good, Rating::Easy]
-        .into_iter()
-        .enumerate()
-    {
-        let card = Uuid::from_u128(i as u128);
-        assert_eq!(journal(dir.path(), card, None, || Ok(0)).unwrap(), None);
-        let state = journal(dir.path(), card, Some((Uuid::nil(), rating)), || Ok(DAY))
-            .unwrap()
-            .unwrap();
-        assert!(state.memory.stability > last);
-        assert!(state.due >= 2 * DAY);
-        last = state.memory.stability;
+fn first_review_intervals_match_fsrs6_defaults() {
+    for (rating, days) in [
+        (Rating::Again, 1),
+        (Rating::Hard, 1),
+        (Rating::Good, 2),
+        (Rating::Easy, 8),
+    ] {
+        let dir = tempdir().unwrap();
+        assert_eq!(replay(dir.path()), JournalResult::default());
+        let state = record(dir.path(), 1, rating, DAY).state.unwrap();
+        assert_eq!(state.due, DAY + days * DAY);
     }
 }
 
 #[test]
-fn replay_recovers_state_and_retries_do_not_repeat_reviews() {
+fn clock_rollback_is_persisted_as_a_same_day_review() {
     let dir = tempdir().unwrap();
-    let card = Uuid::nil();
-    let event = Some((Uuid::from_u128(1), Rating::Good));
-    let first = journal(dir.path(), card, event, || Ok(DAY))
+    let first = record(dir.path(), 1, Rating::Good, DAY).state.unwrap();
+    let second = record(dir.path(), 2, Rating::Hard, 42);
+    let expected = FSRS::new(&FSRS6_DEFAULT_PARAMETERS)
         .unwrap()
+        .next_states(Some(first.memory), DESIRED_RETENTION, 0)
+        .unwrap()
+        .hard;
+    let state = second.state.as_ref().unwrap();
+    assert_eq!(state.last_review, DAY);
+    assert_eq!(state.memory, expected.memory);
+    assert_eq!(second, replay(dir.path()));
+}
+
+#[test]
+fn corrupt_middle_line_preserves_later_reviews_and_reports_damage() {
+    let dir = tempdir().unwrap();
+    let first = record(dir.path(), 1, Rating::Good, DAY).state.unwrap();
+    let path = dir.path().join(format!("{}.jsonl", Uuid::nil()));
+    OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap()
+        .write_all(b"broken\n")
         .unwrap();
-    let path = dir.path().join(format!("{card}.jsonl"));
+    let prefix = fs::read(&path).unwrap();
+    let result = record(dir.path(), 2, Rating::Good, 11 * DAY);
+    assert_eq!(
+        result.warning,
+        Some(JournalWarning::SkippedInvalidRecords { count: 1 })
+    );
+    let expected = FSRS::new(&FSRS6_DEFAULT_PARAMETERS)
+        .unwrap()
+        .next_states(Some(first.memory), DESIRED_RETENTION, 10)
+        .unwrap()
+        .good;
+    assert_eq!(result.state.as_ref().unwrap().memory, expected.memory);
+    assert_eq!(result, replay(dir.path()));
+    assert_eq!(result, replay(dir.path()));
+    assert!(fs::read(&path).unwrap().starts_with(&prefix));
+}
+
+#[test]
+fn interrupted_append_recovers_and_retries_remain_idempotent() {
+    let dir = tempdir().unwrap();
+    let first = record(dir.path(), 1, Rating::Good, DAY);
+    let path = dir.path().join(format!("{}.jsonl", Uuid::nil()));
     let prefix = fs::read(&path).unwrap();
     OpenOptions::new()
         .append(true)
         .open(&path)
         .unwrap()
-        .write_all(b"{\"partial")
+        .write_all(b"partial")
         .unwrap();
-    assert_eq!(
-        journal(dir.path(), card, None, || Ok(0)).unwrap(),
-        Some(first.clone())
-    );
-    let second = journal(
-        dir.path(),
-        card,
-        Some((Uuid::from_u128(2), Rating::Good)),
-        || Ok(first.due),
-    )
-    .unwrap()
-    .unwrap();
-    assert!(second.memory.stability > first.memory.stability);
-    assert_eq!(
-        journal(dir.path(), card, None, || Ok(0)).unwrap(),
-        Some(second.clone())
-    );
-    assert_eq!(
-        journal(dir.path(), card, event, || Ok(first.due)).unwrap(),
-        Some(second)
-    );
+    assert_eq!(first, replay(dir.path()));
+    let second = record(dir.path(), 2, Rating::Easy, DAY * 4);
+    assert_eq!(second, record(dir.path(), 1, Rating::Good, DAY * 5));
     assert!(journal(
         dir.path(),
-        card,
-        Some((Uuid::from_u128(1), Rating::Easy)),
-        || Ok(first.due)
+        Uuid::nil(),
+        Some((Uuid::from_u128(1), Rating::Hard)),
+        || Ok(DAY)
     )
     .is_err());
     let bytes = fs::read(&path).unwrap();
     assert!(bytes.starts_with(&prefix));
     assert_eq!(bytes.iter().filter(|b| **b == b'\n').count(), 2);
-    assert!(journal(
-        dir.path(),
-        card,
-        Some((Uuid::from_u128(3), Rating::Hard)),
-        || Ok(0)
-    )
-    .is_err());
-    assert_eq!(bytes, fs::read(&path).unwrap());
+    assert_eq!(second, replay(dir.path()));
 }
 
 #[test]
-fn malformed_committed_record_is_preserved() {
-    let dir = tempdir().unwrap();
-    let card = Uuid::nil();
-    let path = dir.path().join(format!("{card}.jsonl"));
-    fs::write(&path, b"invalid\n").unwrap();
-    assert!(
-        journal(dir.path(), card, Some((Uuid::nil(), Rating::Good)), || Ok(
-            DAY
-        ))
-        .is_err()
-    );
-    assert_eq!(fs::read(&path).unwrap(), b"invalid\n");
+fn ipc_card_id_accepts_uuid_strings_and_rejects_invalid_arguments() {
+    for value in [
+        serde_json::json!("../invalid"),
+        serde_json::json!(""),
+        serde_json::json!(12),
+        serde_json::Value::Null,
+    ] {
+        assert!(serde_json::from_value::<CardId>(value).is_err());
+    }
+    let id = serde_json::from_value::<CardId>(serde_json::json!(Uuid::nil())).unwrap();
+    assert_eq!(id.0, Uuid::nil());
 }
 
 #[test]
