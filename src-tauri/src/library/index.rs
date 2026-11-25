@@ -4,13 +4,14 @@ use rusqlite::{params, Connection, Transaction};
 use sha2::{Digest, Sha256};
 
 const SCHEMA: &str = "
+PRAGMA user_version=2;
 CREATE TABLE catalog(vault TEXT NOT NULL, dirty INTEGER NOT NULL);
 CREATE TABLE documents(id TEXT PRIMARY KEY, title TEXT NOT NULL, path TEXT NOT NULL UNIQUE,
  kind TEXT NOT NULL, source_sha256 TEXT);
-CREATE TABLE skipped_paths(path TEXT PRIMARY KEY);
+CREATE TABLE skipped_paths(path TEXT NOT NULL, reason TEXT NOT NULL);
 CREATE INDEX documents_sha ON documents(source_sha256);
 CREATE TABLE chunks(id INTEGER PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents,
- start INTEGER NOT NULL, end INTEGER NOT NULL, lang TEXT NOT NULL, text TEXT NOT NULL);
+ start INTEGER NOT NULL, end INTEGER NOT NULL, start_utf16 INTEGER NOT NULL,end_utf16 INTEGER NOT NULL, lang TEXT NOT NULL, text TEXT NOT NULL);
 CREATE VIRTUAL TABLE terms USING fts5(ru, kk, other, tokenize='unicode61 remove_diacritics 0');";
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -96,14 +97,27 @@ pub(super) fn insert(tx: &Transaction, vault: &Path, file: &Path, note: &str) ->
         return Err(Error::ConflictingId);
     }
     let mut chunk =
-        tx.prepare("INSERT INTO chunks(document_id,start,end,lang,text) VALUES (?,?,?,?,?)")?;
+        tx.prepare("INSERT INTO chunks(document_id,start,end,start_utf16,end_utf16,lang,text) VALUES (?,?,?,?,?,?,?)")?;
     let mut terms = tx.prepare("INSERT INTO terms(rowid,ru,kk,other) VALUES (?,?,?,?)")?;
     let stemmer = search::russian();
+    let (mut previous_byte, mut previous_utf16) = (0, 0);
     for (from, to) in search::chunks(&note[body_start..]) {
         let (from, to) = (body_start + from, body_start + to);
         let text = &note[from..to];
         let (lang, tokens) = search::analyze(text, &stemmer);
-        chunk.execute(params![id, from as i64, to as i64, lang, text])?;
+        let start_utf16 = previous_utf16 + note[previous_byte..from].encode_utf16().count();
+        let end_utf16 = start_utf16 + text.encode_utf16().count();
+        chunk.execute(params![
+            id,
+            from as i64,
+            to as i64,
+            start_utf16 as i64,
+            end_utf16 as i64,
+            lang,
+            text
+        ])?;
+        previous_byte = to;
+        previous_utf16 = end_utf16;
         let mut fields = ["", "", ""];
         fields[match lang {
             "ru" => 0,
@@ -120,46 +134,38 @@ pub(super) fn insert(tx: &Transaction, vault: &Path, file: &Path, note: &str) ->
     Ok(())
 }
 
-fn markdown_files(vault: &Path) -> Result<Vec<PathBuf>> {
-    let mut dirs = vec![vault.to_owned()];
-    let mut files = Vec::new();
-    while let Some(dir) = dirs.pop() {
-        for entry in fs::read_dir(dir)? {
-            let entry = entry?;
-            let kind = entry.file_type()?;
-            let path = entry.path();
-            if kind.is_symlink() || (!kind.is_file() && !kind.is_dir()) {
-                continue;
-            }
-            // A Windows junction may present as a directory.
-            if path.canonicalize()? != path {
-                continue;
-            }
-            if kind.is_dir() {
-                dirs.push(path);
-            } else if path
-                .extension()
-                .is_some_and(|s| s.eq_ignore_ascii_case("md"))
-            {
-                files.push(path);
-            }
-        }
-    }
-    files.sort();
-    Ok(files)
-}
-
 pub(super) fn inventory_matches(db: &Connection, vault: &Path) -> Result<bool> {
+    use std::collections::BTreeSet;
     let mut paths =
         db.prepare("SELECT path FROM documents UNION ALL SELECT path FROM skipped_paths")?;
     let expected = paths
         .query_map([], |row| Ok(vault.join(row.get::<_, String>(0)?)))?
-        .collect::<rusqlite::Result<std::collections::BTreeSet<_>>>()?;
-    Ok(markdown_files(vault)?.into_iter().eq(expected))
+        .collect::<rusqlite::Result<BTreeSet<_>>>()?;
+    let scan = scan::markdown(vault);
+    let actual = scan
+        .files
+        .into_iter()
+        .chain(scan.skipped.into_iter().map(|s| vault.join(s.path)))
+        .collect::<BTreeSet<_>>();
+    Ok(actual == expected)
+}
+
+fn cached_connection(path: &Path, vault: &Path) -> rusqlite::Result<Option<Connection>> {
+    let db = Connection::open(path)?;
+    let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version != 2 {
+        return Ok(None);
+    }
+    let valid = db.query_row(
+        "SELECT vault=? AND dirty=0 FROM catalog",
+        [vault.to_str()],
+        |r| r.get::<_, bool>(0),
+    )?;
+    Ok(valid.then_some(db))
 }
 
 impl Library {
-    pub(super) fn rebuild(&self, vault: &Path) -> Result<()> {
+    pub(super) fn rebuild(&self, vault: &Path) -> Result<Vec<scan::Skipped>> {
         ensure_dir(&self.cache)?;
         let temp = NamedTempFile::new_in(&self.cache)?;
         let mut db = Connection::open(temp.path())?;
@@ -169,42 +175,58 @@ impl Library {
             "INSERT INTO catalog VALUES (?,0)",
             [vault.to_str().ok_or(Error::InvalidPath)?],
         )?;
-        for file in markdown_files(vault)? {
-            let note = match fs::read_to_string(&file) {
-                Ok(note) => note,
-                Err(e) if e.kind() == io::ErrorKind::InvalidData => {
-                    // A binary file with a Markdown extension is not a note.
-                    // Keep its path in the inventory without indexing its bytes.
-                    let relative = file.strip_prefix(vault).map_err(|_| Error::InvalidPath)?;
-                    tx.execute(
-                        "INSERT INTO skipped_paths VALUES (?)",
-                        [relative.to_str().ok_or(Error::InvalidPath)?],
-                    )?;
-                    continue;
-                }
-                Err(e) => return Err(e.into()),
-            };
-            insert(&tx, vault, &file, &note)?;
+        let mut scan = scan::markdown(vault);
+        for file in std::mem::take(&mut scan.files) {
+            match scan::read_note(&file).and_then(|note| insert(&tx, vault, &file, &note)) {
+                Ok(()) => (),
+                Err(error @ (Error::Database | Error::CorruptIndex)) => return Err(error),
+                Err(error) => scan.skip(vault, &file, error),
+            }
+        }
+        scan.skipped.sort_by(|a, b| a.path.cmp(&b.path));
+        for item in &scan.skipped {
+            let reason = serde_json::to_string(&item.error).map_err(|_| Error::Database)?;
+            tx.execute(
+                "INSERT INTO skipped_paths(path,reason) VALUES (?,?)",
+                params![item.path, reason],
+            )?;
         }
         tx.commit()?;
         db.close().map_err(|_| Error::Database)?;
         temp.as_file().sync_all()?;
         temp.persist(self.cache.join("index.sqlite"))
             .map_err(|e| e.error)?;
-        sync_dir(&self.cache)
+        sync_dir(&self.cache)?;
+        Ok(scan.skipped)
+    }
+
+    // A damaged data/FTS page may only be read after the catalog check.
+    pub(super) fn with_index<T>(
+        &self,
+        vault: &Path,
+        operation: impl Fn(Connection) -> Result<T>,
+    ) -> Result<T> {
+        match operation(self.connection(vault)?) {
+            Err(Error::CorruptIndex) => {
+                self.rebuild(vault)?;
+                operation(self.connection(vault)?)
+            }
+            result => result,
+        }
     }
 
     pub(super) fn connection(&self, vault: &Path) -> Result<Connection> {
         let path = self.cache.join("index.sqlite");
         if path.try_exists()? {
-            let db = Connection::open(&path)?;
-            let valid = db.query_row(
-                "SELECT vault=? AND dirty=0 FROM catalog",
-                [vault.to_str().ok_or(Error::InvalidPath)?],
-                |row| row.get::<_, bool>(0),
-            )?;
-            if valid {
-                return Ok(db);
+            match cached_connection(&path, vault) {
+                Ok(Some(db)) => return Ok(db),
+                Ok(None) | Err(rusqlite::Error::QueryReturnedNoRows) => (),
+                Err(e) => {
+                    let error = Error::from(e);
+                    if error != Error::CorruptIndex {
+                        return Err(error);
+                    }
+                }
             }
         }
         self.rebuild(vault)?;
