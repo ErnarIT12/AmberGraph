@@ -1,7 +1,9 @@
 mod ai;
 mod concepts;
 mod library;
+mod mdfile;
 mod scheduler;
+mod tutor;
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -63,7 +65,11 @@ pub fn run() {
             scheduler::get_card_state,
             scheduler::concept_memory,
             scheduler::record_review,
-            scheduler::preview_review
+            scheduler::preview_review,
+            tutor::notebook::list_notebooks,
+            tutor::notebook::create_notebook,
+            tutor::notebook::update_notebook,
+            tutor::notebook::delete_notebook
         ])
         .run(tauri::generate_context!())
         .expect("error while running Amber");

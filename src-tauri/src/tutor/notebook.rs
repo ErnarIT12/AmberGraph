@@ -1,0 +1,359 @@
+//! The notebook store: `<vault>/Notebooks/<title>/notebook.md`, one folder per notebook.
+//! Logic lives in plain functions over paths; the Tauri commands only wrap them.
+
+use super::{calendar, Notebook, NotebookPatch, Result, TutorError};
+use crate::library::Library;
+use crate::mdfile::{file_name, key, split_frontmatter, string, strings, unique_stem};
+use crate::mdfile::{vault_dir, write_atomic};
+use serde_yaml_ng::{Mapping, Value};
+use std::{
+    collections::HashSet,
+    fs, io,
+    path::{Path, PathBuf},
+};
+use uuid::Uuid;
+
+pub(super) const DIR: &str = "Notebooks";
+const FILE: &str = "notebook.md";
+pub(super) const CHATS: &str = "chats";
+pub(super) const MAX_FILE_BYTES: u64 = 1024 * 1024;
+const MAX_TITLE: usize = 200;
+const MAX_GOAL: usize = 4000;
+const MAX_NOTES: usize = 100_000;
+const MAX_SOURCES: usize = 500;
+pub(super) const MAX_PREFERENCES: usize = 20;
+pub(super) const MAX_PREFERENCE: usize = 300;
+
+/// A notebook file as read from disk.
+pub(super) struct Entry {
+    pub notebook: Notebook,
+    /// The whole frontmatter, so keys Amber does not know survive a rewrite.
+    header: Mapping,
+    pub dir: PathBuf,
+}
+
+fn parse(dir: &Path, text: &str) -> Option<Entry> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let (header, body) = split_frontmatter(text)?;
+    let Value::Mapping(map) = serde_yaml_ng::from_str::<Value>(header).ok()? else {
+        return None;
+    };
+    let id = Uuid::try_parse(map.get("id").and_then(string)?.trim()).ok()?;
+    let title = map.get("title").and_then(string)?.trim().to_owned();
+    if title.is_empty() {
+        return None;
+    }
+    let mut sources: Vec<Uuid> = Vec::new();
+    for source in strings(map.get("sources")) {
+        match Uuid::try_parse(&source) {
+            Ok(id) if !sources.contains(&id) => sources.push(id),
+            _ => {}
+        }
+    }
+    Some(Entry {
+        notebook: Notebook {
+            id,
+            title,
+            goal: map.get("goal").and_then(string).unwrap_or_default(),
+            exam_date: map
+                .get("exam_date")
+                .and_then(string)
+                .map(|d| d.trim().to_owned())
+                .filter(|d| calendar::is_date(d)),
+            sources,
+            preferences: strings(map.get("preferences")),
+            notes: body.replace("\r\n", "\n").trim().to_owned(),
+            path: format!("{DIR}/{}", dir.file_name()?.to_str()?),
+        },
+        header: map,
+        dir: dir.to_owned(),
+    })
+}
+
+fn read_all(vault: &Path) -> Result<Vec<Entry>> {
+    let mut dirs = Vec::new();
+    match fs::read_dir(vault_dir(vault, DIR)?) {
+        Ok(root) => {
+            for entry in root {
+                let entry = entry?;
+                if entry.file_type()?.is_dir() {
+                    dirs.push(entry.path());
+                }
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(e.into()),
+    }
+    dirs.sort();
+    let mut seen = HashSet::new();
+    let mut entries = Vec::new();
+    for dir in dirs {
+        let file = dir.join(FILE);
+        let Ok(meta) = fs::symlink_metadata(&file) else {
+            continue;
+        };
+        if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+            continue;
+        }
+        let Ok(text) = String::from_utf8(fs::read(&file)?) else {
+            continue;
+        };
+        if let Some(entry) = parse(&dir, &text) {
+            if seen.insert(entry.notebook.id) {
+                entries.push(entry);
+            }
+        }
+    }
+    Ok(entries)
+}
+
+/// All notebooks in the vault, by folder name.
+pub fn load_all(vault: &Path) -> Result<Vec<Notebook>> {
+    Ok(read_all(vault)?.into_iter().map(|e| e.notebook).collect())
+}
+
+pub(super) fn find(vault: &Path, id: Uuid) -> Result<Entry> {
+    read_all(vault)?
+        .into_iter()
+        .find(|e| e.notebook.id == id)
+        .ok_or_else(|| TutorError::NotFound.into())
+}
+
+// ---------------------------------------------------------------- writing
+
+/// The file text: Amber's keys updated inside `header`, everything else untouched.
+fn render(mut header: Mapping, nb: &Notebook) -> Result<String> {
+    let list = |items: Vec<String>| Value::Sequence(items.into_iter().map(Value::String).collect());
+    header.insert(key("id"), Value::String(nb.id.to_string()));
+    header.insert(key("title"), Value::String(nb.title.clone()));
+    header.insert(key("goal"), Value::String(nb.goal.clone()));
+    header.insert(
+        key("exam_date"),
+        nb.exam_date.clone().map_or(Value::Null, Value::String),
+    );
+    header.insert(
+        key("sources"),
+        list(nb.sources.iter().map(ToString::to_string).collect()),
+    );
+    header.insert(key("preferences"), list(nb.preferences.clone()));
+    let yaml =
+        serde_yaml_ng::to_string(&Value::Mapping(header)).map_err(|_| crate::library::Error::Io)?;
+    let mut text = format!("---\n{yaml}---\n");
+    if !nb.notes.is_empty() {
+        text.push_str(&nb.notes);
+        text.push('\n');
+    }
+    Ok(text)
+}
+
+fn invalid<T>() -> Result<T> {
+    Err(TutorError::InvalidInput.into())
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Trimmed single-line items without repeats (ignoring case), in order.
+pub(super) fn dedupe(items: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    items
+        .iter()
+        .map(|s| one_line(s))
+        .filter(|s| !s.is_empty() && seen.insert(s.to_lowercase()))
+        .collect()
+}
+
+/// Checks the patch and applies it. Nothing changes when it is refused.
+fn apply(nb: &mut Notebook, patch: NotebookPatch) -> Result<()> {
+    let mut next = nb.clone();
+    if let Some(title) = patch.title {
+        next.title = one_line(&title);
+        if next.title.is_empty() || next.title.chars().count() > MAX_TITLE {
+            return invalid();
+        }
+    }
+    if let Some(goal) = patch.goal {
+        next.goal = goal.trim().to_owned();
+        if next.goal.chars().count() > MAX_GOAL {
+            return invalid();
+        }
+    }
+    if let Some(date) = patch.exam_date {
+        if date.as_deref().is_some_and(|d| !calendar::is_date(d)) {
+            return invalid();
+        }
+        next.exam_date = date;
+    }
+    if let Some(sources) = patch.sources {
+        if sources.len() > MAX_SOURCES {
+            return invalid();
+        }
+        next.sources.clear();
+        for id in sources {
+            if !next.sources.contains(&id) {
+                next.sources.push(id);
+            }
+        }
+    }
+    if let Some(items) = patch.preferences {
+        next.preferences = dedupe(&items);
+        let long = next
+            .preferences
+            .iter()
+            .any(|p| p.chars().count() > MAX_PREFERENCE);
+        if items.len() > MAX_PREFERENCES || long {
+            return invalid();
+        }
+    }
+    if let Some(notes) = patch.notes {
+        next.notes = notes.replace("\r\n", "\n").trim().to_owned();
+        if next.notes.chars().count() > MAX_NOTES {
+            return invalid();
+        }
+    }
+    *nb = next;
+    Ok(())
+}
+
+/// Lower-cased names in `root`, except `skip`, for numbering colliding folders.
+fn taken_names(root: &Path, skip: Option<&Path>) -> Result<HashSet<String>> {
+    let mut taken = HashSet::new();
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        if skip != Some(entry.path().as_path()) {
+            taken.insert(entry.file_name().to_string_lossy().to_lowercase());
+        }
+    }
+    Ok(taken)
+}
+
+/// Creates an empty notebook; a title that is taken gets a numbered folder.
+pub fn create(vault: &Path, title: &str) -> Result<Notebook> {
+    let mut nb = Notebook {
+        id: Uuid::new_v4(),
+        title: String::new(),
+        goal: String::new(),
+        exam_date: None,
+        sources: vec![],
+        preferences: vec![],
+        notes: String::new(),
+        path: String::new(),
+    };
+    apply(
+        &mut nb,
+        NotebookPatch {
+            title: Some(title.to_owned()),
+            ..Default::default()
+        },
+    )?;
+    fs::create_dir_all(vault.join(DIR))?;
+    let root = vault_dir(vault, DIR)?;
+    let stem = unique_stem(
+        &file_name(&nb.title, "Notebook"),
+        "",
+        &mut taken_names(&root, None)?,
+    );
+    let dir = root.join(&stem);
+    fs::create_dir(&dir)?;
+    nb.path = format!("{DIR}/{stem}");
+    write_atomic(&dir.join(FILE), &render(Mapping::new(), &nb)?)?;
+    Ok(nb)
+}
+
+/// Applies the patch; a new title renames the folder.
+pub fn update(vault: &Path, id: Uuid, patch: NotebookPatch) -> Result<Notebook> {
+    let Entry {
+        mut notebook,
+        header,
+        dir,
+    } = find(vault, id)?;
+    let old_title = notebook.title.clone();
+    apply(&mut notebook, patch)?;
+    write_atomic(&dir.join(FILE), &render(header, &notebook)?)?;
+    if notebook.title != old_title {
+        let root = dir.parent().ok_or(crate::library::Error::InvalidPath)?;
+        let stem = unique_stem(
+            &file_name(&notebook.title, "Notebook"),
+            "",
+            &mut taken_names(root, Some(&dir))?,
+        );
+        let current = dir.file_name().map(|n| n.to_string_lossy().to_lowercase());
+        if current.is_none_or(|c| c != stem.to_lowercase()) {
+            fs::rename(&dir, root.join(&stem))?;
+            notebook.path = format!("{DIR}/{stem}");
+        }
+    }
+    Ok(notebook)
+}
+
+fn has_chats(dir: &Path) -> Result<bool> {
+    match fs::read_dir(dir.join(CHATS)) {
+        Ok(chats) => {
+            for chat in chats {
+                if chat?.path().extension().is_some_and(|e| e == "md") {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Deletes a notebook. Chats are only deleted with `force`; without it the folder keeps
+/// any file that is not Amber's, and goes away only when nothing is left.
+pub fn delete(vault: &Path, id: Uuid, force: bool) -> Result<()> {
+    let dir = find(vault, id)?.dir;
+    if force {
+        fs::remove_dir_all(&dir)?;
+    } else if has_chats(&dir)? {
+        return Err(TutorError::HasChats.into());
+    } else {
+        fs::remove_file(dir.join(FILE))?;
+        // Best effort: foreign files in these folders stay.
+        let _ = fs::remove_dir(dir.join(CHATS));
+        let _ = fs::remove_dir(&dir);
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- commands
+
+pub(super) fn vault_of(lib: &Library) -> Result<PathBuf> {
+    Ok(lib.vault_root()?)
+}
+
+#[tauri::command]
+pub async fn list_notebooks(app: tauri::AppHandle) -> Result<Vec<Notebook>> {
+    crate::library::blocking(app, move |lib| Ok(vault_of(lib).and_then(|v| load_all(&v)))).await?
+}
+
+#[tauri::command]
+pub async fn create_notebook(app: tauri::AppHandle, title: String) -> Result<Notebook> {
+    crate::library::blocking(app, move |lib| {
+        Ok(vault_of(lib).and_then(|v| create(&v, &title)))
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn update_notebook(
+    app: tauri::AppHandle,
+    id: Uuid,
+    patch: NotebookPatch,
+) -> Result<Notebook> {
+    crate::library::blocking(app, move |lib| {
+        Ok(vault_of(lib).and_then(|v| update(&v, id, patch)))
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn delete_notebook(app: tauri::AppHandle, id: Uuid, force: Option<bool>) -> Result<()> {
+    crate::library::blocking(app, move |lib| {
+        Ok(vault_of(lib).and_then(|v| delete(&v, id, force.unwrap_or(false))))
+    })
+    .await?
+}

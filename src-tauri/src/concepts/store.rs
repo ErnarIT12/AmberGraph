@@ -3,11 +3,13 @@
 
 use super::{title_key, AcceptedConcept, Anchor, Concept, ConceptError, ConceptMark, Result};
 use crate::library::Library;
+use crate::mdfile::{
+    file_name, key, split_frontmatter, string, strings, unique_stem, vault_dir, write_atomic,
+};
 use serde_yaml_ng::{Mapping, Value};
 use std::{
     collections::{HashMap, HashSet},
     fs, io,
-    io::Write,
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
@@ -16,7 +18,6 @@ const DIR: &str = "Concepts";
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_TITLE: usize = 200;
 const MAX_DEFINITION: usize = 4000;
-const MAX_FILE_TITLE: usize = 100;
 const MAX_QUOTE: usize = 2000;
 const MAX_REQUIRES: usize = 20;
 const MAX_REQUIRE: usize = 200;
@@ -36,28 +37,6 @@ struct Entry {
 }
 
 // ---------------------------------------------------------------- reading
-
-fn string(value: &Value) -> Option<String> {
-    match value {
-        Value::String(s) => Some(s.clone()),
-        Value::Number(n) => Some(n.to_string()),
-        Value::Bool(b) => Some(b.to_string()),
-        _ => None,
-    }
-}
-
-fn strings(value: Option<&Value>) -> Vec<String> {
-    let items = match value {
-        Some(Value::Sequence(items)) => items.iter().filter_map(string).collect(),
-        Some(value) => string(value).into_iter().collect(),
-        None => vec![],
-    };
-    items
-        .into_iter()
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .collect()
-}
 
 /// A link as one string. Obsidian writes an unquoted `[[X]]` list item, which YAML reads as
 /// nested lists; that becomes `[[X]]` again.
@@ -80,22 +59,6 @@ fn links(value: Option<&Value>) -> Vec<String> {
         Some(value) => link(value).into_iter().collect(),
         None => vec![],
     }
-}
-
-/// Splits `---` frontmatter from the body. Accepts LF and CRLF.
-fn split_frontmatter(text: &str) -> Option<(&str, &str)> {
-    let rest = text.strip_prefix("---")?;
-    let rest = rest
-        .strip_prefix("\r\n")
-        .or_else(|| rest.strip_prefix('\n'))?;
-    let mut offset = 0;
-    for line in rest.split_inclusive('\n') {
-        if line.trim_end() == "---" {
-            return Some((&rest[..offset], &rest[offset + line.len()..]));
-        }
-        offset += line.len();
-    }
-    None
 }
 
 fn parse(path: &Path, text: &str) -> Option<Entry> {
@@ -204,16 +167,8 @@ impl<T: Copy> Lookup<T> {
     }
 }
 
-/// The concepts folder, resolved. A folder that is a link leading out of the vault is refused.
-/// A missing folder is returned as is.
 fn concepts_dir(vault: &Path) -> Result<PathBuf> {
-    let dir = vault.join(DIR);
-    match dir.canonicalize() {
-        Ok(real) if real.starts_with(vault.canonicalize()?) => Ok(real),
-        Ok(_) => Err(crate::library::Error::InvalidPath.into()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(dir),
-        Err(e) => Err(e.into()),
-    }
+    Ok(vault_dir(vault, DIR)?)
 }
 
 fn read_entries(vault: &Path) -> Result<Vec<Entry>> {
@@ -279,61 +234,6 @@ pub fn load_all(vault: &Path) -> Result<Vec<Concept>> {
 
 // ---------------------------------------------------------------- writing
 
-fn file_name(title: &str) -> String {
-    const UNSAFE: &[char] = &[
-        '/', '\\', ':', '*', '?', '"', '<', '>', '|', '#', '^', '[', ']',
-    ];
-    let spaced: String = title
-        .chars()
-        .map(|c| {
-            if c.is_control() || UNSAFE.contains(&c) {
-                ' '
-            } else {
-                c
-            }
-        })
-        .collect();
-    let collapsed = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
-    let cut: String = collapsed.chars().take(MAX_FILE_TITLE).collect();
-    // Leading dots would hide the file in Obsidian.
-    let name = cut.trim_matches(['.', ' ']);
-    if name.is_empty() {
-        return "Concept".into();
-    }
-    // Windows cannot open `CON`, `NUL.x` and the like.
-    let (base, rest) = name.split_once('.').unwrap_or((name, ""));
-    if is_reserved(base) {
-        let dot = if rest.is_empty() { "" } else { "." };
-        return format!("{base}_{dot}{rest}");
-    }
-    name.to_owned()
-}
-
-fn is_reserved(base: &str) -> bool {
-    let base = base.trim_end().to_ascii_uppercase();
-    matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ["COM", "LPT"].iter().any(|p| {
-            base.strip_prefix(p)
-                .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
-        })
-}
-
-/// `base`, or `base 2`, `base 3` ... when a file of that name exists (case-insensitive).
-fn unique_stem(base: &str, taken: &mut HashSet<String>) -> String {
-    let mut stem = base.to_owned();
-    let mut n = 1;
-    while taken.contains(&format!("{stem}.md").to_lowercase()) {
-        n += 1;
-        stem = format!("{base} {n}");
-    }
-    taken.insert(format!("{stem}.md").to_lowercase());
-    stem
-}
-
-fn key(name: &str) -> Value {
-    Value::String(name.to_owned())
-}
-
 fn put_list(header: &mut Mapping, name: &str, items: Vec<Value>) {
     if items.is_empty() {
         header.shift_remove(name);
@@ -378,15 +278,6 @@ fn render(mut header: Mapping, doc: &Doc) -> Result<String> {
         text.push('\n');
     }
     Ok(text)
-}
-
-fn write_atomic(path: &Path, text: &str) -> Result<()> {
-    let dir = path.parent().ok_or(crate::library::Error::InvalidPath)?;
-    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-    temp.write_all(text.as_bytes())?;
-    temp.as_file().sync_all()?;
-    temp.persist(path).map_err(|e| e.error)?;
-    Ok(())
 }
 
 fn validate(item: &AcceptedConcept) -> Result<()> {
@@ -508,7 +399,7 @@ pub fn save(
         taken.insert(entry?.file_name().to_string_lossy().to_lowercase());
     }
     for g in groups.iter_mut().filter(|g| g.old.is_none()) {
-        g.stem = unique_stem(&file_name(&g.title), &mut taken);
+        g.stem = unique_stem(&file_name(&g.title, "Concept"), ".md", &mut taken);
     }
 
     let mut slots = Lookup::new(&entries, Slot::Old);
