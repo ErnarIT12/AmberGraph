@@ -1,6 +1,96 @@
 //! Readable Markdown from a web page: the article or main part, without page chrome.
 use dom_query::{Document, NodeRef};
 
+/// Deeper nesting is cut off: the parser slows down quadratically and the renderer recurses.
+const MAX_DEPTH: usize = 200;
+/// Never nest (void) or close themselves, so they do not count as open.
+const FLAT: [&str; 29] = [
+    "br", "hr", "img", "input", "meta", "link", "area", "base", "col", "embed", "source", "track",
+    "wbr", "param", "p", "li", "dt", "dd", "tr", "td", "th", "thead", "tbody", "tfoot", "option",
+    "optgroup", "colgroup", "rt", "rp",
+];
+/// Their content is text, never elements.
+const RAW: [&str; 7] = [
+    "script", "style", "textarea", "title", "xmp", "iframe", "noembed",
+];
+
+/// The longest prefix of `html` whose elements nest at most `MAX_DEPTH` deep, found by scanning
+/// the tags the way the parser would open and close them. Stray end tags close nothing.
+fn shallow(html: &str) -> &str {
+    let (bytes, mut i) = (html.as_bytes(), 0);
+    let mut open: Vec<String> = Vec::new();
+    let mut unclosed: Vec<String> = Vec::new();
+    let after = |from: usize, needle: &str| {
+        let hay = &bytes[from..];
+        hay.windows(needle.len())
+            .position(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+            .map(|p| from + p)
+    };
+    while let Some(lt) = html[i..].find('<') {
+        let at = i + lt;
+        let rest = &bytes[at + 1..];
+        i = at + 1;
+        if rest.starts_with(b"!--") {
+            match after(at + 4, "-->") {
+                Some(end) => i = end + 3,
+                None => break,
+            }
+            continue;
+        }
+        let closing = rest.first() == Some(&b'/');
+        let start = at + 1 + usize::from(closing);
+        let len = bytes[start.min(bytes.len())..]
+            .iter()
+            .take_while(|b| b.is_ascii_alphanumeric() || **b == b'-')
+            .count();
+        if len == 0 || !bytes[start].is_ascii_alphabetic() {
+            continue;
+        }
+        let name = &html[start..start + len];
+        // Skip the attributes; a `>` inside quotes does not end the tag.
+        let mut quote = None;
+        i = start + len;
+        while i < bytes.len() {
+            match (quote, bytes[i]) {
+                (None, b'>') => break,
+                (None, q @ (b'"' | b'\'')) => quote = Some(q),
+                (Some(q), c) if c == q => quote = None,
+                _ => (),
+            }
+            i += 1;
+        }
+        i = (i + 1).min(bytes.len());
+        let lower = name.to_ascii_lowercase();
+        if closing {
+            if let Some(from) = open.iter().rposition(|n| *n == lower) {
+                open.truncate(from);
+            }
+        } else if RAW.contains(&lower.as_str()) {
+            match after(i, &format!("</{lower}")) {
+                Some(end) => i = end,
+                None => break, // the rest of the page is text
+            }
+        } else if let Some(end) = Some(lower.as_str())
+            .filter(|n| matches!(*n, "svg" | "math") && !unclosed.iter().any(|u| u == n))
+            .and_then(|n| {
+                let end = after(i, &format!("</{n}"));
+                if end.is_none() {
+                    unclosed.push(n.to_owned()); // do not search to the end again
+                }
+                end
+            })
+        {
+            i = end; // drawings are dropped anyway; their self-closing tags must not count
+        } else if !FLAT.contains(&lower.as_str()) {
+            if open.len() >= MAX_DEPTH {
+                return &html[..at];
+            }
+            open.push(lower);
+        }
+    }
+    html
+}
+
 /// Elements that never carry reading content.
 const DROP: [&str; 14] = [
     "script", "style", "noscript", "template", "head", "nav", "aside", "form", "footer", "svg",
@@ -73,13 +163,16 @@ impl Out {
         }
     }
 
-    fn render(&mut self, node: &NodeRef) {
+    fn render(&mut self, node: &NodeRef, depth: usize) {
         if node.is_text() {
             self.inline(&node.text());
             return;
         }
+        if depth > MAX_DEPTH + 8 {
+            return; // html and body wrap the cut-off document
+        }
         let Some(name) = node.node_name() else {
-            return self.children(node); // the document itself
+            return self.children(node, depth); // the document itself
         };
         let name = &*name;
         if DROP.contains(&name) || node.has_attr("hidden") {
@@ -88,14 +181,14 @@ impl Out {
         match name {
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.flush("", "\n\n");
-                self.children(node);
+                self.children(node, depth);
                 let level = usize::from(name.as_bytes()[1] - b'0');
                 self.flush(&format!("{} ", "#".repeat(level)), "\n\n");
             }
             "ul" | "ol" => {
                 self.flush("", self.gap());
                 self.lists.push((name == "ol").then_some(1));
-                self.children(node);
+                self.children(node, depth);
                 self.lists.pop();
                 if self.lists.is_empty() {
                     self.text.push('\n');
@@ -112,7 +205,7 @@ impl Out {
                     _ => "- ".to_owned(),
                 };
                 self.item = format!("{indent}{marker}");
-                self.children(node);
+                self.children(node, depth);
                 self.flush("", "\n");
                 self.item.clear();
             }
@@ -131,32 +224,32 @@ impl Out {
                 if !self.line.is_empty() {
                     self.line.push_str(" | ");
                 }
-                self.children(node);
+                self.children(node, depth);
             }
             "blockquote" => {
                 self.flush("", "\n\n");
-                self.children(node);
+                self.children(node, depth);
                 self.flush("> ", "\n\n");
             }
             _ if BLOCKS.contains(&name) => {
                 self.flush("", "\n\n");
-                self.children(node);
+                self.children(node, depth);
                 self.flush("", "\n\n");
             }
-            _ => self.children(node),
+            _ => self.children(node, depth),
         }
     }
 
-    fn children(&mut self, node: &NodeRef) {
+    fn children(&mut self, node: &NodeRef, depth: usize) {
         for child in node.children_it(false) {
-            self.render(&child);
+            self.render(&child, depth + 1);
         }
     }
 }
 
 /// The page title (`og:title`, else `<title>`) and the readable text as Markdown.
 pub(super) fn to_markdown(html: &str) -> (Option<String>, String) {
-    let doc = Document::from(html);
+    let doc = Document::from(shallow(html));
     let og = doc
         .select(r#"meta[property="og:title"]"#)
         .attr("content")
@@ -178,7 +271,7 @@ pub(super) fn to_markdown(html: &str) -> (Option<String>, String) {
                 header.remove_from_parent();
             }
         }
-        out.render(&root);
+        out.render(&root, 0);
     }
     out.flush("", "\n\n");
     (title, out.text.trim().to_owned())
@@ -231,6 +324,77 @@ mod tests {
              <blockquote>quoted <br>line</blockquote><p hidden>secret</p><div>x<div>y</div></div></body>",
         );
         assert_eq!(md, "A | B & C\n\n1 | 2\n\n> quoted\nline\n\nx\n\ny");
+    }
+
+    /// Runs on a stack a quarter of a blocking thread's 2 MB, where recursion would abort.
+    fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new()
+            .stack_size(512 * 1024)
+            .spawn(f)
+            .unwrap()
+            .join()
+            .expect("no stack overflow or panic")
+    }
+
+    #[test]
+    fn extreme_nesting_is_cut_off_quickly_without_overflowing_the_stack() {
+        let start = std::time::Instant::now();
+        let results = on_small_stack(|| {
+            let n = 50_000;
+            let nested = |open: &str, close: &str| {
+                format!("<body><p>top</p>{}deep{}", open.repeat(n), close.repeat(n))
+            };
+            [
+                nested("<div>", "</div>"),
+                nested("<div/>", ""),
+                nested("<span><b>", ""),
+                nested("<ul><li>", ""),
+                // Stray end tags must not make room for more depth.
+                format!("<p>top</p>{}", "<div></b>".repeat(n)),
+                format!("<p>top</p><svg>{}", "<div>".repeat(n)),
+                format!("<p>top</p>{}", "<svg><math>".repeat(n)),
+                format!("<p>top</p>{}", "<title>".repeat(n)),
+            ]
+            .map(|html| to_markdown(&html).1)
+        });
+        for md in results {
+            assert!(md.starts_with("top"), "{md}");
+            assert!(!md.contains("deep"));
+        }
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn shallow_counts_real_nesting_only() {
+        let deep = |n: usize| format!("{}x{}", "<div>".repeat(n), "</div>".repeat(n));
+        assert_eq!(shallow(&deep(MAX_DEPTH)), deep(MAX_DEPTH));
+        assert!(shallow(&deep(MAX_DEPTH + 1)).len() < deep(MAX_DEPTH + 1).len());
+        // Things that are not open elements: void and self-closing tags, siblings, comments,
+        // script text, attribute values, drawings and implied closes.
+        let flat = [
+            "<br>".repeat(1000),
+            "<p>a".repeat(1000),
+            "<li>a".repeat(1000),
+            "<div>a</div>".repeat(1000),
+            format!("<!-- {} -->", "<div>".repeat(1000)),
+            format!("<script>{}</script>", "i<n;<b ".repeat(1000)),
+            format!("<a title=\"{}\">x</a>", "<div>".repeat(1000)),
+            format!("<svg>{}</svg>", "<path/>".repeat(1000)),
+        ];
+        for html in flat {
+            assert_eq!(shallow(&html), html);
+        }
+        // Unterminated tails and multi-byte text never panic.
+        for html in [
+            "<",
+            "<di",
+            "<div class=\"x",
+            "<!-- x",
+            "<script>é",
+            "<é<div>é</div",
+        ] {
+            assert_eq!(shallow(html), html);
+        }
     }
 
     #[test]
