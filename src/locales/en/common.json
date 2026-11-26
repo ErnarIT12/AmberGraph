@@ -723,6 +723,23 @@
         "perfect": "Every answer was right.",
         "retry": "Retry wrong ones",
         "restart": "Start over"
+      },
+      "cards": {
+        "position": "{{current}} of {{total}}",
+        "tally": "{{know}} known, {{again}} to repeat",
+        "front": "Front",
+        "back": "Back",
+        "prev": "Previous card",
+        "next": "Next card",
+        "know": "Know",
+        "again": "Again",
+        "keep": "Keep in reviews",
+        "kept": "Kept in reviews",
+        "add_one": "Add {{count}} card to reviews",
+        "add_other": "Add {{count}} cards to reviews",
+        "added_one": "{{count}} card added to your reviews",
+        "added_other": "{{count}} cards added to your reviews",
+        "hint": "Space flips the card. Left and right arrows move between cards."
       }
     }
   }
