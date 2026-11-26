@@ -1,8 +1,9 @@
-import { render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/i18n';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import { useLibraryStore } from '@/store/library';
+import { AddLinkField } from './AddLinkField';
 import { ImportStatus } from './ImportStatus';
 import { NoteReader } from './NoteReader';
 import { Snippet } from './Snippet';
@@ -42,7 +43,7 @@ describe('ImportStatus', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       '2 imported · 1 already in library · 1 failed',
     );
-    expect(screen.getByText(/scan\.pdf: This PDF has no text layer/)).toBeInTheDocument();
+    expect(screen.getByText(/scan\.pdf: No text found/)).toBeInTheDocument();
   });
 
   it('offers Open Library only after something landed in the library', () => {
@@ -64,7 +65,7 @@ describe('ImportStatus rejected items', () => {
     useLibraryStore.setState({ rejected: 1 });
     const { rerender } = render(<ImportStatus />, { wrapper: TooltipProvider });
     expect(screen.getByRole('status')).toHaveTextContent(
-      '1 file skipped: only PDF, Markdown and text files can be imported',
+      '1 file skipped: only PDF, Word, PowerPoint, Markdown and text files can be imported',
     );
     useLibraryStore.setState({ rejected: 2 });
     rerender(<ImportStatus />);
@@ -84,7 +85,9 @@ describe('SkippedBanner', () => {
     );
     expect(screen.getByText('2 files were skipped')).toBeInTheDocument();
     expect(screen.getByText('notes/a.md')).toBeInTheDocument();
-    expect(screen.getByText('The file is larger than 50 MB.')).toBeInTheDocument();
+    expect(
+      screen.getByText('The file or page is too large (files up to 50 MB, web pages up to 5 MB).'),
+    ).toBeInTheDocument();
   });
 });
 
@@ -102,5 +105,41 @@ describe('NoteReader', () => {
     expect(article).not.toHaveTextContent('id: x');
     expect(article).toHaveTextContent('Первая строка 😀 и вторая');
     expect(article.querySelector('mark')?.textContent).toBe('😀');
+  });
+});
+
+describe('AddLinkField', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const submit = async (field: HTMLElement, value: string) => {
+    fireEvent.change(field, { target: { value } });
+    fireEvent.submit(field.closest('form') as HTMLFormElement);
+    await act(() => Promise.resolve());
+  };
+
+  it('rejects an address that is not http(s) without calling the backend', async () => {
+    const importUrl = vi.spyOn(useLibraryStore.getState(), 'importUrl').mockResolvedValue(true);
+    render(<AddLinkField />);
+    const field = screen.getByRole('textbox', { name: 'Web link' });
+    expect(screen.getByRole('button', { name: 'Add link' })).toBeDisabled();
+
+    await submit(field, 'ftp://example.com');
+    expect(screen.getByRole('alert')).toHaveTextContent('starts with http:// or https://');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(importUrl).not.toHaveBeenCalled();
+
+    await submit(field, ' https://example.com/lesson ');
+    expect(importUrl).toHaveBeenCalledWith('https://example.com/lesson');
+    expect(field).toHaveValue('');
+    expect(field).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('keeps the address when the import fails, and says what leaves the device', async () => {
+    vi.spyOn(useLibraryStore.getState(), 'importUrl').mockResolvedValue(false);
+    render(<AddLinkField />);
+    expect(screen.getByText(/Nothing else is sent/)).toBeInTheDocument();
+    const field = screen.getByRole('textbox', { name: 'Web link' });
+    await submit(field, 'https://example.com/x');
+    expect(field).toHaveValue('https://example.com/x');
   });
 });

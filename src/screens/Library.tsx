@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { HardDrive, Upload } from 'lucide-react';
+import { HardDrive, Link, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Page } from '@/components/shell/Page';
 import { PageHeader } from '@/components/shell/PageHeader';
@@ -10,6 +10,7 @@ import { isDemo } from '@/lib/demo';
 import { DEMO_SOURCES } from '@/lib/demoData';
 import { useFileDrop } from '@/lib/useFileDrop';
 import { useLibraryStore } from '@/store/library';
+import { AddLinkField } from './library/AddLinkField';
 import { DocumentList, SearchResults } from './library/DocumentList';
 import { ImportStatus } from './library/ImportStatus';
 import { LibraryGrid, LibraryList } from './library/LibraryItems';
@@ -57,6 +58,7 @@ interface LibraryHomeProps {
 function LibraryHome({ demo, text, onTextChange }: LibraryHomeProps) {
   const { t } = useTranslation();
   const [view, setView] = useState<LibraryView>('list');
+  const [linking, setLinking] = useState(false);
   const documents = useLibraryStore((s) => s.documents);
   const skipped = useLibraryStore((s) => s.skipped);
   const searching = useLibraryStore((s) => s.hits !== null);
@@ -93,6 +95,16 @@ function LibraryHome({ demo, text, onTextChange }: LibraryHomeProps) {
     </ToolbarButton>
   );
 
+  const linkButton = (
+    <ToolbarButton
+      onClick={() => setLinking((open) => !open)}
+      aria-expanded={linking}
+      icon={<Link size={14} strokeWidth={1.6} aria-hidden="true" />}
+    >
+      {t('import.link.open')}
+    </ToolbarButton>
+  );
+
   if (demo) {
     return (
       <Page width="wide">
@@ -114,6 +126,7 @@ function LibraryHome({ demo, text, onTextChange }: LibraryHomeProps) {
     <Page width="wide">
       <ToolbarActions>
         {hasDocuments && <SearchField ref={searchRef} value={text} onChange={onTextChange} />}
+        {hasDocuments && linkButton}
         {importButton}
       </ToolbarActions>
       <PageHeader
@@ -127,6 +140,7 @@ function LibraryHome({ demo, text, onTextChange }: LibraryHomeProps) {
       {!hasDocuments && loaded && (
         <>
           <DropZone dragging={dragging} onImport={pick} className="min-h-56">
+            <AddLinkField />
             <ImportStatus />
           </DropZone>
           <p className="mt-4 flex items-center gap-2 text-callout text-fg-muted">
@@ -138,6 +152,11 @@ function LibraryHome({ demo, text, onTextChange }: LibraryHomeProps) {
       {hasDocuments && (
         <>
           {dragging && <DropZone dragging onImport={pick} className="mb-6 min-h-32" />}
+          {linking && (
+            <div className="mb-4">
+              <AddLinkField autoFocus />
+            </div>
+          )}
           <ImportStatus align="start" className="mb-4 empty:hidden" />
           {searching ? <SearchSection /> : <DocumentList documents={documents} />}
         </>

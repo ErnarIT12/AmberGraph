@@ -1,23 +1,16 @@
-import { File, FileText, Plus, Type, X } from 'lucide-react';
-import { useEffect, useState, type ComponentType } from 'react';
-import type { LucideProps } from 'lucide-react';
+import { File, Plus, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
-import type { LibraryDocument } from '@/lib/api/library';
 import type { Notebook } from '@/lib/api/notebooks';
 import { isDemo } from '@/lib/demo';
 import { useLibraryStore } from '@/store/library';
 import { useNotebooksStore } from '@/store/notebooks';
+import { KIND_ICONS } from '../library/kindIcons';
 import { AddSourcesSheet } from './AddSourcesSheet';
 import { SearchStatus } from './SearchStatus';
-
-const KIND_ICONS: Record<LibraryDocument['kind'], ComponentType<LucideProps>> = {
-  pdf: File,
-  md: FileText,
-  txt: Type,
-};
 
 /** The notebook's sources: open one in the Library, or take it out of the notebook. */
 export function SourcesPane({ notebook }: { notebook: Notebook }) {

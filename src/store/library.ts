@@ -4,6 +4,7 @@ import { toErrorCode, type ErrorCode } from '@/lib/api/errors';
 import {
   getVault,
   importFiles,
+  importUrl as importPage,
   listDocuments,
   listSkipped,
   readNote,
@@ -71,6 +72,8 @@ interface LibraryState {
   note: OpenNote | null;
   load: () => Promise<void>;
   importPaths: (paths: string[], rejected?: number) => Promise<void>;
+  /** Resolves true when the page is now in the library. */
+  importUrl: (url: string) => Promise<boolean>;
   pickAndImport: () => Promise<void>;
   changeVault: () => Promise<void>;
   search: (query: string) => Promise<void>;
@@ -142,6 +145,33 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
         set({ lastImport: summarizeImport(results ?? []) });
       } catch (error) {
         set({ importError: toErrorCode(error) });
+      } finally {
+        set({ importing: false });
+      }
+    },
+
+    importUrl: async (url) => {
+      if (get().importing) return false;
+      if (!isTauri()) {
+        set({ unavailable: true, lastImport: null, importError: null });
+        return false;
+      }
+      set({
+        unavailable: false,
+        lastImport: null,
+        importError: null,
+        rejected: 0,
+        importing: true,
+      });
+      try {
+        const result = await importPage(url);
+        await refreshIndex();
+        const summary = summarizeImport(result ? [result] : []);
+        set({ lastImport: summary });
+        return summary.imported + summary.existing > 0;
+      } catch (error) {
+        set({ importError: toErrorCode(error) });
+        return false;
       } finally {
         set({ importing: false });
       }

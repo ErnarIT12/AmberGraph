@@ -4,6 +4,8 @@ export interface FakeOptions {
   /** Notes already in the library when the app starts. */
   skipped?: Array<{ path: string; error: string }>;
   seeded?: boolean;
+  /** A Word and a PowerPoint file can be imported (/Users/demo/Course/lecture.docx and deck.pptx). */
+  formats?: boolean;
   /** The AI commands. Omit for a fresh install with nothing connected. */
   ai?: {
     /** Providers that already have a key (or, for local ones, answered once). */
@@ -157,6 +159,21 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         text: NOTE_BIO,
         source: '/Users/demo/Course/photosynthesis.md',
       });
+    }
+    if (opts.formats) {
+      for (const [id, kind, title] of [
+        ['word', 'docx', 'Lecture 3'],
+        ['deck', 'pptx', 'Cell biology'],
+      ]) {
+        catalogue.push({
+          id,
+          title,
+          path: `Sources/${id}.md`,
+          kind,
+          text: `---\nid: ${id}\ntitle: ${title}\nkind: ${kind}\n---\n# ${title}\n`,
+          source: `/Users/demo/Course/${id === 'word' ? 'lecture.docx' : 'deck.pptx'}`,
+        });
+      }
     }
     let documents = opts.seeded ? [...catalogue] : [];
     let vault = '/Users/demo/Documents/Amber';
@@ -1086,6 +1103,29 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
             if (!existing) documents = [...documents, doc];
             return { path, status: existing ? 'existing' : 'imported', document_id: doc.id };
           });
+        }
+        case 'import_url': {
+          const url = String(args.url);
+          if (/localhost|127\.0\.0\.1/.test(url)) {
+            return { path: url, status: 'failed', error: 'invalid_url' };
+          }
+          const id = `web-${url.replace(/\W+/g, '-')}`;
+          const existing = documents.some((d) => d.id === id);
+          if (!existing) {
+            const title = 'Example article';
+            documents = [
+              ...documents,
+              {
+                id,
+                title,
+                path: `Sources/${id}.md`,
+                kind: 'web',
+                text: `---\nid: ${id}\ntitle: ${title}\nsource_url: ${url}\nkind: web\n---\nText.\n`,
+                source: url,
+              },
+            ];
+          }
+          return { path: url, status: existing ? 'existing' : 'imported', document_id: id };
         }
         case 'search': {
           const query = String(args.query).toLowerCase();

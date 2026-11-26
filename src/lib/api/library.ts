@@ -10,6 +10,9 @@ export type LibraryError =
   | 'too_large'
   | 'invalid_text'
   | 'invalid_pdf'
+  | 'invalid_document'
+  | 'invalid_url'
+  | 'fetch'
   | 'no_text'
   | 'invalid_note'
   | 'conflicting_id'
@@ -23,7 +26,7 @@ export interface LibraryDocument {
   id: string;
   title: string;
   path: string;
-  kind: 'md' | 'txt' | 'pdf';
+  kind: 'md' | 'txt' | 'pdf' | 'docx' | 'pptx' | 'web';
 }
 
 export type ImportResult = { path: string } & (
@@ -56,6 +59,8 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T | n
 export const getVault = () => call<string>('get_vault');
 export const setVault = (path: string) => call<string>('set_vault', { path });
 export const importFiles = (paths: string[]) => call<ImportResult[]>('import_files', { paths });
+/** Downloads a web page and saves it as a source. Failures come back inline, like files. */
+export const importUrl = (url: string) => call<ImportResult>('import_url', { url });
 export const listDocuments = () => call<LibraryDocument[]>('list_documents');
 export const search = (query: string, limit = 20) => call<SearchHit[]>('search', { query, limit });
 export const rebuildIndex = () => call<SkippedNote[]>('rebuild_index');

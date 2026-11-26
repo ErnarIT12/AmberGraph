@@ -13,7 +13,9 @@ describe('App', () => {
     expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeInTheDocument();
     expect(screen.getByRole('complementary', { name: 'Sidebar' })).toBeInTheDocument();
     expect(
-      screen.getByRole('group', { name: /drop pdfs, notes or text files here/i }),
+      screen.getByRole('group', {
+        name: /drop pdf, word, powerpoint, markdown or text files here/i,
+      }),
     ).toBeVisible();
     expect(screen.getByRole('button', { name: /connect an ai model in settings/i })).toBeVisible();
     expect(screen.queryByText(/due today/i)).not.toBeInTheDocument();
@@ -29,7 +31,7 @@ describe('App', () => {
 
   it('shows the same note when a file is dropped', () => {
     render(<App />);
-    const zone = screen.getByRole('group', { name: /drop pdfs/i });
+    const zone = screen.getByRole('group', { name: /drop pdf, word/i });
     fireEvent.drop(zone, { dataTransfer: { files: [] } });
     expect(screen.getByRole('status')).toHaveTextContent('Import works in the desktop app');
   });

@@ -57,7 +57,7 @@ export function DropZone({ dragging = false, onImport, children, className }: Dr
         {t('import.action')}
       </Button>
       <div
-        className="flex w-full flex-col items-center"
+        className="flex w-full flex-col items-center gap-3"
         onClick={(event) => event.stopPropagation()}
       >
         {children}

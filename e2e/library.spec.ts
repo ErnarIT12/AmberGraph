@@ -14,7 +14,7 @@ test('Import… lists the picked documents with kind and path', async ({ page })
   await start(page);
   await nav(page, 'Library').click();
   await expect(
-    page.getByRole('group', { name: 'Drop PDFs, notes or text files here' }),
+    page.getByRole('group', { name: 'Drop PDF, Word, PowerPoint, Markdown or text files here' }),
   ).toBeVisible();
 
   await page.getByRole('banner').getByRole('button', { name: 'Import…' }).click();
@@ -34,7 +34,9 @@ test('Import… lists the picked documents with kind and path', async ({ page })
 test('dropping files imports the supported ones and reports failures', async ({ page }) => {
   await start(page);
   await nav(page, 'Library').click();
-  const zone = page.getByRole('group', { name: 'Drop PDFs, notes or text files here' });
+  const zone = page.getByRole('group', {
+    name: 'Drop PDF, Word, PowerPoint, Markdown or text files here',
+  });
   await expect(page.getByRole('main')).toBeVisible();
 
   await emitNative(page, 'tauri://drag-enter', {
@@ -44,15 +46,15 @@ test('dropping files imports the supported ones and reports failures', async ({ 
   await expect(zone).toHaveClass(/border-accent/);
 
   await emitNative(page, 'tauri://drag-drop', {
-    paths: ['/Users/demo/Course/calculus.md', '/Users/demo/Course/scan.pdf', '/x/skip.docx'],
+    paths: ['/Users/demo/Course/calculus.md', '/Users/demo/Course/scan.pdf', '/x/skip.zip'],
     position: { x: 1, y: 1 },
   });
   await expect(page.getByRole('status')).toContainText('1 imported · 1 failed');
   await expect(page.getByRole('status')).toContainText(
-    '1 file skipped: only PDF, Markdown and text files can be imported',
+    '1 file skipped: only PDF, Word, PowerPoint, Markdown and text files can be imported',
   );
   await page.getByText('Details').click();
-  await expect(page.getByText('scan.pdf: This PDF has no text layer')).toBeVisible();
+  await expect(page.getByText('scan.pdf: No text found')).toBeVisible();
   const imports = await callsTo(page, 'import_files');
   expect(imports).toEqual([
     { paths: ['/Users/demo/Course/calculus.md', '/Users/demo/Course/scan.pdf'] },
@@ -135,7 +137,9 @@ test('skipped notes show a banner with a disclosure of paths and reasons', async
   await banner.click();
   await expect(page.getByText('Inbox/broken.md')).toBeVisible();
   await expect(page.getByText('The file isn’t valid UTF-8 text.')).toBeVisible();
-  await expect(page.getByText('The file is larger than 50 MB.')).toBeVisible();
+  await expect(
+    page.getByText('The file or page is too large (files up to 50 MB, web pages up to 5 MB).'),
+  ).toBeVisible();
 });
 
 test('Today imports for real and links to the Library', async ({ page }) => {
@@ -190,4 +194,67 @@ test('the Library still shows demo data with ?demo=1', async ({ page }) => {
   await nav(page, 'Library').click();
   await expect(page.getByRole('table')).toBeVisible();
   await expect(page.getByRole('row')).toHaveCount(7);
+});
+
+test('a web link is validated, imported once and shown with the Web page kind', async ({
+  page,
+}) => {
+  await start(page);
+  await nav(page, 'Library').click();
+  const zone = page.getByRole('group', { name: /Drop PDF, Word/ });
+  const field = zone.getByRole('textbox', { name: 'Web link' });
+  await expect(zone.getByText('Nothing else is sent')).toBeVisible();
+
+  await field.fill('example.com/article');
+  await zone.getByRole('button', { name: 'Add link' }).click();
+  await expect(zone.getByRole('alert')).toContainText('starts with http:// or https://');
+  expect(await callsTo(page, 'import_url')).toEqual([]);
+
+  await field.fill('https://example.com/article');
+  await field.press('Enter');
+  await expect(page.getByRole('status')).toContainText('1 imported');
+  const rows = page.getByRole('main').getByRole('listitem');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Example article');
+  await expect(rows.first()).toContainText('Web page');
+
+  // With documents, the toolbar opens the same field.
+  await page.getByRole('banner').getByRole('button', { name: 'Add link…' }).click();
+  const second = page.getByRole('textbox', { name: 'Web link' });
+  await expect(second).toBeFocused();
+  await second.fill('https://example.com/article');
+  await page.getByRole('button', { name: 'Add link', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('1 already in library');
+
+  await second.fill('http://localhost:3000/private');
+  await second.press('Enter');
+  await expect(page.getByRole('status')).toContainText('1 failed');
+  await page.getByText('Details').click();
+  await expect(
+    page.getByText('http://localhost:3000/private: This address can’t be used'),
+  ).toBeVisible();
+  expect(await callsTo(page, 'import_url')).toEqual([
+    { url: 'https://example.com/article' },
+    { url: 'https://example.com/article' },
+    { url: 'http://localhost:3000/private' },
+  ]);
+});
+
+test('dropping Word and PowerPoint files imports them with their own kinds', async ({ page }) => {
+  await start(page, { formats: true });
+  await nav(page, 'Library').click();
+  await expect(page.getByRole('main')).toBeVisible();
+
+  await emitNative(page, 'tauri://drag-drop', {
+    paths: ['/Users/demo/Course/lecture.docx', '/Users/demo/Course/deck.pptx'],
+    position: { x: 1, y: 1 },
+  });
+  await expect(page.getByRole('status')).toContainText('2 imported');
+  const rows = page.getByRole('main').getByRole('listitem');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: 'Lecture 3' })).toContainText('Word document');
+  await expect(rows.filter({ hasText: 'Cell biology' })).toContainText('PowerPoint presentation');
+  expect(await callsTo(page, 'import_files')).toEqual([
+    { paths: ['/Users/demo/Course/lecture.docx', '/Users/demo/Course/deck.pptx'] },
+  ]);
 });

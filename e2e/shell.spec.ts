@@ -106,7 +106,9 @@ test('dropping a file or pressing Import… shows the inline note outside the de
 
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  const zone = page.getByRole('group', { name: 'Drop PDFs, notes or text files here' });
+  const zone = page.getByRole('group', {
+    name: 'Drop PDF, Word, PowerPoint, Markdown or text files here',
+  });
   await zone.dispatchEvent('drop');
   await expect(note).toBeVisible();
 });

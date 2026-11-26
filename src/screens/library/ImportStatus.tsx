@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/cn';
-import { baseName } from '@/lib/path';
+import { importName } from '@/lib/path';
 import { useLibraryStore } from '@/store/library';
 
 interface ImportStatusProps {
@@ -70,7 +70,7 @@ export function ImportStatus({ onOpenLibrary, align = 'center', className }: Imp
                 <li key={failure.path} className="break-words">
                   <span title={failure.path}>
                     {t('import.failure', {
-                      name: baseName(failure.path),
+                      name: importName(failure.path),
                       reason: t(`library.error.${failure.error}`),
                     })}
                   </span>
