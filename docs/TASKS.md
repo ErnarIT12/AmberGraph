@@ -5,7 +5,7 @@ Lightweight board until GitHub Issues are used. Claim format:
 One owner per file area. Move items between sections as they progress, and tick an item when its PR is merged.
 
 ## Now
-- [ ] Learning session (Recall → Explain → Connect → Retain) on real concepts, with AI check against the source and a self-check fallback (design: `docs/architecture/learning-session.md`) — owner: claude — claude/elegant-wright-r80rdz
+- Nothing in progress. Take the next item from Next.
 
 ## Next
 - [ ] Library follow-ups: FTS snippets get an ellipsis (`…`) when a match starts mid-sentence (Rust `snippet()`); Markdown rendering in the note reader; the reader as its own route — owner: claude —
@@ -18,6 +18,7 @@ One owner per file area. Move items between sections as they progress, and tick 
 - [ ] Mobile
 
 ## Done
+- [x] Learning sessions (Recall → Explain → Connect → Retain): AI check against the source with a hint ladder, self-check without AI, connect questions from the graph, FSRS ratings with intervals, Today and the due badge on real data — claude (#11)
 - [x] Memory graph on real concepts: learning-path layout, FSRS colours, detail panel with Open passage, list view — claude (#10)
 - [x] Vendored skills: impeccable (trimmed, no engine), ui-ux-pro-max, ponytail — claude (#9)
 - [x] Concept extraction: suggestions from the default model with verified quotes, review next to the source, concepts as Markdown files with Obsidian links — claude (#8)
