@@ -258,7 +258,7 @@ pub(super) fn known_titles(run: &[Candidate], existing: &[Concept]) -> Vec<Strin
 // ---- asking the model --------------------------------------------------------------------
 
 /// Why a part ended without an answer.
-pub(super) enum Stop {
+pub(crate) enum Stop {
     Cancelled,
     Failed(Error),
 }
@@ -285,7 +285,7 @@ fn fatal(error: &Error) -> bool {
     )
 }
 
-pub(super) struct Model<'a> {
+pub(crate) struct Model<'a> {
     pub engine: &'a Arc<Engine>,
     pub system: &'a str,
     pub provider: &'a str,

@@ -1,18 +1,10 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/Dialog';
 import { TextField } from '@/components/ui/TextField';
 import { useNotebooksStore } from '@/store/notebooks';
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1.5">
-      <span className="text-callout font-medium text-fg">{label}</span>
-      {children}
-    </label>
-  );
-}
+import { Field } from './Field';
 
 /** Sheet asking for a title, and optionally a goal and an exam date. */
 export function NewNotebookSheet() {

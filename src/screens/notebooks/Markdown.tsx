@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import type { Source } from '@/lib/api/notebooks';
+import { cn } from '@/lib/cn';
 import { CitationChip } from './CitationChip';
 import { parseMarkdown, stripPreferences, type Inline } from './parseMarkdown';
 
@@ -36,11 +37,27 @@ function renderInline(nodes: Inline[], sources: Source[]): ReactNode[] {
   });
 }
 
-/** The tutor's words as React elements: bold, lists, headings, code and `[n]` citation chips. */
-export function Markdown({ text, sources }: { text: string; sources: Source[] }) {
+/**
+ * The tutor's words as React elements: bold, lists, headings, code and `[n]` citation chips.
+ * `reading` sets them as a long read (Literata 16/1.65) instead of chat text.
+ */
+export function Markdown({
+  text,
+  sources,
+  reading = false,
+}: {
+  text: string;
+  sources: Source[];
+  reading?: boolean;
+}) {
   const blocks = parseMarkdown(stripPreferences(text));
   return (
-    <div className="max-w-[68ch] text-body leading-6 text-fg">
+    <div
+      className={cn(
+        'max-w-[68ch] text-fg',
+        reading ? 'font-serif text-reading' : 'text-body leading-6',
+      )}
+    >
       {blocks.map((block, index) => {
         switch (block.type) {
           case 'paragraph':
@@ -51,7 +68,13 @@ export function Markdown({ text, sources }: { text: string; sources: Source[] })
             );
           case 'heading':
             return (
-              <h3 key={index} className="mt-4 text-headline first:mt-0">
+              <h3
+                key={index}
+                className={cn(
+                  'first:mt-0',
+                  reading ? 'mt-6 font-sans text-title3' : 'mt-4 text-headline',
+                )}
+              >
                 {renderInline(block.children, sources)}
               </h3>
             );

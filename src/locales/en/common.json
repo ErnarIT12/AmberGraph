@@ -641,12 +641,42 @@
     },
     "studio": {
       "title": "Studio",
-      "soon": "Coming next",
       "quiz": "Quiz",
       "flashcards": "Flashcards",
       "mindmap": "Mind map",
       "plan": "Study plan",
-      "theory": "Theory notes"
+      "theory": "Theory notes",
+      "desc": {
+        "quiz": "Test yourself with questions",
+        "flashcards": "Cards to flip and review",
+        "mindmap": "Topics as a branching map",
+        "plan": "A day-by-day plan to your exam",
+        "theory": "One topic, explained for you"
+      },
+      "sheet": {
+        "title": {
+          "quiz": "New quiz",
+          "flashcards": "New flashcards",
+          "mindmap": "New mind map",
+          "plan": "New study plan",
+          "theory": "New theory notes"
+        },
+        "topic": "Topic",
+        "topicOptional": "Topic (optional)",
+        "topicAll": "Leave empty to cover all sources",
+        "topicTheory": "What should the notes explain?",
+        "count": {
+          "quiz": "Questions",
+          "flashcards": "Cards"
+        },
+        "generate": "Generate",
+        "noSources": "Add sources first, so there is something to work from."
+      },
+      "generating": "Generating…",
+      "stop": "Stop",
+      "made": "Made in this notebook",
+      "delete": "Delete {{title}}",
+      "back": "Back to chat"
     },
     "error": {
       "unknown": "Something went wrong.",
@@ -655,7 +685,10 @@
       "model": "The search model couldn’t run.",
       "download": "The search model couldn’t be downloaded. Check your connection.",
       "busy": "Another task is already running.",
-      "has_chats": "This notebook still has chats."
+      "has_chats": "This notebook still has chats.",
+      "no_passages": "Nothing to build on yet. Add sources that contain text.",
+      "unreadable_answer": "The model’s answer couldn’t be read. Try again.",
+      "refused": "The model declined to answer."
     },
     "search": {
       "unknown": "Smart search",
@@ -668,6 +701,65 @@
       "downloadingPercent": "Downloading model {{percent}}%",
       "indexing": "Indexing your sources",
       "indexingCount": "Indexing {{done}}/{{total}}"
+    },
+    "item": {
+      "sources": "Sources",
+      "quiz": {
+        "question": "Question",
+        "progress": "{{current}} of {{total}}",
+        "last": "Last result: {{score}} of {{total}}",
+        "options": "Answer options",
+        "answer": "Your answer",
+        "answerPlaceholder": "Write your answer",
+        "check": "Check",
+        "checking": "Checking…",
+        "correct": "Correct",
+        "incorrect": "Not quite",
+        "rightAnswer": "Correct answer",
+        "yourAnswer": "Your answer",
+        "expected": "Expected answer:",
+        "next": "Next question",
+        "finish": "See results",
+        "score": "{{score}} of {{total}} correct",
+        "missed_one": "{{count}} answer to go back to. Retry it while the explanation is fresh.",
+        "missed_other": "{{count}} answers to go back to. Retry them while the explanations are fresh.",
+        "perfect": "Every answer was right.",
+        "retry": "Retry wrong ones",
+        "restart": "Start over"
+      },
+      "cards": {
+        "position": "{{current}} of {{total}}",
+        "tally": "{{know}} known, {{again}} to repeat",
+        "front": "Front",
+        "back": "Back",
+        "prev": "Previous card",
+        "next": "Next card",
+        "know": "Know",
+        "again": "Again",
+        "keep": "Keep in reviews",
+        "kept": "Kept in reviews",
+        "add_one": "Add {{count}} card to reviews",
+        "add_other": "Add {{count}} cards to reviews",
+        "added_one": "{{count}} card added to your reviews",
+        "added_other": "{{count}} cards added to your reviews",
+        "hint": "Space flips the card. Left and right arrows move between cards.",
+        "noCite": "This card has no source, so it can’t be kept."
+      },
+      "map": {
+        "label": "Mind map: {{title}}",
+        "view": "View",
+        "map": "Map",
+        "outline": "Outline",
+        "hint": "Arrow keys move between topics. Enter folds or unfolds a branch."
+      },
+      "plan": {
+        "label": "Study plan by day",
+        "today": "Today",
+        "overdue": "Overdue",
+        "progress": "{{done}} of {{total}}",
+        "ask": "Ask the tutor about today",
+        "askText": "Help me with today's part of my study plan: {{focus}}. Tasks: {{tasks}}"
+      }
     }
   }
 }

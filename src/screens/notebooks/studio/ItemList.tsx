@@ -1,0 +1,56 @@
+import { Trash2 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { IconButton } from '@/components/ui/IconButton';
+import { formatShortDate } from '@/lib/date';
+import { useStudioStore } from '@/store/studio';
+import { KIND_ICONS } from './kinds';
+
+/** What was made in this notebook: open an item, or delete it. */
+export function ItemList() {
+  const { t, i18n } = useTranslation();
+  const items = useStudioStore((s) => s.items);
+  const openId = useStudioStore((s) => s.item?.id);
+  if (items.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-callout font-medium text-fg-muted">{t('notebooks.studio.made')}</h3>
+      <ul className="flex flex-col gap-0.5">
+        {items.map((item) => {
+          const Icon = KIND_ICONS[item.kind];
+          return (
+            <li
+              key={item.id}
+              className="group -mx-2 flex items-center gap-1 rounded-control hover:bg-hover"
+            >
+              <button
+                type="button"
+                aria-current={openId === item.id ? 'true' : undefined}
+                onClick={() => void useStudioStore.getState().open(item.id)}
+                className="focus-ring flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-control px-2 py-1 text-left"
+              >
+                <Icon
+                  size={16}
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                  className="shrink-0 text-fg-muted"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-callout text-fg">{item.title}</span>
+                  <span className="block text-footnote text-fg-muted">
+                    {formatShortDate(new Date(item.created), i18n.language)}
+                  </span>
+                </span>
+              </button>
+              <IconButton
+                label={t('notebooks.studio.delete', { title: item.title })}
+                icon={<Trash2 size={14} strokeWidth={1.6} aria-hidden="true" />}
+                className="mr-1 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                onClick={() => void useStudioStore.getState().remove(item.id)}
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}

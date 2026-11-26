@@ -73,7 +73,14 @@ pub fn run() {
             tutor::chats::list_chats,
             tutor::chats::load_chat,
             tutor::chats::delete_chat,
-            tutor::send::tutor_send
+            tutor::send::tutor_send,
+            tutor::studio::store::list_studio,
+            tutor::studio::store::load_studio_item,
+            tutor::studio::store::delete_studio_item,
+            tutor::studio::store::update_studio_progress,
+            tutor::studio::generate::studio_generate,
+            tutor::studio::keep::keep_flashcards,
+            tutor::studio::keep::check_quiz_answer
         ])
         .run(tauri::generate_context!())
         .expect("error while running Amber");
