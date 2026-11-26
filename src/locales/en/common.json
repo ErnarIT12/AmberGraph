@@ -747,6 +747,14 @@
         "map": "Map",
         "outline": "Outline",
         "hint": "Arrow keys move between topics. Enter folds or unfolds a branch."
+      },
+      "plan": {
+        "label": "Study plan by day",
+        "today": "Today",
+        "overdue": "Overdue",
+        "progress": "{{done}} of {{total}}",
+        "ask": "Ask the tutor about today",
+        "askText": "Help me with today's part of my study plan: {{focus}}. Tasks: {{tasks}}"
       }
     }
   }
