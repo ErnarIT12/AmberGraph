@@ -275,7 +275,7 @@ test('the summary names what was unlocked; Continue runs the next session', asyn
   await expect(weakest).toContainText('Again');
   await expect(nav(page, 'Review')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Start another session' }).click();
   await expect(page.getByText('Concept 1 of 2')).toBeVisible();
   for (let i = 0; i < 2; i++) {
     await check(page, 'correct');
@@ -284,7 +284,9 @@ test('the summary names what was unlocked; Continue runs the next session', asyn
   }
   await expect(heading(page, 'Session finished')).toBeVisible();
   await expect(page.getByText(/^All caught up\. Next review/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Start another session' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(heading(page, 'Today')).toBeVisible();
 });
 
 test('Review shows what is waiting before a session starts', async ({ page }) => {

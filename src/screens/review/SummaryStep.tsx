@@ -10,10 +10,12 @@ export function SummaryStep({
   summary,
   titles,
   onContinue,
+  onDone,
 }: {
   summary: Summary;
   titles: (id: string) => string;
   onContinue: () => void;
+  onDone: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const lines = [
@@ -49,21 +51,25 @@ export function SummaryStep({
           {t('review.summary.unlocked', { list: list.format(summary.unlocked.map(titles)) })}
         </p>
       )}
-      {waiting ? (
-        <div>
-          <Button variant="prominent" size="lg" onClick={onContinue}>
-            {t('review.summary.continue')}
-          </Button>
-        </div>
-      ) : (
+      {!waiting && (
         <p className="text-body text-fg-muted">
-          {t('review.summary.caughtUp')}{' '}
-          {summary.next !== null &&
-            t('review.summary.next', {
-              date: formatShortDate(new Date(summary.next * 1000), i18n.language),
-            })}
+          {summary.next === null
+            ? t('review.summary.caughtUp')
+            : t('review.summary.caughtUpNext', {
+                date: formatShortDate(new Date(summary.next * 1000), i18n.language),
+              })}
         </p>
       )}
+      <div className="flex items-center gap-2">
+        {waiting && (
+          <Button variant="prominent" size="lg" onClick={onContinue}>
+            {t('review.summary.another')}
+          </Button>
+        )}
+        <Button variant={waiting ? 'plain' : 'prominent'} size="lg" onClick={onDone}>
+          {t('review.summary.done')}
+        </Button>
+      </div>
     </div>
   );
 }

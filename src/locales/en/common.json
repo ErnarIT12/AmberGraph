@@ -309,9 +309,10 @@
       "tomorrow_other": "{{count}} concepts come back by tomorrow",
       "weakest": "Weakest this session",
       "unlocked": "Unlocked: {{list}}",
-      "continue": "Continue",
       "caughtUp": "All caught up.",
-      "next": "Next review {{date}}"
+      "another": "Start another session",
+      "done": "Done",
+      "caughtUpNext": "All caught up. Next review {{date}}"
     }
   },
   "graph": {

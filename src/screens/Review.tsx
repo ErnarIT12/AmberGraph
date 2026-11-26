@@ -146,6 +146,7 @@ function Session() {
           summary={summary}
           titles={titleOf}
           onContinue={() => void useSessionStore.getState().start()}
+          onDone={() => useAppStore.getState().navigate('today')}
         />
       ) : (
         <div className="flex flex-col gap-8 pt-2">
