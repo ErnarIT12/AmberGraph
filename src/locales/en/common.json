@@ -641,12 +641,42 @@
     },
     "studio": {
       "title": "Studio",
-      "soon": "Coming next",
       "quiz": "Quiz",
       "flashcards": "Flashcards",
       "mindmap": "Mind map",
       "plan": "Study plan",
-      "theory": "Theory notes"
+      "theory": "Theory notes",
+      "desc": {
+        "quiz": "Test yourself with questions",
+        "flashcards": "Cards to flip and review",
+        "mindmap": "Topics as a branching map",
+        "plan": "A day-by-day plan to your exam",
+        "theory": "One topic, explained for you"
+      },
+      "sheet": {
+        "title": {
+          "quiz": "New quiz",
+          "flashcards": "New flashcards",
+          "mindmap": "New mind map",
+          "plan": "New study plan",
+          "theory": "New theory notes"
+        },
+        "topic": "Topic",
+        "topicOptional": "Topic (optional)",
+        "topicAll": "Leave empty to cover all sources",
+        "topicTheory": "What should the notes explain?",
+        "count": {
+          "quiz": "Questions",
+          "flashcards": "Cards"
+        },
+        "generate": "Generate",
+        "noSources": "Add sources first, so there is something to work from."
+      },
+      "generating": "Generating…",
+      "stop": "Stop",
+      "made": "Made in this notebook",
+      "delete": "Delete {{title}}",
+      "back": "Back to chat"
     },
     "error": {
       "unknown": "Something went wrong.",
