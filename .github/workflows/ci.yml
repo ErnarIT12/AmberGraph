@@ -28,8 +28,14 @@ jobs:
 
   rust:
     runs-on: ubuntu-latest
+    env:
+      # Debug info for candle, tokenizers and Tauri fills the runner's disk; tests don't need it.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - name: Install Tauri Linux dependencies
         run: |
           sudo apt-get update
