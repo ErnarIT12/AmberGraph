@@ -270,7 +270,7 @@
       "yourAnswer": "Your answer"
     },
     "reveal": {
-      "title": "The source",
+      "title": "Check against your source",
       "definition": "Definition",
       "openIn": "Open in Library: {{name}}",
       "open": "Open in Library",

@@ -74,7 +74,7 @@ test('a correct first answer goes to the source, then Retain suggests Good', asy
   await expect(heading(page, 'Derivative')).toBeFocused();
   await expect(page.getByText('Explain it in your own words.')).toBeVisible();
   await check(page, 'It is the rate of change');
-  await expect(heading(page, 'The source')).toBeFocused();
+  await expect(heading(page, 'Check against your source')).toBeFocused();
   await expect(page.getByText('Correct', { exact: true })).toBeVisible();
   await expect(page.getByText('This matches your notes.').first()).toBeVisible();
   await expect(
@@ -117,7 +117,7 @@ test('a partial answer shows a hint above the text area; a retry suggests Hard',
   expect(hintBox.y).toBeLessThan(fieldBox.y);
 
   await check(page, 'the slope of the tangent line at a point');
-  await expect(heading(page, 'The source')).toBeVisible();
+  await expect(heading(page, 'Check against your source')).toBeVisible();
   expect(await callsTo(page, 'check_explanation')).toMatchObject([
     { conceptId: 's-deriv', hints: [] },
     { conceptId: 's-deriv', hints: ['What does the slope at one point look like on the graph?'] },
@@ -131,7 +131,7 @@ test('"I don\'t know" shows the source, asks for one more attempt and suggests A
 }) => {
   await startSession(page);
   await page.getByRole('button', { name: 'I don’t know' }).click();
-  await expect(heading(page, 'The source')).toBeFocused();
+  await expect(heading(page, 'Check against your source')).toBeFocused();
   await expect(page.getByText('Now say it in your own words')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
   await answerBox(page).fill('how fast something changes');
@@ -164,7 +164,7 @@ test('without a model the session is a self-check with no suggestion', async ({ 
   await expect(compare).toBeDisabled();
   await answerBox(page).fill('my own words');
   await compare.click();
-  await expect(heading(page, 'The source')).toBeVisible();
+  await expect(heading(page, 'Check against your source')).toBeVisible();
   await expect(page.getByText('my own words')).toBeVisible();
   await toRetain(page, true);
   await expect(page.getByText(/^Suggested/)).toHaveCount(0);
@@ -184,7 +184,7 @@ test('an AI error falls back to self-check with a one-line notice', async ({ pag
   ).toBeVisible();
   await expect(answerBox(page)).toHaveValue('boom');
   await page.getByRole('button', { name: 'Compare with the source' }).click();
-  await expect(heading(page, 'The source')).toBeVisible();
+  await expect(heading(page, 'Check against your source')).toBeVisible();
 });
 
 test('the connect question marks the answer with text and an icon', async ({ page }) => {
@@ -210,7 +210,7 @@ test('Open in Library leads to the cited passage', async ({ page }) => {
   await expect(heading(page, 'Calculus notes')).toBeVisible();
   await expect(page.locator('mark')).toContainText('The derivative measures how fast');
   await nav(page, 'Review: 2 cards due').click();
-  await expect(heading(page, 'The source')).toBeVisible();
+  await expect(heading(page, 'Check against your source')).toBeVisible();
 });
 
 test('a failed rating can be retried and counts once', async ({ page }) => {

@@ -40,7 +40,10 @@ export function RevealStep({
   const anchors = concept.sources.slice(0, 2);
   return (
     <div className="flex flex-col gap-4">
-      <StepHeading>{t('review.reveal.title')}</StepHeading>
+      <div>
+        <StepHeading>{t('review.reveal.title')}</StepHeading>
+        <p className="mt-1 text-body text-fg-muted">{concept.title}</p>
+      </div>
       {step.check && !step.idk && <Feedback check={step.check} />}
       <div className={shown ? 'grid gap-4 md:grid-cols-2' : 'grid gap-4'}>
         {shown && (
