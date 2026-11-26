@@ -15,9 +15,9 @@ use std::{
 use tokenizers::{PaddingParams, PaddingStrategy, Tokenizer, TruncationParams};
 
 pub const NAME: &str = "multilingual-e5-small";
-const BASE_URL: &str = "https://huggingface.co/intfloat/multilingual-e5-small/resolve/main";
+const BASE_URL: &str = "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3";
 /// Approximate download size (UI hint only; integrity comes from the SHA-256 pins).
-pub const BYTES_TOTAL: u64 = 489_000_000;
+pub const BYTES_TOTAL: u64 = 487_724_985;
 const MAX_TOKENS: usize = 512;
 
 pub struct Pin {
@@ -26,19 +26,19 @@ pub struct Pin {
 }
 
 /// Pinned SHA-256 of every model file. An empty digest is never downloaded (fail closed).
-// TODO(release): fill from the `x-linked-etag` header of each file on huggingface.co.
+// Pinned to revision 614241f6 of intfloat/multilingual-e5-small (LFS oids from the Hub API).
 pub const FILES: [Pin; 3] = [
     Pin {
         name: "config.json",
-        sha256: "",
+        sha256: "69137736cab8b8903a07fe8afaafdda25aac55415a12a55d1bffa9f581abf959",
     },
     Pin {
         name: "tokenizer.json",
-        sha256: "",
+        sha256: "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
     },
     Pin {
         name: "model.safetensors",
-        sha256: "",
+        sha256: "1a55775f53449dac10a2bcbc312469fac40b96d53198c407081a831f81c98477",
     },
 ];
 
