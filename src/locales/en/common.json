@@ -550,5 +550,10 @@
   },
   "info": {
     "browser": "Running in a browser"
+  },
+  "notebooks": {
+    "cite": {
+      "label": "Source {{n}}: {{title}}"
+    }
   }
 }
