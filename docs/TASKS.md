@@ -5,9 +5,13 @@ Lightweight board until GitHub Issues are used. Claim format:
 One owner per file area. Move items between sections as they progress, and tick an item when its PR is merged.
 
 ## Now
-- Nothing in progress. Take the next item from Next.
+- [ ] Hybrid search: local multilingual embeddings + FTS5 fusion (design: `docs/architecture/notebooks.md`) — owner: claude — claude/elegant-wright-r80rdz
+- [ ] Product README in EN/RU/KZ; remove research notes from the repo — owner: claude — claude/elegant-wright-r80rdz
 
 ## Next
+- [ ] Notebooks and the tutor chat with citations — owner: claude —
+- [ ] Studio: quiz, flashcards, mind map, study plan, theory notes — owner: claude —
+- [ ] More formats: DOCX, PPTX, web links — owner: claude —
 - [ ] Library follow-ups: FTS snippets get an ellipsis (`…`) when a match starts mid-sentence (Rust `snippet()`); Markdown rendering in the note reader; the reader as its own route — owner: claude —
 - [ ] Native window material (macOS vibrancy, Windows Mica) in the Tauri shell — owner: claude —
 
