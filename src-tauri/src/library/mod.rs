@@ -1,4 +1,5 @@
 mod embed;
+mod hybrid;
 mod index;
 mod model;
 mod notes;
@@ -130,6 +131,11 @@ fn atomic_write(path: &Path, data: &[u8], replace: bool) -> Result<()> {
 }
 
 impl Library {
+    /// Downloaded embedding models live next to the index, under app-local data.
+    fn models_dir(&self) -> PathBuf {
+        self.cache.with_file_name("models").join(model::NAME)
+    }
+
     fn lock(&self) -> Result<File> {
         ensure_dir(&self.config)?;
         let file = OpenOptions::new()
