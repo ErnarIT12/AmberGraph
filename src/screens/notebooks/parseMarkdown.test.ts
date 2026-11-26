@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseInline, parseMarkdown, stripPreferences } from './markdown';
+import { parseInline, parseMarkdown, stripPreferences } from './parseMarkdown';
 
 describe('parseInline', () => {
   it('finds bold, italic, code and citations', () => {

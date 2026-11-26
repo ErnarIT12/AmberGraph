@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import type { Source } from '@/lib/api/notebooks';
 import { CitationChip } from './CitationChip';
-import { parseMarkdown, stripPreferences, type Inline } from './markdown';
+import { parseMarkdown, stripPreferences, type Inline } from './parseMarkdown';
 
 function renderInline(nodes: Inline[], sources: Source[]): ReactNode[] {
   return nodes.map((node, index) => {
