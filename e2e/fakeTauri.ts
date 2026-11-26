@@ -73,6 +73,8 @@ export interface FakeOptions {
     }>;
     /** The reply stops after its first chunk until `cancel_chat` arrives. */
     hold?: boolean;
+    /** The reply waits before its first chunk until `cancel_chat` arrives. */
+    holdBefore?: boolean;
     /** The first message is refused with this code before anything streams. */
     failWith?: string;
     /** `local`: the default model is Ollama; `none`: no default model. Cloud (Anthropic) otherwise. */
@@ -638,10 +640,14 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       exam_date: string | null;
       sources: string[];
       preferences: string[];
+      notes: string;
       path: string;
     }
     const notebooks: FakeNotebook[] = [];
     const chatsOf: Record<string, FakeChat[]> = {};
+    // Chat ids are 8 hex digits, like the backend's.
+    const chatIdOf = (notebook: number, chat: number) =>
+      `c0de${String(notebook + 1).padStart(2, '0')}${String(chat + 1).padStart(2, '0')}`;
     const passage = (documentId: string, quote: string, n: number) => {
       const doc = catalogue.find((d) => d.id === documentId);
       const start = doc?.text.indexOf(quote) ?? 0;
@@ -669,10 +675,11 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         exam_date: seed.examDays === undefined ? null : dayString(seed.examDays),
         sources: seed.sources ?? [],
         preferences: seed.preferences ?? [],
+        notes: '',
         path: `Notebooks/${seed.title}`,
       });
       chatsOf[id] = (seed.chats ?? []).map((chat, i) => ({
-        id: `${id}-chat-${i + 1}`,
+        id: chatIdOf(index, i),
         title: chat.title,
         created: `2026-11-0${i + 1}T10:00:00Z`,
         turns: chat.turns.map((turn) => ({
@@ -715,7 +722,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       const send = (message: unknown) => callbacks.get(channel.id)?.({ message, index: index++ });
       for (const [i, fraction] of steps.entries()) {
         await new Promise((resolve) => setTimeout(resolve, 60));
-        const done = Math.round(total * fraction);
+        const done = Math.ceil(total * fraction);
         apply(done);
         send({ type: 'progress', done, total });
         if (i === 0) await pauseStep();
@@ -769,20 +776,22 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       let chat = chatsOf[nb.id]?.find((c) => c.id === args.chatId);
       if (!chat) {
         chat = {
-          id: `${nb.id}-chat-${(chatsOf[nb.id]?.length ?? 0) + 1}`,
+          id: chatIdOf(notebooks.indexOf(nb), chatsOf[nb.id]?.length ?? 0),
           title: message.slice(0, 40),
           created: new Date().toISOString(),
           turns: [],
         };
         chatsOf[nb.id] = [...(chatsOf[nb.id] ?? []), chat];
       }
-      chat.turns.push({ role: 'user', text: message, sources: [] });
       const channel = args.onEvent as { id: number };
       let index = 0;
       const send = (event: unknown) =>
         callbacks.get(channel.id)?.({ message: event, index: index++ });
       send({ type: 'sources', items });
       let text = '';
+      while (nx?.holdBefore && !cancelled.has(requestId)) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
       for (const part of parts) {
         await new Promise((resolve) => setTimeout(resolve, 40));
         if (cancelled.has(requestId)) break;
@@ -792,8 +801,13 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
       }
+      // Like the backend: a cancel before the first word saves nothing and rejects.
+      if (!text) throw 'cancelled';
       send({ type: 'done', stop_reason: cancelled.has(requestId) ? 'cancelled' : 'end_turn' });
-      chat.turns.push({ role: 'tutor', text, sources: items });
+      // A saved turn keeps only the passages its text cites.
+      const cited = items.filter((item) => text.includes(`[${item.n}]`));
+      chat.turns.push({ role: 'user', text: message, sources: [] });
+      chat.turns.push({ role: 'tutor', text, sources: cited });
       return { id: chat.id, title: chat.title, created: chat.created };
     };
 
@@ -904,8 +918,9 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         case 'cancel_chat':
           cancelled.add(args.requestId as string);
           return null;
+        // Copies, as if serialised: the app must not share objects with the fake.
         case 'list_notebooks':
-          return notebooks;
+          return notebooks.map((n) => ({ ...n }));
         case 'create_notebook': {
           const nb: FakeNotebook = {
             id: `nb-${notebooks.length + 1}`,
@@ -914,16 +929,17 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
             exam_date: null,
             sources: [],
             preferences: [],
+            notes: '',
             path: `Notebooks/${args.title}`,
           };
           notebooks.push(nb);
-          return nb;
+          return { ...nb };
         }
         case 'update_notebook': {
           const nb = notebooks.find((n) => n.id === args.id);
           if (!nb) throw 'not_found';
           Object.assign(nb, args.patch);
-          return nb;
+          return { ...nb };
         }
         case 'list_chats':
           return (chatsOf[args.notebookId as string] ?? []).map(({ id, title, created }) => ({
@@ -1069,4 +1085,9 @@ export async function callsTo(page: Page, command: string): Promise<unknown[]> {
         .map((call) => call.args),
     command,
   );
+}
+
+/** Lets a paused model download or indexing run take its next step. */
+export async function releaseModel(page: Page) {
+  await page.evaluate(() => (globalThis as unknown as FakeWindow).__fakeRelease?.());
 }

@@ -196,10 +196,10 @@ for (const lang of ['ru', 'kk'] as const) {
   test(`buttons never wrap or overflow in ${lang}`, async ({ page }) => {
     await page.addInitScript((l) => localStorage.setItem('amber.language', l), lang);
     await page.goto('/?demo=1');
-    for (let route = 0; route < 5; route++) {
+    for (let route = 0; route < 6; route++) {
       await page.locator('aside nav button').nth(route).click();
-      for (let section = 0; section < (route === 4 ? 5 : 1); section++) {
-        if (route === 4) await page.locator('main nav button').nth(section).click();
+      for (let section = 0; section < (route === 5 ? 5 : 1); section++) {
+        if (route === 5) await page.locator('main nav button').nth(section).click();
         const problems = await page.locator('main button, header button').evaluateAll((buttons) =>
           buttons
             .filter((b) => b.getBoundingClientRect().width > 0)
