@@ -1,5 +1,6 @@
 // Fails when two tracked code modules differ only by letter case (ignoring the extension).
 // Windows and default macOS file systems ignore case, so './Foo' may load 'foo.ts'.
+/* global console, process */
 import { execSync } from 'node:child_process';
 
 const files = execSync('git ls-files', { encoding: 'utf8' })
