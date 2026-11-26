@@ -8,6 +8,7 @@ import { FlashcardsPlayer } from './FlashcardsPlayer';
 import { MindMap } from './MindMap';
 import { PlanView } from './PlanView';
 import { QuizPlayer } from './QuizPlayer';
+import { TheoryView } from './TheoryView';
 
 /** A studio item in place of the chat; Back returns to the chat, which keeps its state. */
 export function ItemView() {
@@ -52,6 +53,7 @@ export function ItemView() {
         {item.kind === 'flashcards' && <FlashcardsPlayer key={item.id} item={item} />}
         {item.kind === 'mindmap' && <MindMap key={item.id} item={item} />}
         {item.kind === 'plan' && <PlanView key={item.id} item={item} />}
+        {item.kind === 'theory' && <TheoryView key={item.id} item={item} />}
       </div>
     </section>
   );

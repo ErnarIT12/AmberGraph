@@ -69,6 +69,16 @@ describe('Markdown', () => {
     expect(screen.getByText('Not given [7].')).toBeInTheDocument();
   });
 
+  it('sets a long read in the reading face, with chips', () => {
+    const { container } = render(
+      <TooltipProvider>
+        <Markdown reading text={'## Slope\n\nThe tangent [2].'} sources={SOURCES} />
+      </TooltipProvider>,
+    );
+    expect(container.firstElementChild).toHaveClass('font-serif', 'text-reading');
+    expect(screen.getByRole('button', { name: 'Source 2: Calculus notes' })).toBeInTheDocument();
+  });
+
   it('hides the tutor memory note', () => {
     show('Good.\n<preference>likes examples</preference>');
     expect(screen.queryByText(/likes examples/)).toBeNull();
