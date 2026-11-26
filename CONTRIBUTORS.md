@@ -3,7 +3,7 @@
 | Who | GitHub | Role |
 |---|---|---|
 | Ernar | [@ErnarIT12](https://github.com/ErnarIT12) | Founder, product owner, copyright holder |
-| Claude (Anthropic) | — | AI pair programmer: research, documentation, code (credited through `Co-Authored-By` in commits) |
+| Claude (Anthropic) | — | AI pair programmer: documentation, code (credited through `Co-Authored-By` in commits) |
 
 ## Contributing
 
