@@ -43,9 +43,10 @@ test('Today shows what waits, who checks the answers and what is fading', async 
   ).toBeVisible();
   await expect(nav(page, 'Review: 2 cards due')).toBeVisible();
   const fading = page.getByRole('region', { name: 'Fading soon' });
-  await expect(fading.getByRole('listitem')).toHaveCount(3);
+  await expect(fading.getByRole('listitem')).toHaveCount(2);
   await expect(fading.getByRole('listitem').first()).toContainText('Derivative');
-  await expect(fading.getByRole('listitem').first()).toContainText('35%');
+  await expect(fading.getByRole('listitem').first()).toContainText('35% retained');
+  await expect(fading).not.toContainText('Limit');
 });
 
 test('digits typed in the command palette on Retain do not rate', async ({ page }) => {

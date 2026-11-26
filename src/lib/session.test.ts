@@ -96,11 +96,12 @@ describe('buildQueue', () => {
 });
 
 describe('fading and nextDue', () => {
-  it('lists the lowest retrievability among studied concepts', () => {
-    const concepts = [c('a'), c('b'), c('n')];
-    const memory = merge(mem('a', 0.9, 1), mem('b', 0.3, 1));
+  it('lists studied concepts below 90%, the lowest first', () => {
+    const concepts = [c('a'), c('b'), c('n'), c('s'), c('t')];
+    const memory = merge(mem('a', 0.89, 1), mem('b', 0.3, 1), mem('s', 0.9, 1), mem('t', 0.99, 1));
     expect(fading(concepts, memory).map((x) => x.id)).toEqual(['b', 'a']);
     expect(fading(concepts, memory, 1)).toHaveLength(1);
+    expect(fading(concepts, mem('s', 0.95, 1))).toEqual([]);
   });
 
   it('finds the earliest future due time', () => {

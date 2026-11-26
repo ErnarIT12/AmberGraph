@@ -62,7 +62,7 @@ export function TodayReal() {
                   <MemoryDot level={memoryLevel(retention)} />
                   <span className="min-w-0 flex-1 truncate text-body text-fg">{title}</span>
                   <span className="text-callout tabular-nums text-fg-muted">
-                    {Math.round((retention ?? 0) * 100)}%
+                    {t('graph.list.retained', { percent: Math.round((retention ?? 0) * 100) })}
                   </span>
                 </GroupRow>
               );

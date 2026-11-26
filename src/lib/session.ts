@@ -72,10 +72,10 @@ export function buildQueue(concepts: SessionConcept[], memory: Memory, now: numb
   };
 }
 
-/** Studied concepts with the lowest retrievability, for "Fading". */
+/** Studied concepts below 90% retrievability, the lowest first, for "Fading soon". */
 export function fading(concepts: SessionConcept[], memory: Memory, limit = 5): SessionConcept[] {
   return concepts
-    .filter((c) => (memory[c.id]?.reviews ?? 0) > 0 && memory[c.id].retrievability !== null)
+    .filter((c) => (memory[c.id]?.reviews ?? 0) > 0 && (memory[c.id].retrievability ?? 1) < 0.9)
     .sort(
       (a, b) =>
         (memory[a.id].retrievability ?? 1) - (memory[b.id].retrievability ?? 1) ||
