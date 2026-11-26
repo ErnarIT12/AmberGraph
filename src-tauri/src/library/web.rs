@@ -19,30 +19,46 @@ pub(super) struct Page {
     pub plain: bool,
 }
 
-/// Loopback, private, link-local, unique-local, multicast and unspecified addresses are refused.
+/// Only globally routable addresses pass. IPv6 forms that carry an IPv4 address (mapped,
+/// compatible, NAT64, 6to4) are judged by that address; Teredo and local NAT64 are refused.
 pub(super) fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             let o = v4.octets();
-            !(v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || v4.is_broadcast()
-                || v4.is_multicast()
-                || (o[0] == 100 && o[1] & 0xc0 == 64)) // 100.64.0.0/10, carrier-grade NAT
+            !(o[0] == 0 // 0.0.0.0/8
+                || o[0] == 10
+                || (o[0] == 100 && o[1] & 0xc0 == 64) // 100.64.0.0/10, carrier-grade NAT
+                || o[0] == 127
+                || (o[0] == 169 && o[1] == 254)
+                || (o[0] == 172 && o[1] & 0xf0 == 16)
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0) // 192.0.0.0/24
+                || (o[0] == 192 && o[1] == 168)
+                || (o[0] == 198 && o[1] & 0xfe == 18) // 198.18.0.0/15
+                || o[0] >= 224) // multicast, reserved and broadcast
         }
-        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-            Some(v4) => is_public(v4.into()),
-            None => {
-                let first = v6.segments()[0];
-                !(v6.is_loopback()
-                    || v6.is_unspecified()
-                    || v6.is_multicast()
-                    || first & 0xfe00 == 0xfc00 // fc00::/7
-                    || first & 0xffc0 == 0xfe80) // fe80::/10
+        IpAddr::V6(v6) => {
+            let s = v6.segments();
+            let embedded = |a: u16, b: u16| {
+                std::net::Ipv4Addr::from([(a >> 8) as u8, a as u8, (b >> 8) as u8, b as u8])
+            };
+            if let Some(v4) = v6.to_ipv4() {
+                return is_public(v4.into()); // ::ffff:a.b.c.d and ::a.b.c.d
             }
-        },
+            if s[..2] == [0x64, 0xff9b] && s[2..6] == [0; 4] {
+                return is_public(embedded(s[6], s[7]).into()); // NAT64
+            }
+            if s[0] == 0x2002 {
+                return is_public(embedded(s[1], s[2]).into()); // 6to4
+            }
+            !(v6.is_unspecified()
+                || v6.is_loopback()
+                || v6.is_multicast()
+                || (s[0] == 0x64 && s[1] == 0xff9b) // 64:ff9b:1::/48 and the rest of 64:ff9b::/32
+                || (s[0] == 0x2001 && s[1] == 0) // Teredo
+                || s[0] & 0xfe00 == 0xfc00 // fc00::/7
+                || s[0] & 0xffc0 == 0xfe80 // fe80::/10
+                || s[0] & 0xffc0 == 0xfec0) // fec0::/10, site-local
+        }
     }
 }
 
@@ -253,6 +269,16 @@ mod tests {
             "172.32.0.1",
             "2606:4700::1111",
             "::ffff:8.8.8.8",
+            "2001:4860:4860::8888",
+            "64:ff9b::808:808", // NAT64 of 8.8.8.8
+            "2002:808:808::1",  // 6to4 of 8.8.8.8
+            "172.15.255.255",
+            "192.0.1.1",
+            "198.17.255.255",
+            "198.20.0.0",
+            "223.255.255.255",
+            "100.63.255.255",
+            "100.128.0.1",
         ] {
             assert!(is_public(ip.parse().unwrap()), "{ip}");
         }
@@ -275,6 +301,29 @@ mod tests {
             "ff02::1",
             "::ffff:127.0.0.1",
             "::ffff:10.0.0.1",
+            "::ffff:169.254.169.254",
+            "::127.0.0.1", // IPv4-compatible
+            "::10.0.0.1",
+            "::192.168.0.1",
+            "64:ff9b::7f00:1",                      // NAT64 of 127.0.0.1
+            "64:ff9b::a00:1",                       // NAT64 of 10.0.0.1
+            "64:ff9b::a9fe:a9fe",                   // NAT64 of 169.254.169.254
+            "64:ff9b:1::1",                         // local-use NAT64
+            "2002:7f00:1::1",                       // 6to4 of 127.0.0.1
+            "2002:a00:1::1",                        // 6to4 of 10.0.0.1
+            "2002:c0a8:101::1",                     // 6to4 of 192.168.1.1
+            "2002:a9fe:a9fe::1",                    // 6to4 of 169.254.169.254
+            "2001:0:4136:e378:8000:63bf:3fff:fdd2", // Teredo
+            "fec0::1",
+            "0.1.2.3",
+            "0.255.255.255",
+            "192.0.0.1",
+            "192.0.0.255",
+            "198.18.0.1",
+            "198.19.255.255",
+            "240.0.0.1",
+            "255.255.255.254",
+            "255.255.255.255",
         ] {
             assert!(!is_public(ip.parse().unwrap()), "{ip}");
         }
@@ -312,6 +361,12 @@ mod tests {
             "http://[::1]/",
             "http://[fc00::1]/",
             "http://[::ffff:127.0.0.1]/",
+            "http://[::127.0.0.1]/",
+            "http://[64:ff9b::7f00:1]/",
+            "http://[2002:7f00:1::1]/",
+            "http://[fec0::1]/",
+            "http://198.18.0.1/",
+            "http://240.0.0.1/",
         ] {
             assert_eq!(parse_url(bad, true).err(), Some(Error::InvalidUrl), "{bad}");
         }
