@@ -4,14 +4,14 @@ import { PageHeader } from '@/components/shell/PageHeader';
 import { formatToday } from '@/lib/date';
 import { isDemo } from '@/lib/demo';
 import { TodayDemo } from './today/TodayDemo';
-import { TodayEmpty } from './today/TodayEmpty';
+import { TodayReal } from './today/TodayReal';
 
 export function Today() {
   const { t, i18n } = useTranslation();
   return (
     <Page>
       <PageHeader title={t('nav.today')} subtitle={formatToday(new Date(), i18n.language)} />
-      {isDemo() ? <TodayDemo /> : <TodayEmpty />}
+      {isDemo() ? <TodayDemo /> : <TodayReal />}
     </Page>
   );
 }

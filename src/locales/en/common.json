@@ -92,6 +92,16 @@
     },
     "fading": {
       "title": "Fading soon"
+    },
+    "session": {
+      "due": "{{n}} to review",
+      "fresh": "{{n}} new",
+      "start": "Start session",
+      "cloud": "Answers are checked by {{provider}} · {{model}}",
+      "local": "The model runs on this device",
+      "none": "Self-check: no AI model set",
+      "caughtUp": "All caught up",
+      "next": "Next review {{date}}"
     }
   },
   "library": {
@@ -222,6 +232,78 @@
       "hard": "Hard",
       "good": "Good",
       "easy": "Easy"
+    },
+    "progress": "Concept {{current}} of {{total}}",
+    "end": "End session",
+    "stepsLabel": "Steps",
+    "steps": {
+      "recall": "Recall",
+      "explain": "Explain",
+      "connect": "Connect",
+      "retain": "Retain",
+      "done": "done",
+      "current": "current"
+    },
+    "recall": {
+      "prompt": "Explain it in your own words.",
+      "label": "Your explanation",
+      "placeholder": "Write what you remember…",
+      "check": "Check",
+      "checking": "Checking…",
+      "compare": "Compare with the source",
+      "idk": "I don’t know",
+      "attempt": "Attempt {{current}} of {{max}}",
+      "hints": "Hints",
+      "notice": "Couldn’t check your answer. Compare it with the source instead."
+    },
+    "verdict": {
+      "correct": "Correct",
+      "partial": "Partly there",
+      "incorrect": "Not quite"
+    },
+    "feedback": {
+      "covered": "Covered",
+      "missing": "Missing",
+      "misconception": "Worth checking: {{text}}",
+      "tryAgain": "Try again",
+      "showSource": "Show the source",
+      "yourAnswer": "Your answer"
+    },
+    "reveal": {
+      "title": "The source",
+      "definition": "Definition",
+      "openIn": "Open in Library: {{name}}",
+      "open": "Open in Library",
+      "sayIt": "Now say it in your own words",
+      "check": "Check",
+      "continue": "Continue"
+    },
+    "connect": {
+      "buildsOn": "Which of these does {{title}} build on?",
+      "leadsTo": "Which of these builds on {{title}}?",
+      "correct": "Correct.",
+      "wrong": "Not quite. The answer is {{title}}.",
+      "right": "Correct answer",
+      "notThis": "Not this one"
+    },
+    "retain": {
+      "title": "How well did you know it?",
+      "suggested": "Suggested: {{rating}}",
+      "error": "Couldn’t save your rating. Try again."
+    },
+    "summary": {
+      "title": "Session finished",
+      "reviewed_one": "{{count}} concept reviewed",
+      "reviewed_other": "{{count}} concepts reviewed",
+      "learned_one": "{{count}} new concept learned",
+      "learned_other": "{{count}} new concepts learned",
+      "tomorrow_one": "{{count}} concept comes back by tomorrow",
+      "tomorrow_other": "{{count}} concepts come back by tomorrow",
+      "weakest": "Weakest this session",
+      "unlocked": "Unlocked: {{list}}",
+      "continue": "Continue",
+      "caughtUp": "All caught up.",
+      "next": "Next review {{date}}"
     }
   },
   "graph": {

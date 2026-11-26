@@ -1,0 +1,79 @@
+import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Button } from '@/components/ui/Button';
+import { Kbd } from '@/components/ui/Kbd';
+import { RATINGS, type Intervals, type Rating } from '@/lib/api/session';
+import { formatInterval } from '@/lib/session';
+import { StepHeading } from './StepHeading';
+
+/** Four ratings with when each brings the concept back. Keys 1 to 4 rate; the suggestion is prominent. */
+export function RetainStep({
+  title,
+  suggested,
+  intervals,
+  busy,
+  failed,
+  onRate,
+}: {
+  title: string;
+  suggested: Rating | null;
+  intervals: Intervals | null;
+  busy: boolean;
+  failed: boolean;
+  onRate: (rating: Rating) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const rating = RATINGS[Number(event.key) - 1];
+      if (rating && !event.repeat) onRate(rating);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onRate]);
+  const now = Math.floor(Date.now() / 1000);
+  const emphasised = suggested ?? 'good';
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <StepHeading>{t('review.retain.title')}</StepHeading>
+        <p className="mt-1 text-body text-fg-muted">{title}</p>
+      </div>
+      {suggested && (
+        <p className="text-callout text-fg-muted">
+          {t('review.retain.suggested', { rating: t(`review.rate.${suggested}`) })}
+        </p>
+      )}
+      <div role="group" aria-label={t('review.retain.title')} className="grid grid-cols-4 gap-2">
+        {RATINGS.map((rating, index) => (
+          <Button
+            key={rating}
+            size="lg"
+            variant={rating === emphasised ? 'prominent' : 'bordered'}
+            disabled={busy}
+            onClick={() => onRate(rating)}
+            className="h-auto flex-col gap-0.5 px-2 py-2"
+          >
+            <span className="flex items-center gap-2">
+              {t(`review.rate.${rating}`)}
+              <Kbd className={rating === emphasised ? 'bg-accent-fg/10 text-accent-fg' : ''}>
+                {index + 1}
+              </Kbd>
+            </span>
+            {intervals && (
+              <span className="text-footnote font-normal">
+                {formatInterval(intervals[rating], now, i18n.language)}
+              </span>
+            )}
+          </Button>
+        ))}
+      </div>
+      {failed && (
+        <p role="alert" className="text-callout text-danger">
+          {t('review.retain.error')}
+        </p>
+      )}
+    </div>
+  );
+}
