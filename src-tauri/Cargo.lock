@@ -96,6 +96,8 @@ dependencies = [
  "candle-core",
  "candle-nn",
  "candle-transformers",
+ "dom_query 0.28.0",
+ "encoding_rs",
  "fsrs",
  "futures-util",
  "glob",

@@ -26,10 +26,12 @@ serde_yaml_ng = "0.10"
 sha2 = "0.10"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 quick-xml = "0.42"
+dom_query = { version = "0.28", default-features = false }
+encoding_rs = "0.8"
 tempfile = "3"
 tauri-plugin-dialog = "2.8.4"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
-tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
+tokio = { version = "1", features = ["rt", "macros", "sync", "time", "net"] }
 futures-util = { version = "0.3", default-features = false }
 keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "crypto-rust"] }
 tauri-plugin-opener = "2.7.3"

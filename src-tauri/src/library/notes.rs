@@ -8,13 +8,17 @@ use uuid::Uuid;
 
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
 /// Note kinds written by an import; other frontmatter is treated as a hand-written note.
-pub(super) const KINDS: [&str; 5] = ["md", "txt", "pdf", "docx", "pptx"];
+pub(super) const KINDS: [&str; 6] = ["md", "txt", "pdf", "docx", "pptx", "web"];
 
 #[derive(Debug, Deserialize, Serialize)]
 pub(super) struct Metadata {
     pub id: Uuid,
     pub title: String,
-    pub source_path: PathBuf,
+    /// Files only; a web page has `source_url` instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
     pub source_sha256: String,
     pub imported_at: u64,
     pub kind: String,
@@ -102,15 +106,8 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
     }
     let digest = Sha256::digest(&bytes);
     let hash = format!("{digest:x}");
-    let existing = db
-        .query_row(
-            "SELECT id FROM documents WHERE source_sha256=?1",
-            [&hash],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?;
-    if let Some(document_id) = existing {
-        return Ok(Outcome::Existing { document_id });
+    if let Some(outcome) = existing(db, &hash)? {
+        return Ok(outcome);
     }
 
     let mut title = None;
@@ -134,19 +131,80 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
         }
         text
     };
+    let title = match title {
+        Some(title) => title,
+        None => path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or(Error::InvalidPath)?
+            .to_owned(),
+    };
+    let origin = Origin::File(path);
+    store(db, vault, &digest, hash, kind, title, origin, &text)
+}
+
+fn existing(db: &Connection, hash: &str) -> Result<Option<Outcome>> {
+    Ok(db
+        .query_row(
+            "SELECT id FROM documents WHERE source_sha256=?1",
+            [hash],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+        .map(|document_id| Outcome::Existing { document_id }))
+}
+
+enum Origin {
+    File(PathBuf),
+    Url(String),
+}
+
+/// A web page fetched by `web::fetch`, saved like any other source.
+fn import_page(db: &mut Connection, vault: &Path, page: &web::Page) -> Result<Outcome> {
+    let digest = Sha256::digest(&page.bytes);
+    let hash = format!("{digest:x}");
+    if let Some(outcome) = existing(db, &hash)? {
+        return Ok(outcome);
+    }
+    let html = web::decode(page);
+    let (title, text) = if page.plain {
+        (None, html)
+    } else {
+        html::to_markdown(&html)
+    };
+    if text.contains('\0') {
+        return Err(Error::InvalidText);
+    }
+    if text.trim().is_empty() {
+        return Err(Error::NoText);
+    }
+    let title = title.unwrap_or_else(|| page.url.host_str().unwrap_or("web").to_owned());
+    let origin = Origin::Url(page.url.to_string());
+    store(db, vault, &digest, hash, "web".into(), title, origin, &text)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn store(
+    db: &mut Connection,
+    vault: &Path,
+    digest: &[u8],
+    hash: String,
+    kind: String,
+    title: String,
+    origin: Origin,
+    text: &str,
+) -> Result<Outcome> {
     let mut id_bytes = [0; 16];
     id_bytes.copy_from_slice(&digest[..16]);
+    let (source_path, source_url) = match origin {
+        Origin::File(path) => (Some(path), None),
+        Origin::Url(url) => (None, Some(url)),
+    };
     let meta = Metadata {
         id: uuid::Builder::from_custom_bytes(id_bytes).into_uuid(),
-        title: match title {
-            Some(title) => title,
-            None => path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .ok_or(Error::InvalidPath)?
-                .to_owned(),
-        },
-        source_path: path,
+        title,
+        source_path,
+        source_url,
         source_sha256: hash,
         kind,
         imported_at: SystemTime::now()
@@ -171,7 +229,19 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
 impl Library {
     pub(super) fn import(&self, paths: &[PathBuf]) -> Result<Vec<ImportResult>> {
         let vault = self.vault()?;
-        self.with_index(&vault, |db| self.import_batch(&vault, db, paths))
+        self.with_index(&vault, |db| {
+            self.import_batch(&vault, db, paths, &|db, path| import_one(db, &vault, path))
+        })
+    }
+
+    /// Saves an already fetched page; `url` is what the user asked for.
+    pub(super) fn import_url(&self, url: &str, page: &web::Page) -> Result<ImportResult> {
+        let vault = self.vault()?;
+        let paths = [PathBuf::from(url)];
+        let mut results = self.with_index(&vault, |db| {
+            self.import_batch(&vault, db, &paths, &|db, _| import_page(db, &vault, page))
+        })?;
+        results.pop().ok_or(Error::Worker)
     }
 
     fn import_batch(
@@ -179,6 +249,7 @@ impl Library {
         vault: &Path,
         mut db: Connection,
         paths: &[PathBuf],
+        one: &dyn Fn(&mut Connection, &Path) -> Result<Outcome>,
     ) -> Result<Vec<ImportResult>> {
         // Notes can be moved, copied in, or removed by an external editor.
         if !index::inventory_matches(&db, vault)? {
@@ -191,7 +262,7 @@ impl Library {
         let results = paths
             .iter()
             .map(|path| {
-                let outcome = match import_one(&mut db, vault, path) {
+                let outcome = match one(&mut db, path) {
                     Ok(outcome) => outcome,
                     Err(Error::CorruptIndex) => return Err(Error::CorruptIndex),
                     Err(error) => {

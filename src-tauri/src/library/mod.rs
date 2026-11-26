@@ -1,5 +1,6 @@
 mod docx;
 mod embed;
+mod html;
 pub(crate) mod hybrid;
 mod index;
 mod model;
@@ -14,6 +15,7 @@ pub(crate) mod tests;
 mod vectors;
 #[cfg(test)]
 mod vectors_tests;
+mod web;
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -35,6 +37,8 @@ pub enum Error {
     InvalidText,
     InvalidPdf,
     InvalidDocument,
+    InvalidUrl,
+    Fetch,
     NoText,
     InvalidNote,
     ConflictingId,
@@ -264,6 +268,17 @@ pub async fn import_files(
     paths: Vec<PathBuf>,
 ) -> Result<Vec<notes::ImportResult>> {
     blocking(app, move |lib| lib.import(&paths)).await
+}
+/// Fetches a web page (outside the library lock) and saves it as a source.
+#[tauri::command]
+pub async fn import_url(app: tauri::AppHandle, url: String) -> Result<notes::ImportResult> {
+    match web::fetch(&url, true).await {
+        Ok(page) => blocking(app, move |lib| lib.import_url(&url, &page)).await,
+        Err(error) => Ok(notes::ImportResult {
+            path: url.into(),
+            outcome: notes::Outcome::Failed { error },
+        }),
+    }
 }
 #[tauri::command]
 pub async fn list_documents(app: tauri::AppHandle) -> Result<Vec<index::Document>> {
