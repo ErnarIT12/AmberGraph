@@ -106,6 +106,18 @@ async fn resolve(url: &Url, public_only: bool) -> Result<Vec<SocketAddr>> {
     Ok(addrs)
 }
 
+/// Where a redirect leads: checked like a first request, and never from https down to http.
+fn next_hop(from: &Url, location: &str, public_only: bool) -> Result<Url> {
+    let next = parse_url(
+        from.join(location).map_err(|_| Error::Fetch)?.as_str(),
+        public_only,
+    )?;
+    if from.scheme() == "https" && next.scheme() == "http" {
+        return Err(Error::InvalidUrl);
+    }
+    Ok(next)
+}
+
 /// One client per hop, pinned to the addresses that were checked. A system proxy is never used:
 /// it would resolve the host itself and bypass that check.
 fn http_client(host: Option<&str>, addrs: &[SocketAddr]) -> Result<Client> {
@@ -137,10 +149,7 @@ pub(super) async fn fetch(raw: &str, public_only: bool) -> Result<Page> {
                     .get(header::LOCATION)
                     .and_then(|v| v.to_str().ok())
                     .ok_or(Error::Fetch)?;
-                url = parse_url(
-                    url.join(next).map_err(|_| Error::Fetch)?.as_str(),
-                    public_only,
-                )?;
+                url = next_hop(&url, next, public_only)?;
                 continue;
             }
             if !status.is_success() {
@@ -373,6 +382,38 @@ mod tests {
             assert_eq!(parse_url(bad, true).err(), Some(Error::InvalidUrl), "{bad}");
         }
         assert!(parse_url("http://127.0.0.1:1/", false).is_ok());
+    }
+
+    #[test]
+    fn redirects_never_downgrade_from_https() {
+        let https = Url::parse("https://example.com/a/b").unwrap();
+        let http = Url::parse("http://example.com/a/b").unwrap();
+        let hop = |from: &Url, to: &str| next_hop(from, to, true).map(|u| u.to_string());
+        assert_eq!(hop(&https, "http://example.com/x"), Err(Error::InvalidUrl));
+        assert_eq!(
+            hop(&https, "HTTP://other.example/x"),
+            Err(Error::InvalidUrl)
+        );
+        assert_eq!(hop(&https, "/x").unwrap(), "https://example.com/x");
+        assert_eq!(
+            hop(&https, "https://other.example/").unwrap(),
+            "https://other.example/"
+        );
+        assert_eq!(
+            hop(&https, "//other.example/x").unwrap(),
+            "https://other.example/x"
+        );
+        assert_eq!(
+            hop(&http, "https://example.com/x").unwrap(),
+            "https://example.com/x"
+        );
+        assert_eq!(
+            hop(&http, "http://example.com/x").unwrap(),
+            "http://example.com/x"
+        );
+        // The other checks still apply to every hop.
+        assert_eq!(hop(&https, "https://127.0.0.1/"), Err(Error::InvalidUrl));
+        assert_eq!(hop(&http, "file:///etc/passwd"), Err(Error::InvalidUrl));
     }
 
     #[tokio::test]
