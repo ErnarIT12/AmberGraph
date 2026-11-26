@@ -5,7 +5,6 @@ Lightweight board until GitHub Issues are used. Claim format:
 One owner per file area. Move items between sections as they progress, and tick an item when its PR is merged.
 
 ## Now
-- [ ] More formats: DOCX, PPTX, web links — owner: claude — claude/elegant-wright-r80rdz
 
 ## Next
 - [ ] Library follow-ups: FTS snippets get an ellipsis (`…`) when a match starts mid-sentence (Rust `snippet()`); Markdown rendering in the note reader; the reader as its own route — owner: claude —
@@ -18,6 +17,7 @@ One owner per file area. Move items between sections as they progress, and tick 
 - [ ] Mobile
 
 ## Done
+- [x] More formats: Word (.docx), PowerPoint (.pptx) and web links become library sources (Add link in Library and notebook sources) — claude (#18)
 - [x] Studio: quiz, flashcards (kept cards join reviews), mind map, study plan, theory notes from a notebook's sources — claude (#17)
 - [x] Notebooks and the AI tutor chat: sources per subject, answers grounded in them with [n] citations, chats saved as Markdown, learned study preferences — claude (#14)
 - [x] Hybrid search: local multilingual embeddings (e5-small, candle) fused with FTS5 — claude (#14)
