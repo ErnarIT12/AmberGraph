@@ -740,6 +740,13 @@
         "added_one": "{{count}} card added to your reviews",
         "added_other": "{{count}} cards added to your reviews",
         "hint": "Space flips the card. Left and right arrows move between cards."
+      },
+      "map": {
+        "label": "Mind map: {{title}}",
+        "view": "View",
+        "map": "Map",
+        "outline": "Outline",
+        "hint": "Arrow keys move between topics. Enter folds or unfolds a branch."
       }
     }
   }

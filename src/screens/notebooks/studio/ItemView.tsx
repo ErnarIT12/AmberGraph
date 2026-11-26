@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { useStudioStore } from '@/store/studio';
 import { FlashcardsPlayer } from './FlashcardsPlayer';
+import { MindMap } from './MindMap';
 import { QuizPlayer } from './QuizPlayer';
 
 /** A studio item in place of the chat; Back returns to the chat, which keeps its state. */
@@ -48,6 +49,7 @@ export function ItemView() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         {item.kind === 'quiz' && <QuizPlayer key={item.id} item={item} />}
         {item.kind === 'flashcards' && <FlashcardsPlayer key={item.id} item={item} />}
+        {item.kind === 'mindmap' && <MindMap key={item.id} item={item} />}
       </div>
     </section>
   );
