@@ -106,23 +106,25 @@ async fn resolve(url: &Url, public_only: bool) -> Result<Vec<SocketAddr>> {
     Ok(addrs)
 }
 
+/// One client per hop, pinned to the addresses that were checked. A system proxy is never used:
+/// it would resolve the host itself and bypass that check.
+fn http_client(host: Option<&str>, addrs: &[SocketAddr]) -> Result<Client> {
+    let mut client = Client::builder().redirect(Policy::none()).no_proxy();
+    if let (Some(host), false) = (host, addrs.is_empty()) {
+        client = client.resolve_to_addrs(host, addrs);
+    }
+    client.build().map_err(|_| Error::Fetch)
+}
+
 /// Downloads `raw`, following at most five redirects, each checked like the first request.
-/// `public_only` is off only in tests, which talk to a local server without a proxy.
+/// `public_only` is off only in tests, which talk to a local server.
 pub(super) async fn fetch(raw: &str, public_only: bool) -> Result<Page> {
     let mut url = parse_url(raw, public_only)?;
     tokio::time::timeout(TIMEOUT, async {
         for _ in 0..=MAX_REDIRECTS {
             let addrs = resolve(&url, public_only).await?;
-            let mut client = Client::builder().redirect(Policy::none());
-            if let (Some(host), false) = (url.domain(), addrs.is_empty()) {
-                client = client.resolve_to_addrs(host, &addrs);
-            }
-            if !public_only {
-                client = client.no_proxy();
-            }
+            let client = http_client(url.domain(), &addrs)?;
             let response = client
-                .build()
-                .map_err(|_| Error::Fetch)?
                 .get(url.clone())
                 .header(header::ACCEPT, "text/html, text/plain;q=0.9")
                 .send()
@@ -371,6 +373,31 @@ mod tests {
             assert_eq!(parse_url(bad, true).err(), Some(Error::InvalidUrl), "{bad}");
         }
         assert!(parse_url("http://127.0.0.1:1/", false).is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_system_proxy_is_never_used() {
+        let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy_url = format!("http://{}", proxy.local_addr().unwrap());
+        let base = serve(vec![html("/", "<p>direct</p>")]).await;
+        for name in ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+            std::env::set_var(name, &proxy_url);
+        }
+        let client = http_client(None, &[]).unwrap();
+        for name in ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+            std::env::remove_var(name);
+        }
+        let body = client
+            .get(&base)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(body, "<p>direct</p>");
+        let waiting = tokio::time::timeout(Duration::from_millis(100), proxy.accept()).await;
+        assert!(waiting.is_err(), "the request went through the proxy");
     }
 
     #[tokio::test]
