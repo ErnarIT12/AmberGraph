@@ -5,12 +5,11 @@ Lightweight board until GitHub Issues are used. Claim format:
 One owner per file area. Move items between sections as they progress, and tick an item when its PR is merged.
 
 ## Now
-- [ ] Memory graph on real concepts (layered layout, edges from `requires`, retention from reviews, detail panel with the source passage) — owner: claude — claude/elegant-wright-r80rdz
+- [ ] Learning session (Recall → Explain → Connect → Retain) on real concepts, with AI check against the source and a self-check fallback (design: `docs/architecture/learning-session.md`) — owner: claude — claude/elegant-wright-r80rdz
 
 ## Next
 - [ ] Library follow-ups: FTS snippets get an ellipsis (`…`) when a match starts mid-sentence (Rust `snippet()`); Markdown rendering in the note reader; the reader as its own route — owner: claude —
 - [ ] Native window material (macOS vibrancy, Windows Mica) in the Tauri shell — owner: claude —
-- [ ] Learning session state machine (Recall → Explain → Connect → Retain) — owner: — —
 
 ## Later
 - [ ] Manual concepts from a text selection (works without AI)
@@ -19,6 +18,7 @@ One owner per file area. Move items between sections as they progress, and tick 
 - [ ] Mobile
 
 ## Done
+- [x] Memory graph on real concepts: learning-path layout, FSRS colours, detail panel with Open passage, list view — claude (#10)
 - [x] Vendored skills: impeccable (trimmed, no engine), ui-ux-pro-max, ponytail — claude (#9)
 - [x] Concept extraction: suggestions from the default model with verified quotes, review next to the source, concepts as Markdown files with Obsidian links — claude (#8)
 - [x] AI providers by API key: OpenAI, Anthropic, Google Gemini (free tier hint), xAI, DeepSeek, OpenRouter, Ollama, LM Studio; keys in the OS keychain; live model lists; streaming "Try it". Subscriptions decided against for policy reasons (see docs/architecture/ai-providers.md) — claude (#7)

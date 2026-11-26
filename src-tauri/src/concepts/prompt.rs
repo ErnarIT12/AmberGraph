@@ -38,22 +38,22 @@ pub fn user_message(known: &[String], passage: &str) -> String {
         }
     }
     out.push_str("\n\n<passage>\n");
-    out.push_str(&defuse(passage));
+    out.push_str(&defuse(passage, "passage"));
     out.push_str("\n</passage>");
     out
 }
 
-/// The passage with every `<passage` / `</passage` tag opened by a space (`< /passage>`),
-/// so the text cannot close the wrapper. The model only reads it; quotes are located in
-/// the original text.
-fn defuse(passage: &str) -> String {
-    const NAME: &[u8] = b"passage";
+/// The text with every `<name` / `</name` tag opened by a space (`< /passage>`), so the
+/// text cannot close the wrapper. The model only reads it; quotes are located in the
+/// original text.
+pub fn defuse(passage: &str, name: &str) -> String {
+    let name = name.as_bytes();
     let bytes = passage.as_bytes();
     let mut out = String::with_capacity(passage.len());
     let mut last = 0;
     for (i, _) in passage.match_indices('<') {
-        let name = bytes[i + 1..].strip_prefix(b"/").unwrap_or(&bytes[i + 1..]);
-        if name.len() >= NAME.len() && name[..NAME.len()].eq_ignore_ascii_case(NAME) {
+        let tag = bytes[i + 1..].strip_prefix(b"/").unwrap_or(&bytes[i + 1..]);
+        if tag.len() >= name.len() && tag[..name.len()].eq_ignore_ascii_case(name) {
             out.push_str(&passage[last..=i]);
             out.push(' ');
             last = i + 1;
@@ -72,7 +72,7 @@ pub struct Raw {
     pub requires: Vec<String>,
 }
 
-fn capped(value: &Value, cap: usize) -> Option<String> {
+pub fn capped(value: &Value, cap: usize) -> Option<String> {
     let text = value.as_str()?.trim();
     (!text.is_empty()).then(|| {
         text.chars()
@@ -101,17 +101,21 @@ fn item(value: &Value) -> Option<Raw> {
     })
 }
 
-/// Reads a model answer. Code fences and text around the JSON are ignored; the JSON is
-/// an object with a `concepts` list or a bare list. Items missing a field are dropped.
-/// `None` when no JSON of that shape is found.
-pub fn parse(answer: &str) -> Option<Vec<Raw>> {
+/// The JSON in a model answer: code fences and text around it are ignored.
+pub fn json_value(answer: &str) -> Option<Value> {
     let open = answer.find(['{', '['])?;
     let close = if answer[open..].starts_with('{') {
         answer.rfind('}')?
     } else {
         answer.rfind(']')?
     };
-    let value: Value = serde_json::from_str(answer.get(open..=close)?).ok()?;
+    serde_json::from_str(answer.get(open..=close)?).ok()
+}
+
+/// Reads a model answer: JSON that is an object with a `concepts` list or a bare list.
+/// Items missing a field are dropped. `None` when no JSON of that shape is found.
+pub fn parse(answer: &str) -> Option<Vec<Raw>> {
+    let value = json_value(answer)?;
     let list = match &value {
         Value::Array(list) => list,
         other => other["concepts"].as_array()?,

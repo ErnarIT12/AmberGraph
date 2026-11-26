@@ -1,12 +1,15 @@
 //! Concepts: ideas a learner should be able to explain, each anchored to a passage of a
 //! source. Stored as Markdown files in `<vault>/Concepts`. See docs/architecture/concepts.md.
 
+pub mod check;
 mod draft;
 pub mod extract;
 mod locate;
 mod model;
 mod prompt;
 pub mod store;
+#[cfg(test)]
+mod tests_check;
 #[cfg(test)]
 mod tests_extract;
 #[cfg(test)]

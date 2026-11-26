@@ -14,6 +14,7 @@ Amber is a local-first AI learning desktop app. It turns your own materials (not
 - Done: AI models by API key (OpenAI, Anthropic, Google Gemini, xAI Grok, DeepSeek, OpenRouter) and on-device (Ollama, LM Studio); keys stay in the OS keychain.
 - Done: concept extraction. The default model suggests concepts from a source, each with a verbatim quote that Amber finds in the text; you review them next to the source, and confirmed concepts become Markdown files in the vault with Obsidian links between them.
 - Done: memory graph on real concepts: a learning path from foundations to advanced concepts, coloured by FSRS memory strength, with a panel that opens the source passage and an accessible list view.
+- Done: learning sessions (Recall → Explain → Connect → Retain): the default model checks your explanation against your own source and hints without giving the answer away; a self-check works without AI; FSRS schedules each concept, and new concepts unlock once their prerequisites stick.
 - Next: see [docs/TASKS.md](docs/TASKS.md).
 
 ## Screenshots

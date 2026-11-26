@@ -1,11 +1,13 @@
-import type { ComponentType } from 'react';
+import { useEffect, type ComponentType } from 'react';
 import { BookOpen, CalendarDays, Layers, Network, PanelLeft, Settings } from 'lucide-react';
 import type { LucideProps } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/cn';
+import { isDemo } from '@/lib/demo';
 import { modKeyLabel } from '@/lib/platform';
 import { useAppStore, type Route } from '@/store/app';
+import { useSessionStore } from '@/store/session';
 
 export const NAV_ICONS: Record<Route, ComponentType<LucideProps>> = {
   today: CalendarDays,
@@ -65,6 +67,10 @@ export function Sidebar() {
   const open = useAppStore((s) => s.sidebarOpen);
   const dueCount = useAppStore((s) => s.dueCount);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
+  // The Review badge counts real concepts, so they load with the app.
+  useEffect(() => {
+    if (!isDemo()) void useSessionStore.getState().refresh();
+  }, []);
   return (
     <aside
       aria-label={t('sidebar.label')}

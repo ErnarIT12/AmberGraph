@@ -257,6 +257,54 @@ pub async fn record_review(
     .map_err(|_| SchedulerError::WorkerFailed)?
 }
 
+/// When the card would be due for each rating, were it reviewed now.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct ReviewPreview {
+    again: u64,
+    hard: u64,
+    good: u64,
+    easy: u64,
+}
+
+fn preview_at(dir: &Path, card: Uuid, now: u64) -> Result<ReviewPreview, SchedulerError> {
+    let state = journal(dir, card, None, || Ok(0))?.state;
+    let model =
+        FSRS::new(&FSRS6_DEFAULT_PARAMETERS).map_err(|_| SchedulerError::InvalidParameters)?;
+    // Same clock rule as recording: a review never predates the previous one.
+    let reviewed_at = now.max(state.as_ref().map_or(0, |card| card.last_review));
+    let due = |rating| {
+        let review = Review {
+            review_id: Uuid::nil(),
+            rating,
+            reviewed_at,
+        };
+        apply(&model, state.as_ref(), &review).map(|next| next.due)
+    };
+    Ok(ReviewPreview {
+        again: due(Rating::Again)?,
+        hard: due(Rating::Hard)?,
+        good: due(Rating::Good)?,
+        easy: due(Rating::Easy)?,
+    })
+}
+
+#[tauri::command]
+pub async fn preview_review(
+    app: tauri::AppHandle,
+    card_id: CardId,
+) -> Result<ReviewPreview, SchedulerError> {
+    let dir = directory(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| SchedulerError::ClockUnavailable)?
+            .as_secs();
+        preview_at(&dir, card_id.0, now)
+    })
+    .await
+    .map_err(|_| SchedulerError::WorkerFailed)?
+}
+
 const MAX_MEMORY_BATCH: usize = 5_000;
 
 #[derive(Debug, PartialEq, Serialize)]

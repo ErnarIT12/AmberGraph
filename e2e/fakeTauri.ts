@@ -21,6 +21,20 @@ export interface FakeOptions {
    */
   graph?: boolean;
   /**
+   * The learning session (use with `seeded`): six calculus concepts, two due, one new and
+   * unlocked, two locked behind Derivative, with `concept_memory` that `record_review` moves.
+   * `check_explanation` judges by keyword: "half" (or "полов") is partial, "wrong" incorrect, "boom" fails
+   * with `timeout`, anything else is correct.
+   */
+  session?: {
+    /** No default model is chosen: the session is a self-check. */
+    noModel?: boolean;
+    /** The default model is Ollama. */
+    local?: boolean;
+    /** `record_review` rejects once with `{ kind: 'worker_failed' }`, like the scheduler, then works. */
+    failRecordOnce?: boolean;
+  };
+  /**
    * The concept commands. Omit to leave them unanswered. With it, the library also holds a
    * Russian note (`bio`) next to the English one (`calc`), both with scripted concepts.
    */
@@ -329,6 +343,97 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         path: `Concepts/${title}.md`,
       }));
     }
+    // The learning session: [id, title, requires, quote, retrievability, due in seconds from now].
+    const sx = opts.session;
+    type SessionRow = [string, string, string[], string, number | null, number];
+    const sessionRows: SessionRow[] = [
+      ['s-limit', 'Limit', [], 'Limits 😀 and continuity.', 0.95, 9 * 86400],
+      [
+        's-deriv',
+        'Derivative',
+        ['s-limit'],
+        'The derivative measures how fast a function changes.',
+        0.35,
+        -86400,
+      ],
+      ['s-tan', 'Tangent line', ['s-deriv'], 'the slope of the tangent line', 0.6, -3600],
+      ['s-int', 'Integral', ['s-deriv'], 'Limits', null, 0],
+      ['s-chain', 'Chain rule', ['s-deriv'], 'how fast a function changes', null, 0],
+      ['s-vec', 'Vectors', [], 'Limits', null, 0],
+    ];
+    const live: Record<string, { r: number | null; due: number | null; reviews: number }> = {};
+    if (sx) {
+      const start = Math.floor(Date.now() / 1000);
+      for (const [id, , , , r, due] of sessionRows) {
+        live[id] = { r, due: r === null ? null : start + due, reviews: r === null ? 0 : 3 };
+      }
+      concepts = sessionRows.map(([id, title, requires, quote]) => ({
+        id,
+        title,
+        aliases: [],
+        definition: `${title} is explained in the calculus notes.`,
+        requires,
+        sources: [anchorIn(quote)],
+        path: `Concepts/${title}.md`,
+      }));
+      if (!sx.noModel) {
+        const id = sx.local ? 'ollama' : 'anthropic';
+        aiConnected.add(id);
+        aiDefault = sx.local
+          ? { provider: 'ollama', model: 'llama3.2:3b' }
+          : { provider: 'anthropic', model: 'claude-sonnet-5-5' };
+      }
+    }
+    const previewTimes = () => {
+      const now = Math.floor(Date.now() / 1000);
+      return { again: now + 600, hard: now + 86400, good: now + 3 * 86400, easy: now + 7 * 86400 };
+    };
+    let recordFailed = false;
+    const checkAnswer = (answer: string, hints: string[]) => {
+      const text = answer.toLowerCase();
+      if (text.includes('boom')) throw 'timeout';
+      if (text.includes('полов')) {
+        return {
+          verdict: 'partial',
+          feedback: 'Идея изменения у вас есть, но не сказано, относительно чего она измеряется.',
+          covered: ['скорость изменения'],
+          missing: ['касательная', 'в одной точке'],
+          misconception: null,
+          hint: 'Как выглядит наклон графика в одной точке?',
+        };
+      }
+      if (text.includes('half')) {
+        return {
+          verdict: 'partial',
+          feedback: 'You have the idea of change, but not what it is measured against.',
+          covered: ['rate of change'],
+          missing: ['the tangent line', 'at a single point'],
+          misconception: null,
+          hint:
+            hints.length === 0
+              ? 'What does the slope at one point look like on the graph?'
+              : 'Think of a line that only touches the curve.',
+        };
+      }
+      if (text.includes('wrong')) {
+        return {
+          verdict: 'incorrect',
+          feedback: 'The answer does not match your notes.',
+          covered: [],
+          missing: ['rate of change'],
+          misconception: 'A derivative is not an area.',
+          hint: 'Start from how fast something changes.',
+        };
+      }
+      return {
+        verdict: 'correct',
+        feedback: 'This matches your notes.',
+        covered: ['rate of change', 'tangent slope'],
+        missing: [],
+        misconception: null,
+        hint: null,
+      };
+    };
     const drafts = new Map<string, Record<string, unknown>>();
     const cancelledRuns = new Set<string>();
     const planFor = (documentId: string) => {
@@ -592,7 +697,34 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
           return null;
         case 'list_concepts':
           return concepts;
+        case 'check_explanation':
+          return checkAnswer(args.answer as string, args.hints as string[]);
+        case 'preview_review':
+          return previewTimes();
+        case 'record_review': {
+          if (sx?.failRecordOnce && !recordFailed) {
+            recordFailed = true;
+            // Scheduler errors reach the frontend as objects, not strings.
+            throw { kind: 'worker_failed' };
+          }
+          const row = live[args.cardId as string];
+          if (row) {
+            const rating = args.rating as 'again' | 'hard' | 'good' | 'easy';
+            row.r = { again: 0.3, hard: 0.6, good: 0.95, easy: 0.99 }[rating];
+            row.due = previewTimes()[rating];
+            row.reviews += 1;
+          }
+          return { state: null, warning: null };
+        }
         case 'concept_memory': {
+          if (sx) {
+            return (args.conceptIds as string[]).map((id) => ({
+              id,
+              retrievability: live[id]?.r ?? null,
+              due: live[id]?.due ?? null,
+              reviews: live[id]?.reviews ?? 0,
+            }));
+          }
           const now = Math.floor(Date.now() / 1000);
           return (args.conceptIds as string[]).map((id) => {
             const row = graphRows.find((r) => r[0] === id);

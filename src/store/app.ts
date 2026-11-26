@@ -32,7 +32,7 @@ interface AppState {
   language: Language;
   sidebarOpen: boolean;
   paletteOpen: boolean;
-  /** Cards due today. Stays 0 until the FSRS queue exists (12 in demo mode). */
+  /** Concepts due now, kept by the session store from the review queue (12 in demo mode). */
   dueCount: number;
   /** Bumps on every `navigate`, even to the screen already open (sidebar re-click resets it). */
   navCount: number;
