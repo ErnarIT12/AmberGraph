@@ -18,7 +18,7 @@ Non-goals now: Google Drive or other cloud imports, audio overviews, collaborati
 
 - `notebook.md`: frontmatter `id`, `title`, `goal` (free text), `exam_date` (optional), `sources` (library document ids), `preferences` (what the tutor learned about how the user likes to study, written by the tutor and editable); body = notes.
 - `chats/<date>-<id>.md`: one chat per file, turns as `## You` / `## Tutor` sections with citations kept as `[n]` plus a sources list at the end.
-- `studio/<kind>-<date>.md`: generated items (quiz, cards, mind map as a Markdown outline, plan, theory). Flashcards and quiz items that the user keeps become concepts (FSRS cards), so the existing review session schedules them.
+- `studio/<kind>-<YYYY-MM-DD>-<8 hex>.md`: generated items (quiz, flashcards, mind map as a Markdown outline, plan, theory). Cards the user keeps become concepts (FSRS cards), so the existing review session schedules them.
 
 All plain Markdown, readable in Obsidian. The library index (SQLite) stays disposable.
 
@@ -43,7 +43,7 @@ The chat streams through the existing AI engine with the user's default model; t
 
 ## Commands and shapes
 
-Implemented in `src-tauri/src/tutor/`. Fields are snake_case as serialised; command arguments are camelCase (Tauri). Errors reject with a plain code string: a library code, an AI code (`no_model`, `rate_limited`, ...) or a tutor code (`not_found`, `invalid_input`, `has_chats`, `cancelled`).
+Implemented in `src-tauri/src/tutor/`. Fields are snake_case as serialised; command arguments are camelCase (Tauri). Errors reject with a plain code string: a library code, an AI code (`no_model`, `rate_limited`, ...) or a tutor code (`not_found`, `invalid_input`, `has_chats`, `cancelled`, `unreadable_answer`, `refused`, `no_passages`, `busy`).
 
 ```ts
 type Notebook = {
@@ -89,6 +89,58 @@ invoke<void>("cancel_chat", { requestId })               // existing AI command
 - The saved tutor turn keeps only the sources its text cites. After `cancel_chat` the partial answer is saved and `done` has `stop_reason: "cancelled"`; a cancel before the first word saves nothing and the command rejects with `cancelled`.
 - A failure after streaming has begun sends `error` and rejects with the same code; failures before that (bad input, unknown notebook or chat) only reject.
 - Chat file: frontmatter `id`, `created`, `title`; `## You` / `## Tutor` sections; each tutor turn may end with `## Sources`, one line per source: `- <!--{json of Source}--> [n] title: quote`. Heading-like lines inside messages get a leading backslash. The library scan skips the top-level `Notebooks` folder, like `Concepts`.
+
+### Studio commands and shapes
+
+Implemented in `src-tauri/src/tutor/studio/`.
+
+```ts
+type Kind = "quiz" | "flashcards" | "mindmap" | "plan" | "theory";
+type StudioSummary = { id: string; kind: Kind; title: string; created: string };  // id: 8 hex digits
+type StudioItem = StudioSummary & {
+  topic: string | null;
+  sources: Source[];               // the passages the item may cite as [n]
+  data: Quiz | Cards | Mindmap | Plan | Theory;   // by kind
+  progress: Record<string, unknown> | null;       // owned by the app, see below
+};
+// data, by kind. Every text is trimmed and capped; entries that are not valid are dropped.
+type Quiz = { questions: Question[] };            // 1..30, default 10, about 70% mcq
+type Question = {
+  kind: "mcq" | "short";
+  prompt: string;                                  // <= 500
+  options?: [string, string, string, string];      // mcq only, distinct, each <= 300
+  answer_index?: 0 | 1 | 2 | 3;                    // mcq only
+  answer?: string;                                 // short only, <= 600
+  explanation: string;                             // <= 800, may be empty
+  cites: number[];                                 // passage numbers, <= 6, all present in sources
+};
+type Cards = { cards: { front: string; back: string; cites: number[] }[] };   // 1..50, default 15; front <= 300, back <= 1000
+type MindNode = { title: string; children: MindNode[] };                      // title <= 120
+type Mindmap = { root: MindNode };       // at most 3 levels below the root, at most 60 nodes, root has children
+type Plan = { days: { date: string; focus: string; tasks: string[] }[] };
+// date: YYYY-MM-DD, ascending, once each, from today to the exam date (14 days from today
+// when there is none or it is past); focus <= 200; 1..8 tasks of <= 300; at most 120 days
+type Theory = { title: string; markdown: string };   // markdown <= 12,000 chars; [n] cites kept only for passages in sources
+type Checked = { correct: boolean; feedback: string };
+```
+
+```ts
+invoke<StudioItem>("studio_generate", { notebookId, kind, topic?: string, count?: number, requestId })
+invoke<StudioSummary[]>("list_studio", { notebookId })          // newest first
+invoke<StudioItem>("load_studio_item", { notebookId, itemId })
+invoke<void>("delete_studio_item", { notebookId, itemId })
+invoke<void>("update_studio_progress", { notebookId, itemId, progress })   // a JSON object, <= 64 KB; replaces the old one
+invoke<Concept[]>("keep_flashcards", { notebookId, itemId, indexes: number[] })
+invoke<Checked>("check_quiz_answer", { notebookId, itemId, index, answer })
+```
+
+- `studio_generate` uses the user's default model and saves the item. `topic` is at most 300 characters and required for `theory` (`invalid_input` otherwise); `count` applies to `quiz` and `flashcards` and is `invalid_input` outside its range. With a topic it searches the notebook's sources for it (12 passages); without one it mixes the best passages for the goal and for three queries made of the source titles, falling back to the openings of the sources when nothing matches, and cuts them at about 12,000 characters. With nothing to build on it rejects with `no_passages`. The passages are numbered `[n]` as in `tutor_send` and kept in `sources`. An answer that cannot be read after one retry rejects with `unreadable_answer`; `cancel_chat(requestId)` stops it (`cancelled`, nothing saved). The library lock is held only while searching and writing, never during the model call.
+- The title is the mind map's root, the theory's title, or the topic (the notebook's title without one).
+- `plan` covers today to `exam_date`; the last two days are review. It follows the notebook's preferences.
+- `keep_flashcards` creates concepts (title = front, at most 120 characters; definition = back; anchors = the passages the card cites, in the passages' own notes) or adds anchors to a concept with that title. Cards without a citation are skipped; the cards that became concepts are added to `progress.kept` (sorted indexes). An index outside the cards is `invalid_input`; `busy` when a source is being extracted.
+- `check_quiz_answer` is for `short` questions only (`invalid_input` for `mcq`, a bad index or an empty answer over 2,000 characters); the model compares the answer with the stored one. Multiple choice is checked in the app by `answer_index`.
+- `progress` is free-form for the app (plan ticks, quiz score); only `kept` belongs to the core, which keeps the other keys when it adds to it.
+- Studio file: frontmatter `id`, `kind`, `title`, `topic`, `created`, `sources` (the `Source` list); then a readable Markdown rendering of the item (without labels, so it reads in any language) with the sources at the end; then a fenced block named `amber-json` holding `{"data": ..., "progress": ...}`. The app reads the last such block and ignores everything around it, so the text above and below can be edited by hand; a progress update rewrites only the block.
 
 ## Studio
 
