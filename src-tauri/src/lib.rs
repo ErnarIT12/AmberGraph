@@ -77,7 +77,8 @@ pub fn run() {
             tutor::studio::store::list_studio,
             tutor::studio::store::load_studio_item,
             tutor::studio::store::delete_studio_item,
-            tutor::studio::store::update_studio_progress
+            tutor::studio::store::update_studio_progress,
+            tutor::studio::generate::studio_generate
         ])
         .run(tauri::generate_context!())
         .expect("error while running Amber");

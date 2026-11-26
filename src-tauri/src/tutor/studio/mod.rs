@@ -2,8 +2,14 @@
 //! plan, theory), saved as Markdown in `<notebook>/studio/`. See docs/architecture/notebooks.md.
 
 mod data;
+pub mod generate;
+mod parse;
 mod render;
 pub mod store;
+#[cfg(test)]
+mod tests_generate;
+#[cfg(test)]
+mod tests_parse;
 #[cfg(test)]
 mod tests_store;
 
