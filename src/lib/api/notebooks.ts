@@ -13,6 +13,8 @@ export interface Notebook {
   sources: string[];
   /** What the tutor learned about how the student likes to study. */
   preferences: string[];
+  /** Body of `notebook.md`. */
+  notes: string;
   path: string;
 }
 
@@ -22,12 +24,13 @@ export interface NotebookPatch {
   exam_date?: string | null;
   sources?: string[];
   preferences?: string[];
+  notes?: string;
 }
 
 export interface ChatSummary {
   id: string;
   title: string;
-  /** Sortable timestamp text from the backend; newest chats sort last. */
+  /** ISO UTC timestamp. */
   created: string;
 }
 
@@ -47,9 +50,7 @@ export interface Turn {
   sources: Source[];
 }
 
-export interface Chat {
-  id: string;
-  title: string;
+export interface Chat extends ChatSummary {
   turns: Turn[];
 }
 
@@ -74,11 +75,10 @@ export type EmbeddingEvent =
 const NOTEBOOK_ERRORS = [
   'not_found',
   'invalid_input',
-  'conflict',
   'model',
   'download',
   'busy',
-  'refused',
+  'has_chats',
 ] as const;
 
 /**

@@ -14,6 +14,7 @@ const NOTEBOOK: Notebook = {
   exam_date: null,
   sources: ['calc'],
   preferences: ['short sessions', 'examples first'],
+  notes: '',
   path: 'Notebooks/Calculus',
 };
 const SOURCE: Source = {
@@ -86,6 +87,7 @@ function fakeBackend(
 const chat = (id: string, text: string): Chat => ({
   id,
   title: id,
+  created: '2026-11-01T10:00',
   turns: [{ role: 'user', text, sources: [] }],
 });
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -201,6 +203,20 @@ describe('notebooks store', () => {
     expect(s.sendError).toBe('settings.ai.error.offline');
     expect(s.turns.at(-1)?.text).toBe('Part');
     expect(s.live).toBeNull();
+  });
+
+  it('stopping before the first word is quiet: no error, no tutor turn', async () => {
+    const backend = fakeBackend();
+    await useNotebooksStore.getState().open('nb');
+    const sending = useNotebooksStore.getState().send('Hi');
+    await tick();
+    useNotebooksStore.getState().stop();
+    backend.settle(new Error('cancelled'));
+    await sending;
+    const s = useNotebooksStore.getState();
+    expect(s.sendError).toBeNull();
+    expect(s.turns.map((t) => t.role)).toEqual(['user']);
+    expect(s.sending).toBe(false);
   });
 
   it('a command refused up front shows its error and no tutor turn', async () => {

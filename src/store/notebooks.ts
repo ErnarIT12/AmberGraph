@@ -254,7 +254,8 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
       } catch (error) {
         if (run !== runSeq) return;
         finish();
-        set({ sendError: notebookErrorKey(error) });
+        // Stopping before the first word is a choice, not a failure.
+        if (error !== 'cancelled') set({ sendError: notebookErrorKey(error) });
       } finally {
         if (run === runSeq) set({ sending: false });
       }

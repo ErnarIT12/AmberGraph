@@ -591,7 +591,12 @@
         "pdf": "PDF",
         "md": "MD",
         "txt": "TXT"
-      }
+      },
+      "add": "Add sources",
+      "sheetDescription": "Choose what this notebook’s tutor can read.",
+      "libraryEmpty": "Your library is empty. Import files to begin.",
+      "import": "Import files…",
+      "done": "Done"
     },
     "back": "All notebooks",
     "goal": {
@@ -647,11 +652,22 @@
       "unknown": "Something went wrong.",
       "not_found": "This notebook or chat couldn’t be found.",
       "invalid_input": "This can’t be used.",
-      "conflict": "A notebook with this title already exists.",
       "model": "The search model couldn’t run.",
       "download": "The search model couldn’t be downloaded. Check your connection.",
       "busy": "Another task is already running.",
-      "refused": "The model declined to answer this."
+      "has_chats": "This notebook still has chats."
+    },
+    "search": {
+      "unknown": "Smart search",
+      "off": "Smart search: off",
+      "partial": "Smart search: not finished",
+      "on": "Smart search: on",
+      "download": "Download model ({{size}} MB)",
+      "continue": "Continue indexing",
+      "downloading": "Downloading the search model",
+      "downloadingPercent": "Downloading model {{percent}}%",
+      "indexing": "Indexing your sources",
+      "indexingCount": "Indexing {{done}}/{{total}}"
     }
   }
 }
