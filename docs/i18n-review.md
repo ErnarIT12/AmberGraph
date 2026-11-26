@@ -78,3 +78,14 @@ Register used: polite plural "сіз" form (`-ыңыз`, `-іңіз`), calm and 
 - The interface language code is `KZ` in the app (as agreed), while the HTML `lang` value is `kk`.
 - Kazakh letters Ә Ғ Қ Ң Ө Ұ Ү Һ І must render in Inter and Literata; JetBrains Mono is only used for keyboard shortcuts.
 - Product names (Amber, Ollama, LM Studio, OpenAI, Anthropic, Google Gemini, xAI Grok, DeepSeek, OpenRouter, YandexGPT, GigaChat) stay in Latin script.
+
+## README.kk.md
+
+Unsure Kazakh phrases for a native speaker to check:
+
+- "Жергілікті оқу дәптері" for "local-first study notebook".
+- "аралықты қайталау" for "spaced repetition".
+- "жад беріктігі" for "memory strength".
+- "жаза жоқ" for "carries no penalty".
+- "Құқық иесі", "контрибьютор" and "бос бағдарламалық жасақтама" in the licence section.
+- "ой картасы" for "mind map".
