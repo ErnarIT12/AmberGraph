@@ -45,6 +45,7 @@ pub(super) struct World {
     /// Has no sources.
     pub bare: Uuid,
     pub calc_doc: Uuid,
+    pub history_doc: Uuid,
     pub today: String,
     /// The exam date of `calc`: ten days from today.
     pub exam: String,
@@ -101,6 +102,7 @@ pub(super) async fn world(
         vague,
         bare,
         calc_doc: doc("calculus"),
+        history_doc: doc("history"),
         today,
         exam,
     }

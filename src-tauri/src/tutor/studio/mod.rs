@@ -3,11 +3,14 @@
 
 mod data;
 pub mod generate;
+pub mod keep;
 mod parse;
 mod render;
 pub mod store;
 #[cfg(test)]
 mod tests_generate;
+#[cfg(test)]
+mod tests_keep;
 #[cfg(test)]
 mod tests_parse;
 #[cfg(test)]
