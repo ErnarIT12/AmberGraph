@@ -736,6 +736,34 @@
       "downloadingPercent": "Загрузка модели {{percent}}%",
       "indexing": "Индексация источников",
       "indexingCount": "Индексация {{done}}/{{total}}"
+    },
+    "item": {
+      "sources": "Источники",
+      "quiz": {
+        "question": "Вопрос",
+        "progress": "{{current}} из {{total}}",
+        "last": "Прошлый результат: {{score}} из {{total}}",
+        "options": "Варианты ответа",
+        "answer": "Ваш ответ",
+        "answerPlaceholder": "Напишите ответ",
+        "check": "Проверить",
+        "checking": "Проверяем…",
+        "correct": "Верно",
+        "incorrect": "Не совсем",
+        "rightAnswer": "Верный ответ",
+        "yourAnswer": "Ваш ответ",
+        "expected": "Ожидаемый ответ:",
+        "next": "Следующий вопрос",
+        "finish": "Показать результат",
+        "score": "Верно: {{score}} из {{total}}",
+        "missed_one": "{{count}} ответ стоит повторить, пока объяснение свежо.",
+        "missed_few": "{{count}} ответа стоит повторить, пока объяснения свежи.",
+        "missed_many": "{{count}} ответов стоит повторить, пока объяснения свежи.",
+        "missed_other": "{{count}} ответа стоит повторить, пока объяснения свежи.",
+        "perfect": "Все ответы верны.",
+        "retry": "Повторить ошибки",
+        "restart": "Начать заново"
+      }
     }
   }
 }

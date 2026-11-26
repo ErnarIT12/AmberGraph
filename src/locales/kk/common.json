@@ -698,6 +698,32 @@
       "downloadingPercent": "Модель жүктелуде {{percent}}%",
       "indexing": "Дереккөздерді индекстеу",
       "indexingCount": "Индекстеу {{done}}/{{total}}"
+    },
+    "item": {
+      "sources": "Дереккөздер",
+      "quiz": {
+        "question": "Сұрақ",
+        "progress": "{{current}} / {{total}}",
+        "last": "Соңғы нәтиже: {{score}} / {{total}}",
+        "options": "Жауап нұсқалары",
+        "answer": "Сіздің жауабыңыз",
+        "answerPlaceholder": "Жауабыңызды жазыңыз",
+        "check": "Тексеру",
+        "checking": "Тексеріліп жатыр…",
+        "correct": "Дұрыс",
+        "incorrect": "Толық емес",
+        "rightAnswer": "Дұрыс жауап",
+        "yourAnswer": "Сіздің жауабыңыз",
+        "expected": "Күтілген жауап:",
+        "next": "Келесі сұрақ",
+        "finish": "Нәтижені көру",
+        "score": "Дұрысы: {{score}} / {{total}}",
+        "missed_one": "{{count}} жауапты түсіндірме жаңа кезде қайталаған жөн.",
+        "missed_other": "{{count}} жауапты түсіндірмелер жаңа кезде қайталаған жөн.",
+        "perfect": "Барлық жауап дұрыс.",
+        "retry": "Қателерді қайталау",
+        "restart": "Қайтадан бастау"
+      }
     }
   }
 }

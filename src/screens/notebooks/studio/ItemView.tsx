@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { useStudioStore } from '@/store/studio';
+import { QuizPlayer } from './QuizPlayer';
 
 /** A studio item in place of the chat; Back returns to the chat, which keeps its state. */
 export function ItemView() {
@@ -37,7 +38,9 @@ export function ItemView() {
         </h2>
         <Badge>{t(`notebooks.studio.${item.kind}`)}</Badge>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto" />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {item.kind === 'quiz' && <QuizPlayer key={item.id} item={item} />}
+      </div>
     </section>
   );
 }

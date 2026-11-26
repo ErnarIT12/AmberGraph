@@ -698,6 +698,32 @@
       "downloadingPercent": "Downloading model {{percent}}%",
       "indexing": "Indexing your sources",
       "indexingCount": "Indexing {{done}}/{{total}}"
+    },
+    "item": {
+      "sources": "Sources",
+      "quiz": {
+        "question": "Question",
+        "progress": "{{current}} of {{total}}",
+        "last": "Last result: {{score}} of {{total}}",
+        "options": "Answer options",
+        "answer": "Your answer",
+        "answerPlaceholder": "Write your answer",
+        "check": "Check",
+        "checking": "Checking…",
+        "correct": "Correct",
+        "incorrect": "Not quite",
+        "rightAnswer": "Correct answer",
+        "yourAnswer": "Your answer",
+        "expected": "Expected answer:",
+        "next": "Next question",
+        "finish": "See results",
+        "score": "{{score}} of {{total}} correct",
+        "missed_one": "{{count}} answer to go back to. Retry it while the explanation is fresh.",
+        "missed_other": "{{count}} answers to go back to. Retry them while the explanations are fresh.",
+        "perfect": "Every answer was right.",
+        "retry": "Retry wrong ones",
+        "restart": "Start over"
+      }
     }
   }
 }
