@@ -5,7 +5,7 @@ import { Group, GroupFooter, GroupRow } from '@/components/ui/Group';
 import { TextField } from '@/components/ui/TextField';
 import { cancelChat, chatStream, toAiError } from '@/lib/api/ai';
 import { useAiStore } from '@/store/ai';
-import { TRY_IT_IDLE, tryItReducer } from './tryIt';
+import { TRY_IT_IDLE, tryItReducer } from './tryItReducer';
 
 /** One prompt to the default model, streamed back, to verify a connection end to end. */
 export function TryIt() {
