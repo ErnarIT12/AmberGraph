@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Kbd } from '@/components/ui/Kbd';
 import { RATINGS, type Intervals, type Rating } from '@/lib/api/session';
 import { formatInterval } from '@/lib/session';
+import { useNow } from '../graph/useNow';
 import { StepHeading } from './StepHeading';
 
 /** Four ratings with when each brings the concept back. Keys 1 to 4 rate; the suggestion is prominent. */
@@ -32,7 +33,7 @@ export function RetainStep({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onRate]);
-  const now = Math.floor(Date.now() / 1000);
+  const now = useNow() / 1000;
   const emphasised = suggested ?? 'good';
   return (
     <div className="flex flex-col gap-4">
@@ -57,7 +58,7 @@ export function RetainStep({
           >
             <span className="flex items-center gap-2">
               {t(`review.rate.${rating}`)}
-              <Kbd className={rating === emphasised ? 'bg-accent-fg/10 text-accent-fg' : ''}>
+              <Kbd className={rating === emphasised ? 'bg-accent-fg/10 text-accent-fg!' : ''}>
                 {index + 1}
               </Kbd>
             </span>

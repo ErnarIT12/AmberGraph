@@ -99,7 +99,7 @@ export function RecallStep({
         ) : (
           <Button variant="prominent" size="lg" disabled={!ready} onClick={onCheck}>
             {checking ? t('review.recall.checking') : t('review.recall.check')}
-            <Kbd className="ml-1 bg-accent-fg/10 text-accent-fg">{modKeyLabel()}↵</Kbd>
+            <Kbd className="ml-1 bg-accent-fg/10 text-accent-fg!">{modKeyLabel()}↵</Kbd>
           </Button>
         )}
         <Button variant="plain" size="lg" disabled={checking} onClick={onIdk}>

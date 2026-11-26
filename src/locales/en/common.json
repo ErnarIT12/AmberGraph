@@ -101,7 +101,8 @@
       "local": "The model runs on this device",
       "none": "Self-check: no AI model set",
       "caughtUp": "All caught up",
-      "next": "Next review {{date}}"
+      "next": "Next review {{date}}",
+      "resume": "Resume session"
     }
   },
   "library": {
@@ -241,8 +242,7 @@
       "explain": "Explain",
       "connect": "Connect",
       "retain": "Retain",
-      "done": "done",
-      "current": "current"
+      "done": "done"
     },
     "recall": {
       "prompt": "Explain it in your own words.",

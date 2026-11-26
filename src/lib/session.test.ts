@@ -295,6 +295,8 @@ describe('formatInterval', () => {
     expect(formatInterval(NOW + 3 * 86400, NOW, 'en')).toBe('in 3 days');
     expect(formatInterval(NOW + 7200, NOW, 'en')).toMatch(/^in 2 hr/);
     expect(formatInterval(NOW + 5, NOW, 'en')).toBe('in 1 min');
+    expect(formatInterval(NOW + 86399, NOW, 'en')).toBe('in 1 day');
+    expect(formatInterval(NOW + 2400, NOW, 'en')).toBe('in 40 min');
   });
 
   it('follows the locale', () => {

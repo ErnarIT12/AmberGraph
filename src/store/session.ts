@@ -8,6 +8,7 @@ import {
   type Rating,
 } from '@/lib/api/session';
 import { isDemo } from '@/lib/demo';
+import { isTauri } from '@/lib/tauri';
 import {
   buildConnect,
   buildQueue,
@@ -53,7 +54,7 @@ export const currentModel = () =>
 export type PlainEvent = 'idk' | 'compare' | 'retry' | 'source';
 
 interface SessionState {
-  /** The first load of concepts and memory has finished. */
+  /** The first load of concepts and memory has finished (immediately outside Tauri). */
   loaded: boolean;
   status: 'idle' | 'running' | 'summary';
   starting: boolean;
@@ -140,7 +141,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
   };
 
   return {
-    loaded: false,
+    loaded: !isTauri(),
     status: 'idle',
     starting: false,
     items: [],

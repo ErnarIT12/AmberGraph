@@ -67,6 +67,10 @@ Register used: polite plural "сіз" form (`-ыңыз`, `-іңіз`), calm and 
 | `concepts.footer.*` | {{total}} ішінен {{selected}} таңдалды; {{count}} ұсыныс өткізілді: дәйексөзі мәтінде жоқ.; {{list}}-бөлікті оқу мүмкін болмады. | {{selected}} of {{total}} selected; n suggestions skipped: their quote isn't in the text.; Part {{list}} couldn't be read. | With a list ("2, 3") the case suffix attaches only to the last number. |
 | `concepts.row.*`, `concepts.error.*` | Қажет: …; Графыңызда; Бұрыннан бар; Модель жауап беруден бас тартты… | Needs: …; In your graph; Already here; The model declined to answer… | "Графыңызда" for "in your graph". |
 | `palette.goTo` | Өту: {{screen}} | Go to {{screen}} | Colon form avoids case endings on screen names. |
+| `today.session.*` | Қайталауға: {{n}}; Жаңа: {{n}}; Сессияны бастау / жалғастыру; Жауаптарды … тексереді; Модель осы құрылғыда жұмыс істейді; Өзін-өзі тексеру: ЖИ модель таңдалмаған | {{n}} to review; new; Start / Resume session; Answers are checked by …; The model runs on this device; Self-check: no AI model set | "Сессия" for a learning session; colon form to avoid case endings. |
+| `review.steps.*`, `review.recall.*` | Еске түсіру, Түсіндіру, Байланыстыру, Бекіту; Өз сөзіңізбен түсіндіріңіз; Дереккөзбен салыстыру; Білмеймін | Recall, Explain, Connect, Retain; Explain it in your own words; Compare with the source; I don't know | Same step names as `today.empty.body`. "Дереккөз" for "source". |
+| `review.verdict.*`, `review.feedback.*` | Дұрыс; Ішінара дұрыс; Толық емес; Айтылған; Жетіспейді; Қайталап көру; Дереккөзді көрсету | Correct; Partly there; Not quite; Covered; Missing; Try again; Show the source | "Толық емес" (incomplete) for the calm "Not quite". |
+| `review.connect.*`, `review.retain.*`, `review.summary.*` | «{{title}}» мыналардың қайсысына сүйенеді?; Мұны қаншалықты білдіңіз?; Ертеңге дейін қайта оралады: {{count}}; Ашылды: {{list}} | Which of these does X build on?; How well did you know it?; … come back by tomorrow; Unlocked: … | "Сүйенеді" for "builds on"; "Ашылды" for newly unlocked concepts. |
 
 ## Notes for the reviewer
 

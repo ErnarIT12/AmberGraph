@@ -106,7 +106,7 @@ export function RevealStep({
               onClick={onCheck}
             >
               {checking ? t('review.recall.checking') : t('review.reveal.check')}
-              <Kbd className="ml-1 bg-accent-fg/10 text-accent-fg">{modKeyLabel()}↵</Kbd>
+              <Kbd className="ml-1 bg-accent-fg/10 text-accent-fg!">{modKeyLabel()}↵</Kbd>
             </Button>
           </div>
         </section>

@@ -255,8 +255,8 @@ const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
 /** "in 10 min", "in 3 days": when a rating brings the concept back (Unix seconds). */
 export function formatInterval(due: number, now: number, locale: string): string {
   const seconds = Math.max(due - now, 0);
-  let [unit, size] = UNITS[0];
-  for (const candidate of UNITS) if (seconds >= candidate[1]) [unit, size] = candidate;
+  // A little under a unit still reads as that unit: 23h59m is "in 1 day".
+  const [unit, size] = [...UNITS].reverse().find(([, size]) => seconds / size >= 0.95) ?? UNITS[0];
   const value = Math.max(Math.round(seconds / size), 1);
   const text = new Intl.RelativeTimeFormat(locale, { style: 'short', numeric: 'always' }).format(
     value,
