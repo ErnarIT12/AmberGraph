@@ -1,17 +1,11 @@
-import { File, FileText, Type, type LucideProps } from 'lucide-react';
-import { useEffect, useMemo, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/Badge';
 import type { LibraryDocument, SearchHit } from '@/lib/api/library';
 import { conceptCounts, useConceptsStore } from '@/store/concepts';
 import { useLibraryStore } from '@/store/library';
+import { KIND_ICONS } from './kindIcons';
 import { Snippet } from './Snippet';
-
-const KIND_ICONS: Record<LibraryDocument['kind'], ComponentType<LucideProps>> = {
-  pdf: File,
-  md: FileText,
-  txt: Type,
-};
 
 /** One Finder-style row. Its content stays on the page gutter; the hover fill reaches past it. */
 function Row({ onOpen, children }: { onOpen: () => void; children: ReactNode }) {

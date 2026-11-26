@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { baseName, isSupportedDocument, middleTruncate, partitionDropped } from './path';
+import {
+  baseName,
+  importName,
+  isHttpUrl,
+  isSupportedDocument,
+  middleTruncate,
+  partitionDropped,
+} from './path';
 
 describe('middleTruncate', () => {
   it('leaves short paths alone', () => {
@@ -23,11 +30,14 @@ describe('middleTruncate', () => {
 });
 
 describe('isSupportedDocument', () => {
-  it.each(['a.md', 'B.TXT', '/x/y.pdf', 'C:\\n\\Файл.Pdf'])('accepts %s', (path) => {
-    expect(isSupportedDocument(path)).toBe(true);
-  });
+  it.each(['a.md', 'B.TXT', '/x/y.pdf', 'C:\\n\\Файл.Pdf', 'lecture.docx', 'Deck.PPTX'])(
+    'accepts %s',
+    (path) => {
+      expect(isSupportedDocument(path)).toBe(true);
+    },
+  );
 
-  it.each(['a.docx', 'md', '/folder', 'notes.md.bak', ''])('rejects %s', (path) => {
+  it.each(['a.zip', 'md', '/folder', 'notes.md.bak', ''])('rejects %s', (path) => {
     expect(isSupportedDocument(path)).toBe(false);
   });
 });
@@ -42,10 +52,33 @@ describe('baseName', () => {
 
 describe('partitionDropped', () => {
   it('keeps supported files and counts everything else', () => {
-    expect(partitionDropped(['/a.md', '/b.docx', '/Folder', '/c.PDF', '/d.txt'])).toEqual({
+    expect(partitionDropped(['/a.md', '/b.zip', '/Folder', '/c.PDF', '/d.txt'])).toEqual({
       supported: ['/a.md', '/c.PDF', '/d.txt'],
       rejected: 2,
     });
     expect(partitionDropped([])).toEqual({ supported: [], rejected: 0 });
+  });
+});
+
+describe('isHttpUrl', () => {
+  it.each(['https://example.com/a?b=1', ' http://example.com ', 'http://127.0.0.1:8080/x'])(
+    'accepts %s',
+    (text) => expect(isHttpUrl(text)).toBe(true),
+  );
+
+  it.each([
+    '',
+    'example.com',
+    'ftp://example.com',
+    'file:///etc/passwd',
+    'javascript:alert(1)',
+    'https://',
+  ])('rejects %s', (text) => expect(isHttpUrl(text)).toBe(false));
+});
+
+describe('importName', () => {
+  it('shows a file name, but a link in full', () => {
+    expect(importName('/a/b/c.docx')).toBe('c.docx');
+    expect(importName('https://example.com/a/b')).toBe('https://example.com/a/b');
   });
 });

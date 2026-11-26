@@ -1,0 +1,437 @@
+//! Readable Markdown from a web page: the article or main part, without page chrome.
+use dom_query::{Document, NodeRef};
+
+/// Deeper nesting is cut off: the parser slows down quadratically and the renderer recurses.
+const MAX_DEPTH: usize = 200;
+/// Never nest (void) or close themselves, so they do not count as open.
+const FLAT: [&str; 29] = [
+    "br", "hr", "img", "input", "meta", "link", "area", "base", "col", "embed", "source", "track",
+    "wbr", "param", "p", "li", "dt", "dd", "tr", "td", "th", "thead", "tbody", "tfoot", "option",
+    "optgroup", "colgroup", "rt", "rp",
+];
+/// Their content is text, never elements.
+const RAW: [&str; 7] = [
+    "script", "style", "textarea", "title", "xmp", "iframe", "noembed",
+];
+
+/// The longest prefix of `html` whose elements nest at most `MAX_DEPTH` deep, found by scanning
+/// the tags the way the parser would open and close them. Stray end tags close nothing.
+fn shallow(html: &str) -> &str {
+    let (bytes, mut i) = (html.as_bytes(), 0);
+    let mut open: Vec<String> = Vec::new();
+    let mut unclosed: Vec<String> = Vec::new();
+    let after = |from: usize, needle: &str| {
+        let hay = &bytes[from..];
+        hay.windows(needle.len())
+            .position(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+            .map(|p| from + p)
+    };
+    while let Some(lt) = html[i..].find('<') {
+        let at = i + lt;
+        let rest = &bytes[at + 1..];
+        i = at + 1;
+        if rest.starts_with(b"!--") {
+            match after(at + 4, "-->") {
+                Some(end) => i = end + 3,
+                None => break,
+            }
+            continue;
+        }
+        let closing = rest.first() == Some(&b'/');
+        let start = at + 1 + usize::from(closing);
+        let len = bytes[start.min(bytes.len())..]
+            .iter()
+            .take_while(|b| b.is_ascii_alphanumeric() || **b == b'-')
+            .count();
+        if len == 0 || !bytes[start].is_ascii_alphabetic() {
+            continue;
+        }
+        let name = &html[start..start + len];
+        // Skip the attributes; a `>` inside quotes does not end the tag.
+        let mut quote = None;
+        i = start + len;
+        while i < bytes.len() {
+            match (quote, bytes[i]) {
+                (None, b'>') => break,
+                (None, q @ (b'"' | b'\'')) => quote = Some(q),
+                (Some(q), c) if c == q => quote = None,
+                _ => (),
+            }
+            i += 1;
+        }
+        i = (i + 1).min(bytes.len());
+        let lower = name.to_ascii_lowercase();
+        if closing {
+            if let Some(from) = open.iter().rposition(|n| *n == lower) {
+                open.truncate(from);
+            }
+        } else if RAW.contains(&lower.as_str()) {
+            match after(i, &format!("</{lower}")) {
+                Some(end) => i = end,
+                None => break, // the rest of the page is text
+            }
+        } else if let Some(end) = Some(lower.as_str())
+            .filter(|n| matches!(*n, "svg" | "math") && !unclosed.iter().any(|u| u == n))
+            .and_then(|n| {
+                let end = after(i, &format!("</{n}"));
+                if end.is_none() {
+                    unclosed.push(n.to_owned()); // do not search to the end again
+                }
+                end
+            })
+        {
+            i = end; // drawings are dropped anyway; their self-closing tags must not count
+        } else if !FLAT.contains(&lower.as_str()) {
+            if open.len() >= MAX_DEPTH {
+                return &html[..at];
+            }
+            open.push(lower);
+        }
+    }
+    html
+}
+
+/// Elements that never carry reading content.
+const DROP: [&str; 14] = [
+    "script", "style", "noscript", "template", "head", "nav", "aside", "form", "footer", "svg",
+    "iframe", "button", "select", "textarea",
+];
+const BLOCKS: [&str; 20] = [
+    "p",
+    "div",
+    "section",
+    "article",
+    "main",
+    "header",
+    "blockquote",
+    "figure",
+    "figcaption",
+    "dl",
+    "dt",
+    "dd",
+    "table",
+    "thead",
+    "tbody",
+    "tr",
+    "address",
+    "details",
+    "summary",
+    "hr",
+];
+
+#[derive(Default)]
+struct Out {
+    text: String,
+    line: String,
+    /// One entry per open list: the next number for `ol`, `None` for `ul`.
+    lists: Vec<Option<usize>>,
+    /// Marker of the list item being written; it goes before the item's first line.
+    item: String,
+}
+
+impl Out {
+    fn inline(&mut self, s: &str) {
+        for word in s.split_whitespace() {
+            if !self.line.is_empty() && !self.line.ends_with([' ', '\n']) {
+                self.line.push(' ');
+            }
+            self.line.push_str(word);
+        }
+        // Whitespace between two inline elements still separates words.
+        if s.ends_with(char::is_whitespace) && !self.line.is_empty() && !self.line.ends_with(' ') {
+            self.line.push(' ');
+        }
+    }
+
+    /// Ends the current line as a block; `gap` is what follows it.
+    fn flush(&mut self, prefix: &str, gap: &str) {
+        let line = std::mem::take(&mut self.line);
+        let line = line.trim();
+        if !line.is_empty() {
+            self.text.push_str(&std::mem::take(&mut self.item));
+            self.text.push_str(prefix);
+            self.text.push_str(line);
+            self.text.push_str(gap);
+        }
+    }
+
+    fn gap(&self) -> &'static str {
+        if self.lists.is_empty() {
+            "\n\n"
+        } else {
+            "\n"
+        }
+    }
+
+    fn render(&mut self, node: &NodeRef, depth: usize) {
+        if node.is_text() {
+            self.inline(&node.text());
+            return;
+        }
+        if depth > MAX_DEPTH + 8 {
+            return; // html and body wrap the cut-off document
+        }
+        let Some(name) = node.node_name() else {
+            return self.children(node, depth); // the document itself
+        };
+        let name = &*name;
+        if DROP.contains(&name) || node.has_attr("hidden") {
+            return;
+        }
+        match name {
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                self.flush("", "\n\n");
+                self.children(node, depth);
+                let level = usize::from(name.as_bytes()[1] - b'0');
+                self.flush(&format!("{} ", "#".repeat(level)), "\n\n");
+            }
+            "ul" | "ol" => {
+                self.flush("", self.gap());
+                self.lists.push((name == "ol").then_some(1));
+                self.children(node, depth);
+                self.lists.pop();
+                if self.lists.is_empty() {
+                    self.text.push('\n');
+                }
+            }
+            "li" => {
+                self.flush("", self.gap());
+                let indent = "  ".repeat(self.lists.len().saturating_sub(1));
+                let marker = match self.lists.last_mut() {
+                    Some(Some(n)) => {
+                        *n += 1;
+                        format!("{}. ", *n - 1)
+                    }
+                    _ => "- ".to_owned(),
+                };
+                self.item = format!("{indent}{marker}");
+                self.children(node, depth);
+                self.flush("", "\n");
+                self.item.clear();
+            }
+            "pre" => {
+                self.flush("", "\n\n");
+                let code = visible_text(node, depth);
+                self.text
+                    .push_str(&format!("```\n{}\n```\n\n", code.trim_matches('\n')));
+            }
+            "code" => self.inline(&format!("`{}`", visible_text(node, depth).trim())),
+            "br" => {
+                self.line.truncate(self.line.trim_end().len());
+                self.line.push('\n');
+            }
+            "td" | "th" => {
+                if !self.line.is_empty() {
+                    self.line.push_str(" | ");
+                }
+                self.children(node, depth);
+            }
+            "blockquote" => {
+                self.flush("", "\n\n");
+                self.children(node, depth);
+                self.flush("> ", "\n\n");
+            }
+            _ if BLOCKS.contains(&name) => {
+                self.flush("", "\n\n");
+                self.children(node, depth);
+                self.flush("", "\n\n");
+            }
+            _ => self.children(node, depth),
+        }
+    }
+
+    fn children(&mut self, node: &NodeRef, depth: usize) {
+        for child in node.children_it(false) {
+            self.render(&child, depth + 1);
+        }
+    }
+}
+
+/// Text with its whitespace, minus what the renderer would drop (scripts, hidden parts, chrome).
+fn visible_text(node: &NodeRef, depth: usize) -> String {
+    if node.is_text() {
+        return node.text().to_string();
+    }
+    let name = node.node_name();
+    if depth > MAX_DEPTH + 8
+        || name.as_deref().is_some_and(|n| DROP.contains(&n))
+        || node.has_attr("hidden")
+    {
+        return String::new();
+    }
+    if name.as_deref() == Some("br") {
+        return "\n".into();
+    }
+    node.children_it(false)
+        .map(|child| visible_text(&child, depth + 1))
+        .collect()
+}
+
+/// The page title (`og:title`, else `<title>`) and the readable text as Markdown.
+pub(super) fn to_markdown(html: &str) -> (Option<String>, String) {
+    let doc = Document::from(shallow(html));
+    let og = doc
+        .select(r#"meta[property="og:title"]"#)
+        .attr("content")
+        .map(|t| t.to_string());
+    let title = [og, Some(doc.select("title").text().to_string())]
+        .into_iter()
+        .flatten()
+        .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
+        .find(|t| !t.is_empty());
+    let mut out = Out::default();
+    let scope = ["article", "main", "body"]
+        .into_iter()
+        .find_map(|tag| doc.select(tag).nodes().first().cloned());
+    if let Some(root) = scope {
+        // A page header holds site chrome; inside an article or main it holds the title.
+        let site = root.has_name("body");
+        if site {
+            for header in doc.select("header").nodes() {
+                header.remove_from_parent();
+            }
+        }
+        out.render(&root, 0);
+    }
+    out.flush("", "\n\n");
+    (title, out.text.trim().to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_structure_and_drops_page_chrome() {
+        let (title, md) = to_markdown(
+            r#"<html><head><title> Fallback  </title><meta property="og:title" content="Клетка">
+            <style>p{}</style></head><body>
+            <header><a href="/">Site</a></header><nav><ul><li>Menu</li></ul></nav>
+            <h1>Cell <em>biology</em></h1>
+            <p>The <a href="https://x.test">nucleus</a> stores <code>DNA</code>
+               and more.<script>alert(1)</script></p>
+            <ul><li>one</li><li>two <b>bold</b><ul><li>nested</li></ul></li></ul>
+            <ol><li>first</li><li>second</li></ol>
+            <pre>line 1
+  line 2</pre>
+            <form><input name="q"><p>search form</p></form>
+            <aside>ads</aside><footer>(c) site</footer></body></html>"#,
+        );
+        assert_eq!(title.as_deref(), Some("Клетка"));
+        assert_eq!(
+            md,
+            "# Cell biology\n\nThe nucleus stores `DNA` and more.\n\n- one\n- two bold\n  - nested\n\n1. first\n2. second\n\n```\nline 1\n  line 2\n```"
+        );
+    }
+
+    #[test]
+    fn prefers_article_then_main_and_keeps_its_header() {
+        let page = |inner: &str| format!("<body><p>outside</p>{inner}<p>after</p></body>");
+        let (_, md) = to_markdown(&page(
+            "<main><p>main text</p><article><header><h1>Title</h1></header><p>body</p><footer>x</footer></article></main>",
+        ));
+        assert_eq!(md, "Title\n\nbody".replace("Title", "# Title"));
+        let (title, md) = to_markdown(&page("<main><p>main text</p></main>"));
+        assert_eq!((title, md.as_str()), (None, "main text"));
+        let (_, md) = to_markdown("<p>bare fragment");
+        assert_eq!(md, "bare fragment");
+    }
+
+    #[test]
+    fn tables_quotes_breaks_and_entities() {
+        let (_, md) = to_markdown(
+            "<body><table><tr><th>A</th><td>B &amp; C</td></tr><tr><td>1</td><td>2</td></tr></table>\
+             <blockquote>quoted <br>line</blockquote><p hidden>secret</p><div>x<div>y</div></div></body>",
+        );
+        assert_eq!(md, "A | B & C\n\n1 | 2\n\n> quoted\nline\n\nx\n\ny");
+    }
+
+    /// Runs on a stack a quarter of a blocking thread's 2 MB, where recursion would abort.
+    fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new()
+            .stack_size(512 * 1024)
+            .spawn(f)
+            .unwrap()
+            .join()
+            .expect("no stack overflow or panic")
+    }
+
+    #[test]
+    fn extreme_nesting_is_cut_off_quickly_without_overflowing_the_stack() {
+        let start = std::time::Instant::now();
+        let results = on_small_stack(|| {
+            let n = 50_000;
+            let nested = |open: &str, close: &str| {
+                format!("<body><p>top</p>{}deep{}", open.repeat(n), close.repeat(n))
+            };
+            [
+                nested("<div>", "</div>"),
+                nested("<div/>", ""),
+                nested("<span><b>", ""),
+                nested("<ul><li>", ""),
+                // Stray end tags must not make room for more depth.
+                format!("<p>top</p>{}", "<div></b>".repeat(n)),
+                format!("<p>top</p><svg>{}", "<div>".repeat(n)),
+                format!("<p>top</p>{}", "<svg><math>".repeat(n)),
+                format!("<p>top</p>{}", "<title>".repeat(n)),
+            ]
+            .map(|html| to_markdown(&html).1)
+        });
+        for md in results {
+            assert!(md.starts_with("top"), "{md}");
+            assert!(!md.contains("deep"));
+        }
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn shallow_counts_real_nesting_only() {
+        let deep = |n: usize| format!("{}x{}", "<div>".repeat(n), "</div>".repeat(n));
+        assert_eq!(shallow(&deep(MAX_DEPTH)), deep(MAX_DEPTH));
+        assert!(shallow(&deep(MAX_DEPTH + 1)).len() < deep(MAX_DEPTH + 1).len());
+        // Things that are not open elements: void and self-closing tags, siblings, comments,
+        // script text, attribute values, drawings and implied closes.
+        let flat = [
+            "<br>".repeat(1000),
+            "<p>a".repeat(1000),
+            "<li>a".repeat(1000),
+            "<div>a</div>".repeat(1000),
+            format!("<!-- {} -->", "<div>".repeat(1000)),
+            format!("<script>{}</script>", "i<n;<b ".repeat(1000)),
+            format!("<a title=\"{}\">x</a>", "<div>".repeat(1000)),
+            format!("<svg>{}</svg>", "<path/>".repeat(1000)),
+        ];
+        for html in flat {
+            assert_eq!(shallow(&html), html);
+        }
+        // Unterminated tails and multi-byte text never panic.
+        for html in [
+            "<",
+            "<di",
+            "<div class=\"x",
+            "<!-- x",
+            "<script>é",
+            "<é<div>é</div",
+        ] {
+            assert_eq!(shallow(html), html);
+        }
+    }
+
+    #[test]
+    fn code_and_pre_drop_scripts_and_hidden_parts() {
+        let (_, md) = to_markdown(
+            "<body><pre>a<script>alert(1)</script><span hidden>secret</span>b<br>c<style>p{}</style></pre>\
+             <p>x <code>k<script>evil()</script>v<template>t</template></code> y</p></body>",
+        );
+        assert_eq!(md, "```\nab\nc\n```\n\nx `kv` y");
+    }
+
+    #[test]
+    fn empty_pages_give_no_text() {
+        assert_eq!(
+            to_markdown("<body><nav>menu</nav><script>1</script></body>").1,
+            ""
+        );
+        assert_eq!(to_markdown("").1, "");
+    }
+}

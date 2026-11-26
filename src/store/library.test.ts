@@ -127,6 +127,56 @@ describe('library store', () => {
     expect(useLibraryStore.getState().rejected).toBe(0);
   });
 
+  it('importUrl sends the link, refreshes the index and reports the result', async () => {
+    let added = false;
+    const calls = fakeBackend({
+      import_url: () => {
+        added = true;
+        return { path: 'https://example.com/a', status: 'imported', document_id: 'a' };
+      },
+      list_documents: () => (added ? [DOC_A] : []),
+      list_skipped: [],
+    });
+    await expect(useLibraryStore.getState().importUrl('https://example.com/a')).resolves.toBe(true);
+    expect(calls[0]).toEqual({ cmd: 'import_url', args: { url: 'https://example.com/a' } });
+    const state = useLibraryStore.getState();
+    expect(state.lastImport).toEqual({ imported: 1, existing: 0, failed: [] });
+    expect(state.documents).toEqual([DOC_A]);
+    expect(state.importing).toBe(false);
+  });
+
+  it('importUrl keeps an inline failure and a command-level error apart', async () => {
+    fakeBackend({
+      import_url: { path: 'https://example.com/a', status: 'failed', error: 'invalid_url' },
+      list_documents: [],
+      list_skipped: [],
+    });
+    await expect(useLibraryStore.getState().importUrl('https://example.com/a')).resolves.toBe(
+      false,
+    );
+    expect(useLibraryStore.getState().lastImport?.failed).toEqual([
+      { path: 'https://example.com/a', error: 'invalid_url' },
+    ]);
+
+    fakeBackend({
+      import_url: () => {
+        throw 'worker';
+      },
+    });
+    await expect(useLibraryStore.getState().importUrl('https://example.com/b')).resolves.toBe(
+      false,
+    );
+    expect(useLibraryStore.getState().importError).toBe('worker');
+    expect(useLibraryStore.getState().importing).toBe(false);
+  });
+
+  it('importUrl says it needs the desktop app in a plain browser', async () => {
+    await expect(useLibraryStore.getState().importUrl('https://example.com/a')).resolves.toBe(
+      false,
+    );
+    expect(useLibraryStore.getState().unavailable).toBe(true);
+  });
+
   it('import keeps a command-level error', async () => {
     fakeBackend({
       import_files: () => {

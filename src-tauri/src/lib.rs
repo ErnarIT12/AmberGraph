@@ -32,6 +32,7 @@ pub fn run() {
             library::get_vault,
             library::set_vault,
             library::import_files,
+            library::import_url,
             library::list_documents,
             library::search,
             library::rebuild_index,

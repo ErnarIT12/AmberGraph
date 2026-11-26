@@ -61,7 +61,7 @@
   },
   "import": {
     "action": "Import…",
-    "drop": "Drop PDFs, notes or text files here",
+    "drop": "Drop PDF, Word, PowerPoint, Markdown or text files here",
     "browser": "Import works in the desktop app",
     "importing": "Importing…",
     "summary": {
@@ -72,8 +72,16 @@
     "openLibrary": "Open Library",
     "details": "Details",
     "failure": "{{name}}: {{reason}}",
-    "rejected_one": "{{count}} file skipped: only PDF, Markdown and text files can be imported",
-    "rejected_other": "{{count}} files skipped: only PDF, Markdown and text files can be imported"
+    "rejected_one": "{{count}} file skipped: only PDF, Word, PowerPoint, Markdown and text files can be imported",
+    "rejected_other": "{{count}} files skipped: only PDF, Word, PowerPoint, Markdown and text files can be imported",
+    "link": {
+      "open": "Add link…",
+      "label": "Web link",
+      "placeholder": "https://example.com/article",
+      "action": "Add link",
+      "invalid": "Enter a web address that starts with http:// or https://",
+      "note": "Amber downloads the page from this address. Nothing else is sent."
+    }
   },
   "today": {
     "empty": {
@@ -122,7 +130,10 @@
     "kind": {
       "pdf": "PDF document",
       "md": "Markdown",
-      "txt": "Plain text"
+      "txt": "Plain text",
+      "docx": "Word document",
+      "pptx": "PowerPoint presentation",
+      "web": "Web page"
     },
     "view": {
       "label": "View",
@@ -148,11 +159,11 @@
       "not_found": "This file or note couldn’t be found.",
       "permission_denied": "Amber doesn’t have permission to access this.",
       "invalid_path": "This path can’t be used.",
-      "unsupported_format": "Unsupported file type. Use Markdown, text or PDF.",
-      "too_large": "The file is larger than 50 MB.",
+      "unsupported_format": "Unsupported type. Use PDF, Word, PowerPoint, Markdown or text; a link must lead to a web page or text.",
+      "too_large": "The file or page is too large (files up to 50 MB, web pages up to 5 MB).",
       "invalid_text": "The file isn’t valid UTF-8 text.",
       "invalid_pdf": "The PDF couldn’t be read.",
-      "no_text": "This PDF has no text layer. It may be a scan.",
+      "no_text": "No text found. A scanned PDF has no text layer.",
       "invalid_note": "The note’s header is damaged.",
       "conflicting_id": "Another note already uses this ID.",
       "io": "The file couldn’t be read or written.",
@@ -160,7 +171,10 @@
       "database": "The library index reported an error.",
       "invalid_query": "This search can’t be run. Try different words.",
       "worker": "A background task stopped unexpectedly.",
-      "unknown": "Something went wrong."
+      "unknown": "Something went wrong.",
+      "invalid_document": "The Word or PowerPoint file couldn’t be read. It may be damaged.",
+      "invalid_url": "This address can’t be used. Only public http and https links work.",
+      "fetch": "The page couldn’t be downloaded. Check the address and your connection."
     }
   },
   "concepts": {
@@ -590,7 +604,10 @@
       "kind": {
         "pdf": "PDF",
         "md": "MD",
-        "txt": "TXT"
+        "txt": "TXT",
+        "docx": "DOCX",
+        "pptx": "PPTX",
+        "web": "WEB"
       },
       "add": "Add sources",
       "sheetDescription": "Choose what this notebook’s tutor can read.",

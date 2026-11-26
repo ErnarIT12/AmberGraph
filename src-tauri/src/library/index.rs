@@ -88,7 +88,7 @@ pub(super) fn insert(
         .join("/");
     let (header, start) = frontmatter(note).unwrap_or(("", 0));
     let (id, title, kind, sha, body_start) = match serde_yaml_ng::from_str::<Metadata>(header) {
-        Ok(meta) if matches!(meta.kind.as_str(), "md" | "txt" | "pdf") => (
+        Ok(meta) if notes::KINDS.contains(&meta.kind.as_str()) => (
             meta.id,
             meta.title,
             meta.kind,

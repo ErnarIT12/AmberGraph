@@ -7,11 +7,12 @@ import { Dialog, DialogClose, DialogContent } from '@/components/ui/Dialog';
 import type { Notebook } from '@/lib/api/notebooks';
 import { useLibraryStore } from '@/store/library';
 import { useNotebooksStore } from '@/store/notebooks';
+import { AddLinkField } from '../library/AddLinkField';
 import { ImportStatus } from '../library/ImportStatus';
 
 /**
- * Sheet listing the library's documents with checkboxes. "Import files…" adds new ones to the
- * library, and they arrive checked. Done saves the whole selection.
+ * Sheet listing the library's documents with checkboxes. "Import files…" and the link field add
+ * new ones to the library, and they arrive checked. Done saves the whole selection.
  */
 export function AddSourcesSheet({
   notebook,
@@ -92,6 +93,7 @@ export function AddSourcesSheet({
             >
               {t('notebooks.sources.import')}
             </Button>
+            <AddLinkField />
             <ImportStatus align="start" className="empty:hidden" />
           </div>
           <p role="alert" className={error ? 'text-callout text-danger' : 'sr-only'}>

@@ -31,15 +31,15 @@ describe('useFileDrop', () => {
     await act(() => emit('tauri://drag-leave'));
     expect(result.current).toBe(false);
 
-    await act(() => emit('tauri://drag-enter', { paths: ['/a/x.docx'], position }));
+    await act(() => emit('tauri://drag-enter', { paths: ['/a/x.zip'], position }));
     expect(result.current).toBe(false);
 
     await act(() =>
-      emit('tauri://drag-drop', { paths: ['/a/x.md', '/a/y.docx', '/a/Z.PDF'], position }),
+      emit('tauri://drag-drop', { paths: ['/a/x.md', '/a/y.zip', '/a/Z.PDF'], position }),
     );
     expect(onDrop).toHaveBeenCalledWith(['/a/x.md', '/a/Z.PDF'], 1);
 
-    await act(() => emit('tauri://drag-drop', { paths: ['/a/only.docx'], position }));
+    await act(() => emit('tauri://drag-drop', { paths: ['/a/only.zip'], position }));
     expect(onDrop).toHaveBeenLastCalledWith([], 1);
     expect(onDrop).toHaveBeenCalledTimes(2);
 

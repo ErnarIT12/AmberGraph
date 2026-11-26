@@ -2,7 +2,7 @@
 
 Amber resolves Documents/Amber only when there is no saved vault. If Documents is unavailable, get_vault returns no_default_vault and set_vault can select an existing folder. An explicitly selected vault must be an existing absolute directory. Its canonical path is persisted in the app config directory in `vault.json`. Root, home, and folders overlapping Amber config or cache directories are rejected, as are relative paths and parent components. Windows paths must be on a filesystem drive.
 
-Imported notes live in `Sources/<uuid>.md`. Their UTF-8 YAML header contains `id`, `title`, `source_path`, `source_sha256`, `imported_at` (UTC Unix seconds) and `kind` (md, txt or pdf). SHA-256 covers the original bytes. Identical inputs share one document even across filenames.
+Imported notes live in `Sources/<uuid>.md`. Their UTF-8 YAML header contains `id`, `title`, `source_path`, `source_sha256`, `imported_at` (UTC Unix seconds) and `kind` (md, txt, pdf, docx, pptx or web). SHA-256 covers the original bytes (for a web page, the downloaded body). Identical inputs share one document even across filenames. Files carry `source_path`; a web page carries `source_url` (where redirects ended) instead.
 
 The disposable SQLite database lives under app-local data at `index-v2/index.sqlite`. The documents and chunks tables contain metadata, vault-relative paths, original text and half-open UTF-8 byte and UTF-16 code-unit ranges into the complete saved note. The FTS5 table indexes normalized terms. Headings start new chunks; long sections split around paragraphs or words at about 800–1,200 characters.
 
@@ -15,6 +15,7 @@ Rebuild recursively reads Markdown files, ignores linked entries, dot directorie
 | `get_vault()` | Canonical path; creates the default folder on first use. |
 | `set_vault({ path })` | Persisted canonical path. The next index operation selects this vault. |
 | `import_files({ paths })` | Ordered results with path and status. Imported/existing results contain document_id; failed items contain a typed error. |
+| `import_url({ url })` | One result for the link (path is the URL asked for), same shape as an `import_files` item. Fetch problems come back as a failed item: `invalid_url`, `fetch`, `unsupported_format`, `too_large`, `no_text`. See Formats. |
 | `list_documents()` | Documents sorted by title and path, with id, title, path and kind. |
 | `search({ query, limit })` | Ranked document_id, title, chunk_id, snippet and offsets. Offset contract: start_utf16/end_utf16 index into the text returned by read_note (UTF-8 BOM stripped, frontmatter included); start/end are byte offsets into the file bytes (BOM counted). Snippet is plain text with ⟦match⟧ markers. Limit caps at 100. |
 | `hybrid_search({ query, documentIds?, limit })` | Same hit shape as `search` plus `score` (reciprocal rank fusion). Limit at most 50, at most 500 document ids, query at most 2048 bytes; otherwise `invalid_query`. See Search. |
@@ -25,8 +26,19 @@ Rebuild recursively reads Markdown files, ignores linked entries, dot directorie
 | `list_skipped()` | Array of {path, error} stored by the last rebuild (same shape as rebuild_index). |
 | `rebuild_index()` | Returns an array of {path, error} after publishing the replacement database. Paths are vault-relative; invalid filenames are displayed lossily. |
 
-Import accepts UTF-8 MD/TXT and text-bearing PDF up to 50 MiB each. Scans without a text layer return `no_text`. Russian terms use Snowball stems. Kazakh-specific letters select Kazakh tokenization with prefix matching and preserved diacritics. Multiple query words combine with AND.
+Import accepts UTF-8 MD/TXT, text-bearing PDF, DOCX and PPTX up to 50 MiB each (see Formats). Scans without a text layer return `no_text`. Russian terms use Snowball stems. Kazakh-specific letters select Kazakh tokenization with prefix matching and preserved diacritics. Multiple query words combine with AND.
 The guarded TypeScript wrappers return null outside Tauri. Native command failures reject with a LibraryError code. File-specific import failures are returned inline.
+
+## Formats
+
+Every format becomes Markdown in `Sources/<uuid>.md`, so chunking, search and citations are unchanged. A parser panic is caught and reported for that item only.
+
+- **DOCX** (`library/docx.rs`). `word/document.xml` is read with `quick-xml`. `Heading1`/`Heading2`/`Heading3` styles (deeper levels and `Title` too) become `#`/`##`/`###`, paragraphs with a list number become `- `, tables become Markdown tables (nested tables flatten into the cell), images are ignored. The title is `dc:title` from `docProps/core.xml`, else the file name.
+- **PPTX** (`library/pptx.rs`). Slides follow `presentation.xml` order (not file names). Each is `## Slide N` with its text in document order, footer, date and slide-number placeholders left out, and speaker notes as `> Notes: …`. Same title rule as DOCX.
+- **Guards** (`library/office.rs`). At most 10,000 ZIP entries, 50 MiB of declared uncompressed size, and 50 MiB actually read per package (headers are not trusted); over that gives `too_large`. A bad ZIP, bad XML or a missing main part gives `invalid_document`; no text at all gives `no_text`.
+- **Web** (`library/web.rs`, `library/html.rs`). Only `http`/`https` URLs without credentials. `localhost`, `*.localhost` and addresses that are loopback, private (10/8, 172.16/12, 192.168/16), link-local (169.254/16, fe80::/10), unique-local (fc00::/7), carrier-grade NAT, multicast or unspecified are refused, including IPv4-mapped IPv6. A host name is resolved once, every address must be public, and the connection is pinned to those addresses; every redirect hop (at most 5) is checked the same way. Any port is allowed. The whole request has 20 s, the body 5 MiB, and the response must be `text/html` or `text/plain` (charset from the header or `<meta>`, via `encoding_rs`). The fetch runs outside the library lock. HTML is parsed with `dom_query` (html5ever): the first `<article>`, else `<main>`, else `<body>` is kept; `script`, `style`, `nav`, `aside`, `form`, `footer` and similar are dropped (and `header` when it is page chrome, not inside an article or main); headings, paragraphs, lists, quotes, `pre`/`code` survive, links keep only their text, images are ignored. The title is `og:title`, else `<title>`, else the host. Only public pages work: nothing is sent except the request for the address, and pages behind a login or built by scripts give `no_text` or little text.
+
+New direct dependencies (none adds a crate to `Cargo.lock`; all were already transitive): `zip` 9 (MIT; only `deflate-flate2-zlib-rs`, pure Rust), `quick-xml` 0.42 (MIT), `dom_query` 0.28 (MIT, `markdown` feature off), `encoding_rs` 0.8 (Apache-2.0 OR MIT). `tokio` gains its `net` feature for DNS lookup.
 
 ## Search
 

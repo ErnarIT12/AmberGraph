@@ -32,7 +32,7 @@ English · [Русский](README.ru.md) · [Қазақша](README.kk.md)
 
 ## What Amber does
 
-- **Library.** Import Markdown, TXT and PDF by dialog or drag and drop. Full-text search works in English, Russian and Kazakh.
+- **Library.** Import Markdown, TXT, PDF, Word (.docx) and PowerPoint (.pptx) files by dialog or drag and drop, or add a web link. Full-text search works in English, Russian and Kazakh.
 - **Concepts with verified quotes.** The model suggests concepts from a source. Each comes with a verbatim quote that Amber finds in the text. You review them next to the source, and confirmed concepts become Markdown files linked for Obsidian.
 - **Memory graph.** A learning path from foundations to advanced concepts, coloured by memory strength. Click a concept to open its source passage.
 - **Learning sessions.** Recall, Explain, Connect, Retain. The model checks your explanation against your own source and hints without giving the answer away. FSRS schedules every concept.
@@ -44,7 +44,6 @@ English · [Русский](README.ru.md) · [Қазақша](README.kk.md)
 
 - Notebooks: one per subject, with a tutor chat that cites your sources.
 - Studio: quiz, flashcards, mind map and study plan generated from a notebook.
-- DOCX, PPTX and web links as sources.
 
 Details are in [docs/TASKS.md](docs/TASKS.md).
 

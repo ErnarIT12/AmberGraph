@@ -5,7 +5,7 @@ import { isTauri } from './tauri';
 
 /**
  * Native drag and drop (HTML5 drops carry no real paths inside Tauri). Returns whether a
- * supported file is being dragged over the window; `onDrop` gets the .md/.txt/.pdf paths and how many other items were dropped.
+ * supported file is being dragged over the window; `onDrop` gets the importable file paths and how many other items were dropped.
  * Does nothing outside Tauri.
  */
 export function useFileDrop(onDrop: (paths: string[], rejected: number) => void): boolean {
