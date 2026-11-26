@@ -33,7 +33,7 @@ Register used: polite plural "сіз" form (`-ыңыз`, `-іңіз`), calm and 
 | `notebooks.exam.in_*` | {{count}} күннен кейін | in {{count}} day(s) | Used as "Емтихан: 12 күннен кейін". |
 | `notebooks.sources.*` | Дереккөздер, Дереккөзді … алып тастау | Sources | "Дереккөз" (source) vs "Дерек". |
 | `notebooks.search.*` | Ақылды іздеу: өшірулі / қосулы, Индекстеу | Smart search: off / on, Indexing | "Индекстеу" is a loanword. |
-| `notebooks.studio.*` | Студия, Жақында, Ойлар картасы, Дайындық жоспары, Теория конспектісі | Studio, Coming next, Mind map, Study plan, Theory notes | |
+| `notebooks.studio.*`, `notebooks.item.*` | Студия, Тест, Карточкалар, Ойлар картасы, Дайындық жоспары, Теория конспектісі; Қайталауға қалдыру, Білемін / Қайта, Қателерді қайталау, Тьюторға бүгінгі күн туралы сұрау, Тізім | Studio, Quiz, Flashcards, Mind map, Study plan, Theory notes; Keep in reviews, Know / Again, Retry wrong ones, Ask the tutor about today, Outline | "Қайталау" matches the Review screen. "Ойлар картасы" for mind map. "Тест" for quiz. `item.plan.askText` is an informal "сен" message to the assistant, like the chat suggestions. |
 | `notebooks.chat.suggest.*` | Емтиханға дайындалуға көмектес … | Help me prepare for my exam … | Imperative addressed to the tutor, informal "сен" form on purpose (a message to an assistant). |
 | `library.search.*` | Кітапханадан іздеу; Іздеу; Іздеуді тазалау; «{{query}}» бойынша ештеңе табылмады; {{count}} нәтиже | Search library; Search; Clear search; No results for …; N results | |
 | `library.note.*` | Кітапханаға қайту; Атаусыз жазба | Back to Library; Untitled note | |

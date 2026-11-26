@@ -20,7 +20,9 @@ export function PlanView({ item }: { item: PlanItem }) {
   const today = useRef<HTMLLIElement>(null);
   const now = new Date();
 
-  useEffect(() => today.current?.scrollIntoView?.({ block: 'nearest' }), []);
+  useEffect(() => {
+    today.current?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
 
   const ask = (focus: string, tasks: string[]) => {
     useStudioStore.getState().close();

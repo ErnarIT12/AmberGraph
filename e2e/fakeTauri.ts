@@ -83,6 +83,14 @@ export interface FakeOptions {
     modelReady?: boolean;
     /** Download and indexing wait after their first step until `window.__fakeRelease()`. */
     pauseModel?: boolean;
+    /**
+     * Studio items are made in memory and kept in sessionStorage. The notebook title picks the
+     * language of what is made: Cyrillic gives Russian (quiz), Kazakh letters give Kazakh (cards).
+     */
+    studio?: {
+      /** Generating waits until `cancel_chat` arrives. */
+      hold?: boolean;
+    };
   };
 }
 
@@ -811,6 +819,234 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       return { id: chat.id, title: chat.title, created: chat.created };
     };
 
+    // Studio: generated items, kept in sessionStorage so they survive a reload of the page.
+    interface FakeStudioItem {
+      id: string;
+      kind: string;
+      title: string;
+      topic: string | null;
+      created: string;
+      sources: unknown[];
+      data: Record<string, unknown>;
+      progress: Record<string, unknown> | null;
+    }
+    const STUDIO_KEY = 'fake-studio';
+    const studioOf: Record<string, FakeStudioItem[]> = JSON.parse(
+      sessionStorage.getItem(STUDIO_KEY) ?? '{}',
+    );
+    const saveStudio = () => sessionStorage.setItem(STUDIO_KEY, JSON.stringify(studioOf));
+    const studioContent = (lang: 'en' | 'ru' | 'kk', topic: string | null) => {
+      const en = {
+        quiz: {
+          questions: [
+            {
+              kind: 'mcq',
+              prompt: 'What does the derivative of a function measure?',
+              options: [
+                'The area under the curve',
+                'How fast the function changes',
+                'The largest value of the function',
+              ],
+              answer_index: 1,
+              explanation: 'The derivative measures how fast a function changes at a point.',
+              cites: [1],
+            },
+            {
+              kind: 'mcq',
+              prompt: 'Geometrically, the derivative at a point is…',
+              options: [
+                'The slope of the tangent line',
+                'The length of the curve',
+                'The distance to the origin',
+              ],
+              answer_index: 0,
+              explanation: 'It is the slope of the tangent line to the graph at that point.',
+              cites: [2],
+            },
+            {
+              kind: 'short',
+              prompt: 'Explain in your own words what the derivative tells you about a graph.',
+              answer: 'It is the slope of the tangent line at a point.',
+              explanation: 'The steeper the tangent line, the faster the function changes there.',
+              cites: [1, 2],
+            },
+          ],
+        },
+        flashcards: {
+          cards: [
+            { front: 'Derivative', back: 'How fast a function changes at a point.', cites: [1] },
+            { front: 'Tangent line', back: 'The line whose slope is the derivative.', cites: [2] },
+            { front: 'Limit', back: 'The value a function approaches near a point.', cites: [1] },
+            { front: 'Continuity', back: 'No jumps: the limit equals the value.', cites: [] },
+          ],
+        },
+        mindmap: {
+          root: {
+            title: 'Calculus',
+            children: [
+              {
+                title: 'Limits',
+                children: [
+                  { title: 'One-sided limits' },
+                  { title: 'Limits at infinity' },
+                  { title: 'Continuity' },
+                ],
+              },
+              {
+                title: 'Derivatives',
+                children: [
+                  { title: 'Definition' },
+                  {
+                    title: 'Rules',
+                    children: [{ title: 'Power rule' }, { title: 'Chain rule' }],
+                  },
+                  { title: 'Applications' },
+                ],
+              },
+              {
+                title: 'Integrals',
+                children: [{ title: 'Riemann sums' }, { title: 'Fundamental theorem' }],
+              },
+            ],
+          },
+        },
+        plan: {
+          days: [
+            {
+              date: dayString(-1),
+              focus: 'Limits',
+              tasks: ['Read the notes on limits', 'Do five exercises'],
+            },
+            {
+              date: dayString(0),
+              focus: 'Derivatives',
+              tasks: ['Read the definition', 'Work the tangent line example', 'Quiz yourself'],
+            },
+            { date: dayString(1), focus: 'Integrals', tasks: ['Read about Riemann sums'] },
+            { date: dayString(2), focus: 'Review', tasks: [] },
+          ],
+        },
+        theory: {
+          title: topic ?? 'Derivatives',
+          markdown:
+            '## What it is\n\nThe derivative measures how fast a function changes [1]. ' +
+            'It is built from a **limit**.\n\n## Geometry\n\n- It is the slope of the tangent line [2]\n' +
+            '- A steeper line means faster change\n',
+        },
+      };
+      const ru = {
+        quiz: {
+          questions: [
+            {
+              kind: 'mcq',
+              prompt: 'Что измеряет производная функции?',
+              options: [
+                'Площадь под кривой',
+                'Скорость изменения функции',
+                'Наибольшее значение функции',
+              ],
+              answer_index: 1,
+              explanation: 'Производная показывает, как быстро функция меняется в точке.',
+              cites: [1],
+            },
+            {
+              kind: 'mcq',
+              prompt: 'Геометрически производная в точке — это…',
+              options: ['Наклон касательной', 'Длина кривой', 'Расстояние до начала координат'],
+              answer_index: 0,
+              explanation: 'Это угловой коэффициент касательной к графику в этой точке.',
+              cites: [2],
+            },
+            {
+              kind: 'short',
+              prompt: 'Своими словами: что производная говорит о графике?',
+              answer: 'Это наклон касательной в точке.',
+              explanation: 'Чем круче касательная, тем быстрее меняется функция.',
+              cites: [1, 2],
+            },
+          ],
+        },
+      };
+      const kk = {
+        flashcards: {
+          cards: [
+            { front: 'Туынды', back: 'Функцияның нүктедегі өзгеру жылдамдығы.', cites: [1] },
+            { front: 'Жанама', back: 'Көлбеуі туындыға тең түзу.', cites: [2] },
+            { front: 'Шек', back: 'Функцияның нүктеге жақындағанда ұмтылатын мәні.', cites: [1] },
+            { front: 'Үздіксіздік', back: 'Секірістер жоқ: шек мәнге тең.', cites: [] },
+          ],
+        },
+      };
+      return { ...en, ...(lang === 'ru' ? ru : {}), ...(lang === 'kk' ? kk : {}) };
+    };
+    const studioGenerate = async (args: Record<string, unknown>) => {
+      const nb = notebooks.find((n) => n.id === args.notebookId);
+      if (!nb) throw 'not_found';
+      const kind = args.kind as keyof ReturnType<typeof studioContent>;
+      const topic = (args.topic as string | null) ?? null;
+      if (kind === 'theory' && !topic) throw 'invalid_input';
+      const requestId = args.requestId as string;
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      while (nx?.studio?.hold && !cancelled.has(requestId)) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      if (cancelled.has(requestId)) throw 'cancelled';
+      const lang = /[әғқңөұүһі]/i.test(nb.title) ? 'kk' : /[а-яё]/i.test(nb.title) ? 'ru' : 'en';
+      const first = nb.sources[0] ?? 'calc';
+      const second = nb.sources[1] ?? first;
+      const sources =
+        lang === 'en'
+          ? [
+              passage(first, 'The derivative measures how fast a function changes.', 1),
+              passage(
+                second,
+                second === 'lec' ? 'производной' : 'It is the slope of the tangent line.',
+                2,
+              ),
+            ]
+          : [
+              passage('lec', 'Лекция о производной: скорость изменения функции.', 1),
+              passage('lec', 'скорость изменения функции', 2),
+            ];
+      const item: FakeStudioItem = {
+        id: `s${Date.now().toString(36)}`,
+        kind,
+        title: topic ?? nb.title,
+        topic,
+        created: new Date().toISOString(),
+        sources,
+        data: studioContent(lang, topic)[kind] as Record<string, unknown>,
+        progress: null,
+      };
+      (studioOf[nb.id] ??= []).push(item);
+      saveStudio();
+      return item;
+    };
+    const studioItem = (args: Record<string, unknown>) => {
+      const found = studioOf[args.notebookId as string]?.find((i) => i.id === args.itemId);
+      if (!found) throw 'not_found';
+      return found;
+    };
+    const keepFlashcards = (args: Record<string, unknown>) => {
+      const item = studioItem(args);
+      const cards = item.data.cards as Array<{ front: string; back: string; cites: number[] }>;
+      const indexes = (args.indexes as number[]).filter((i) => (cards[i]?.cites.length ?? 0) > 0);
+      // Like the core: cards without a passage are skipped, and `kept` joins the progress.
+      const kept = new Set([...((item.progress?.kept as number[] | undefined) ?? []), ...indexes]);
+      item.progress = { ...item.progress, kept: [...kept].sort((x, y) => x - y) };
+      saveStudio();
+      return indexes.map((index) => {
+        const card = cards[index];
+        const source = item.sources[(card?.cites[0] ?? 1) - 1] as { document_id: string };
+        const concept: FakeConcept = {
+          ...vaultConcept(`c-kept-${concepts.length + 1}`, card?.front ?? '', source?.document_id),
+          definition: card?.back ?? '',
+        };
+        concepts.push(concept);
+        return concept;
+      });
+    };
+
     const strip = ({ id, title, path, kind }: (typeof catalogue)[number]) => ({
       id,
       title,
@@ -959,6 +1195,36 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
           return null;
         case 'tutor_send':
           return tutorSend(args);
+        case 'studio_generate':
+          return studioGenerate(args);
+        case 'list_studio':
+          return (studioOf[args.notebookId as string] ?? []).map(
+            ({ id, kind, title, created }) => ({ id, kind, title, created }),
+          );
+        case 'load_studio_item':
+          return JSON.parse(JSON.stringify(studioItem(args)));
+        case 'delete_studio_item':
+          studioItem(args);
+          studioOf[args.notebookId as string] = (studioOf[args.notebookId as string] ?? []).filter(
+            (i) => i.id !== args.itemId,
+          );
+          saveStudio();
+          return null;
+        case 'update_studio_progress':
+          studioItem(args).progress = args.progress as Record<string, unknown>;
+          saveStudio();
+          return null;
+        case 'keep_flashcards':
+          return keepFlashcards(args);
+        case 'check_quiz_answer': {
+          const correct = /slope|tangent|наклон|касательн/i.test(String(args.answer));
+          return {
+            correct,
+            feedback: correct
+              ? 'Yes: the tangent line is the key idea.'
+              : 'Not quite: think about the tangent line.',
+          };
+        }
         case 'embedding_status':
           return {
             model: 'multilingual-e5-small',

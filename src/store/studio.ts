@@ -46,7 +46,7 @@ interface StudioState {
   open: (itemId: string) => Promise<void>;
   close: () => void;
   remove: (itemId: string) => Promise<void>;
-  /** Replaces the open item's progress and saves it. */
+  /** Adds keys to the open item's progress and saves it. */
   saveProgress: (progress: StudioProgress) => Promise<void>;
   /** Turns cards into concepts for the Review sessions; resolves with the number added. */
   keep: (indexes: number[]) => Promise<number>;
@@ -146,10 +146,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   saveProgress: async (progress) => {
     const { notebookId, item } = get();
     if (!notebookId || !item) return;
+    // The command replaces the whole object, and `kept` is the core's: keep what is there.
+    const merged = { ...item.progress, ...progress };
     // The shape depends on the kind of the open item, which the caller knows.
-    set({ item: { ...item, progress } as StudioItem });
+    set({ item: { ...item, progress: merged } as StudioItem });
     try {
-      await updateStudioProgress(notebookId, item.id, progress);
+      await updateStudioProgress(notebookId, item.id, merged);
     } catch (error) {
       set({ error: notebookErrorKey(error) });
     }
@@ -161,6 +163,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     try {
       const concepts = await keepFlashcards(notebookId, item.id, indexes);
       void useConceptsStore.getState().loadConcepts();
+      // The core records `kept` in the progress; read it back.
+      const fresh = await loadStudioItem(notebookId, item.id);
+      if (fresh && get().item?.id === fresh.id) set({ item: fresh });
       return concepts?.length ?? 0;
     } catch (error) {
       set({ error: notebookErrorKey(error) });

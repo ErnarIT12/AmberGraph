@@ -23,9 +23,13 @@ export function FlashcardsPlayer({ item }: { item: CardsItem }) {
   const current = cards[deck.index];
   const isKept = kept.includes(deck.index);
   const picked = deck.picked.filter((i) => !kept.includes(i));
+  // A card with no passage behind it cannot become a concept.
+  const keepable = (current?.cites.length ?? 0) > 0;
   const { know, again } = tally(deck);
 
-  useEffect(() => card.current?.focus(), []);
+  useEffect(() => {
+    card.current?.focus();
+  }, []);
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -114,6 +118,8 @@ export function FlashcardsPlayer({ item }: { item: CardsItem }) {
           <Button
             size="sm"
             aria-pressed={deck.picked.includes(deck.index)}
+            disabled={!keepable}
+            title={keepable ? undefined : t('notebooks.item.cards.noCite')}
             icon={
               deck.picked.includes(deck.index) ? (
                 <Check size={14} strokeWidth={2} aria-hidden="true" />
@@ -134,6 +140,9 @@ export function FlashcardsPlayer({ item }: { item: CardsItem }) {
         >
           {t('notebooks.item.cards.add', { count: picked.length })}
         </Button>
+        {!keepable && !isKept && (
+          <span className="text-footnote text-fg-muted">{t('notebooks.item.cards.noCite')}</span>
+        )}
         <span role="status" className="text-callout text-fg-muted">
           {added > 0 && t('notebooks.item.cards.added', { count: added })}
         </span>

@@ -46,7 +46,9 @@ function Question({ item, index, last, onResult, onNext }: QuestionProps) {
   const next = useRef<HTMLButtonElement>(null);
   const done = result !== null;
 
-  useEffect(() => prompt.current?.focus(), []);
+  useEffect(() => {
+    prompt.current?.focus();
+  }, []);
   useEffect(() => {
     if (done) next.current?.focus();
   }, [done]);
@@ -175,7 +177,9 @@ function Question({ item, index, last, onResult, onNext }: QuestionProps) {
                 {question.answer}
               </p>
             )}
-            <p className="font-serif text-reading text-fg">{question.explanation}</p>
+            {question.explanation && (
+              <p className="font-serif text-reading text-fg">{question.explanation}</p>
+            )}
             <Cites cites={question.cites} sources={item.sources} />
           </>
         )}
@@ -206,7 +210,9 @@ function Results({
 }) {
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
   const missed = wrong(run).length;
   return (
     <div className="flex flex-col gap-4">

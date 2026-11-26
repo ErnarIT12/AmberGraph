@@ -79,6 +79,9 @@ const NOTEBOOK_ERRORS = [
   'download',
   'busy',
   'has_chats',
+  'no_passages',
+  'unreadable_answer',
+  'refused',
 ] as const;
 
 /**

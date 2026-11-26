@@ -223,7 +223,8 @@ function Canvas({ layout, label, onFold }: CanvasProps) {
   };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || (event.target as Element).closest('[data-node]')) return;
+    // Nodes and the zoom buttons take their own clicks; a capture would swallow them.
+    if (event.button !== 0 || (event.target as Element).closest('[data-node], button')) return;
     drag.current = { x: event.clientX, y: event.clientY, pan: view.pan, moved: false };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -323,9 +324,7 @@ export function MindMap({ item }: { item: MapItem }) {
           ]}
         />
         {mode === 'map' && (
-          <p className="min-w-0 truncate text-footnote text-fg-muted">
-            {t('notebooks.item.map.hint')}
-          </p>
+          <p className="min-w-0 text-footnote text-fg-muted">{t('notebooks.item.map.hint')}</p>
         )}
       </div>
       <div className={cn('min-h-0 flex-1', mode === 'outline' && 'overflow-y-auto')}>

@@ -335,11 +335,13 @@ test('goal and exam date are edited in place', async ({ page }) => {
   ]);
 });
 
-test('the Studio column is a placeholder and Back returns to the notebooks', async ({ page }) => {
+test('the Studio column offers five generators and Back returns to the notebooks', async ({
+  page,
+}) => {
   await openNotebook(page, { notebooks: { seed: [CALC] } });
   const studio = page.getByRole('region', { name: 'Studio' });
   for (const name of ['Quiz', 'Flashcards', 'Mind map', 'Study plan', 'Theory notes']) {
-    await expect(studio.getByRole('button', { name })).toBeDisabled();
+    await expect(studio.getByRole('button', { name: new RegExp(`^${name}`) })).toBeEnabled();
   }
   await page.getByRole('button', { name: 'All notebooks' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Notebooks' })).toBeVisible();
