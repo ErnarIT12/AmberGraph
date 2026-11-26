@@ -1,0 +1,261 @@
+import { create } from 'zustand';
+import { cancelChat } from '@/lib/api/ai';
+import {
+  createNotebook,
+  deleteChat,
+  listChats,
+  listNotebooks,
+  loadChat,
+  notebookErrorKey,
+  tutorSend,
+  updateNotebook,
+  type ChatSummary,
+  type Notebook,
+  type NotebookPatch,
+  type Source,
+  type Turn,
+  type TutorEvent,
+} from '@/lib/api/notebooks';
+import { isTauri } from '@/lib/tauri';
+
+/** The tutor's answer while it streams. */
+export interface LiveReply {
+  requestId: string;
+  text: string;
+  sources: Source[];
+}
+
+/** Folds one streamed event into the reply being built; `done` and `error` are the store's job. */
+export function applyTutorEvent(live: LiveReply, event: TutorEvent): LiveReply {
+  if (event.type === 'sources') return { ...live, sources: event.items };
+  if (event.type === 'delta') return { ...live, text: live.text + event.text };
+  return live;
+}
+
+/** Appends the reply as a tutor turn; an empty reply adds nothing. */
+function commit(turns: Turn[], live: LiveReply | null): Turn[] {
+  if (!live || !live.text.trim()) return turns;
+  return [...turns, { role: 'tutor', text: live.text, sources: live.sources }];
+}
+
+/** Newest first. */
+const byNewest = (a: ChatSummary, b: ChatSummary) => b.created.localeCompare(a.created);
+
+let requestCount = 0;
+const newRequestId = () => `tutor-${Date.now().toString(36)}-${++requestCount}`;
+
+interface NotebooksState {
+  /** The first load has finished (immediately outside Tauri). */
+  loaded: boolean;
+  notebooks: Notebook[];
+  /** i18n key of the last failure of a notebook command. */
+  error: string | null;
+  /** A notebook was created outside the desktop app. */
+  unavailable: boolean;
+  openId: string | null;
+  chats: ChatSummary[];
+  /** Null is a chat that does not exist yet: the next message creates it. */
+  chatId: string | null;
+  turns: Turn[];
+  chatLoading: boolean;
+  live: LiveReply | null;
+  /** From the moment a message is sent until the backend has answered the command. */
+  sending: boolean;
+  /** i18n key of why the last message got no answer. */
+  sendError: string | null;
+  load: () => Promise<void>;
+  create: (title: string, goal?: string, examDate?: string | null) => Promise<Notebook | null>;
+  /** Resolves with an i18n error key, or null on success. */
+  update: (id: string, patch: NotebookPatch) => Promise<string | null>;
+  open: (id: string) => Promise<void>;
+  close: () => void;
+  newChat: () => void;
+  switchChat: (chatId: string) => Promise<void>;
+  removeChat: (chatId: string) => Promise<void>;
+  send: (message: string) => Promise<void>;
+  stop: () => void;
+}
+
+// Each send and each chat load takes a number; results of an older one are dropped.
+let runSeq = 0;
+let loadSeq = 0;
+
+export const useNotebooksStore = create<NotebooksState>((set, get) => {
+  /** Leaves the running reply behind: its events and result no longer reach the state. */
+  function abandonReply() {
+    const { live } = get();
+    runSeq += 1;
+    if (live) void cancelChat(live.requestId).catch(() => undefined);
+    set({ live: null, sending: false, sendError: null });
+  }
+
+  const replace = (notebook: Notebook) =>
+    set((s) => ({ notebooks: s.notebooks.map((n) => (n.id === notebook.id ? notebook : n)) }));
+
+  async function loadInto(notebookId: string, chatId: string, seq: number) {
+    set({ chatId, turns: [], chatLoading: true });
+    try {
+      const chat = await loadChat(notebookId, chatId);
+      if (seq === loadSeq) set({ turns: chat?.turns ?? [], chatLoading: false });
+    } catch (error) {
+      if (seq === loadSeq) set({ chatLoading: false, sendError: notebookErrorKey(error) });
+    }
+  }
+
+  return {
+    loaded: false,
+    notebooks: [],
+    error: null,
+    unavailable: false,
+    openId: null,
+    chats: [],
+    chatId: null,
+    turns: [],
+    chatLoading: false,
+    live: null,
+    sending: false,
+    sendError: null,
+
+    load: async () => {
+      try {
+        set({ notebooks: (await listNotebooks()) ?? [], error: null });
+      } catch (error) {
+        set({ error: notebookErrorKey(error) });
+      } finally {
+        set({ loaded: true });
+      }
+    },
+
+    create: async (title, goal = '', examDate = null) => {
+      if (!isTauri()) {
+        set({ unavailable: true });
+        return null;
+      }
+      try {
+        let notebook = await createNotebook(title.trim());
+        if (notebook && (goal.trim() || examDate)) {
+          notebook =
+            (await updateNotebook(notebook.id, { goal: goal.trim(), exam_date: examDate })) ??
+            notebook;
+        }
+        if (notebook) set((s) => ({ notebooks: [...s.notebooks, notebook], error: null }));
+        return notebook;
+      } catch (error) {
+        set({ error: notebookErrorKey(error) });
+        return null;
+      }
+    },
+
+    update: async (id, patch) => {
+      try {
+        const notebook = await updateNotebook(id, patch);
+        if (notebook) replace(notebook);
+        return null;
+      } catch (error) {
+        return notebookErrorKey(error);
+      }
+    },
+
+    open: async (id) => {
+      abandonReply();
+      const seq = ++loadSeq;
+      set({ openId: id, chats: [], chatId: null, turns: [], chatLoading: true });
+      try {
+        const chats = [...((await listChats(id)) ?? [])].sort(byNewest);
+        if (seq !== loadSeq) return;
+        set({ chats });
+        if (chats[0]) await loadInto(id, chats[0].id, seq);
+        else set({ chatLoading: false });
+      } catch (error) {
+        if (seq === loadSeq) set({ chatLoading: false, sendError: notebookErrorKey(error) });
+      }
+    },
+
+    close: () => {
+      abandonReply();
+      loadSeq += 1;
+      set({ openId: null, chats: [], chatId: null, turns: [], chatLoading: false });
+    },
+
+    newChat: () => {
+      abandonReply();
+      loadSeq += 1;
+      set({ chatId: null, turns: [], chatLoading: false });
+    },
+
+    switchChat: async (chatId) => {
+      const { openId } = get();
+      if (!openId || chatId === get().chatId) return;
+      abandonReply();
+      await loadInto(openId, chatId, ++loadSeq);
+    },
+
+    removeChat: async (chatId) => {
+      const { openId } = get();
+      if (!openId) return;
+      try {
+        await deleteChat(openId, chatId);
+      } catch (error) {
+        set({ sendError: notebookErrorKey(error) });
+        return;
+      }
+      set((s) => ({ chats: s.chats.filter((c) => c.id !== chatId) }));
+      if (get().chatId === chatId) get().newChat();
+    },
+
+    send: async (message) => {
+      const text = message.trim();
+      const { openId, chatId, sending } = get();
+      if (!text || !openId || sending) return;
+      const run = ++runSeq;
+      const requestId = newRequestId();
+      set((s) => ({
+        turns: [...s.turns, { role: 'user', text, sources: [] }],
+        live: { requestId, text: '', sources: [] },
+        sending: true,
+        sendError: null,
+      }));
+      const finish = () => set((s) => ({ turns: commit(s.turns, s.live), live: null }));
+      const onEvent = (event: TutorEvent) => {
+        if (run !== runSeq) return;
+        if (event.type === 'done') finish();
+        else if (event.type === 'error') {
+          finish();
+          set({ sendError: notebookErrorKey(event.error) });
+        } else set((s) => (s.live ? { live: applyTutorEvent(s.live, event) } : {}));
+      };
+      try {
+        const summary = await tutorSend(
+          { notebookId: openId, chatId, message: text, requestId },
+          onEvent,
+        );
+        if (run !== runSeq) return;
+        finish();
+        if (summary) {
+          set((s) => ({
+            chatId: summary.id,
+            chats: [summary, ...s.chats.filter((c) => c.id !== summary.id)].sort(byNewest),
+          }));
+        }
+        // The tutor may have learned a preference from this exchange.
+        void listNotebooks()
+          .then((all) => {
+            const fresh = all?.find((n) => n.id === openId);
+            if (fresh) replace(fresh);
+          })
+          .catch(() => undefined);
+      } catch (error) {
+        if (run !== runSeq) return;
+        finish();
+        set({ sendError: notebookErrorKey(error) });
+      } finally {
+        if (run === runSeq) set({ sending: false });
+      }
+    },
+
+    stop: () => {
+      const { live } = get();
+      if (live) void cancelChat(live.requestId).catch(() => undefined);
+    },
+  };
+});
