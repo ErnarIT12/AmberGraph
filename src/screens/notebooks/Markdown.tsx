@@ -6,8 +6,13 @@ import { parseMarkdown, stripPreferences, type Inline } from './markdown';
 function renderInline(nodes: Inline[], sources: Source[]): ReactNode[] {
   return nodes.map((node, index) => {
     switch (node.type) {
-      case 'text':
-        return <Fragment key={index}>{node.text}</Fragment>;
+      case 'text': {
+        // A chip hugs the word it follows, so the space the model put before `[n]` goes.
+        const next = nodes[index + 1];
+        const chipFollows =
+          next?.type === 'cite' && next.numbers.some((n) => sources.some((s) => s.n === n));
+        return <Fragment key={index}>{chipFollows ? node.text.trimEnd() : node.text}</Fragment>;
+      }
       case 'strong':
         return <strong key={index}>{renderInline(node.children, sources)}</strong>;
       case 'em':

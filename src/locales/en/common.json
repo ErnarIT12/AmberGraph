@@ -582,7 +582,76 @@
     },
     "sources": {
       "count_one": "{{count}} source",
-      "count_other": "{{count}} sources"
+      "count_other": "{{count}} sources",
+      "title": "Sources",
+      "empty": "No sources yet",
+      "remove": "Remove {{title}} from this notebook",
+      "missing": "Unavailable source",
+      "kind": {
+        "pdf": "PDF",
+        "md": "MD",
+        "txt": "TXT"
+      }
+    },
+    "back": "All notebooks",
+    "goal": {
+      "label": "Goal",
+      "add": "Add a goal",
+      "edit": "Edit goal",
+      "exam": "Exam date",
+      "addExam": "Add exam date",
+      "editExam": "Edit exam date",
+      "clearExam": "Remove exam date"
+    },
+    "prefs": {
+      "summary": "What the tutor knows about you",
+      "empty": "Nothing yet. The tutor learns how you like to study as you talk.",
+      "forget": "Forget: {{text}}"
+    },
+    "chat": {
+      "label": "Chat",
+      "list": "Chats",
+      "new": "New chat",
+      "delete": "Delete chat",
+      "you": "You",
+      "tutor": "Tutor",
+      "working": "The tutor is answering",
+      "placeholder": "Ask about your sources",
+      "send": "Send",
+      "stop": "Stop",
+      "empty": {
+        "title": "What would you like to learn?",
+        "noSources": "Add sources so the tutor can cite them."
+      },
+      "suggest": {
+        "exam": "Help me prepare for my exam",
+        "topics": "Make a list of topics I need to know",
+        "hardest": "Explain the hardest topic simply"
+      }
+    },
+    "model": {
+      "cloud": "Passages from your sources go to {{provider}} · {{model}}",
+      "local": "Runs on this device",
+      "none": "Choose a model in Settings › AI models"
+    },
+    "studio": {
+      "title": "Studio",
+      "soon": "Coming next",
+      "quiz": "Quiz",
+      "flashcards": "Flashcards",
+      "mindmap": "Mind map",
+      "plan": "Study plan",
+      "theory": "Theory notes"
+    },
+    "error": {
+      "unknown": "Something went wrong.",
+      "not_found": "This notebook or chat couldn’t be found.",
+      "invalid_input": "This can’t be used.",
+      "conflict": "A notebook with this title already exists.",
+      "model": "The search model couldn’t run.",
+      "download": "The search model couldn’t be downloaded. Check your connection.",
+      "busy": "Another task is already running.",
+      "refused": "The model declined to answer this."
     }
   }
 }
