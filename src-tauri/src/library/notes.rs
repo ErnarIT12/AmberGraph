@@ -7,6 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
+/// Note kinds written by an import; other frontmatter is treated as a hand-written note.
+pub(super) const KINDS: [&str; 4] = ["md", "txt", "pdf", "docx"];
 
 #[derive(Debug, Deserialize, Serialize)]
 pub(super) struct Metadata {
@@ -85,7 +87,7 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if !matches!(kind.as_str(), "md" | "txt" | "pdf") {
+    if !matches!(kind.as_str(), "md" | "txt" | "pdf" | "docx") {
         return Err(Error::UnsupportedFormat);
     }
     if meta.len() > MAX_BYTES {
@@ -111,9 +113,15 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
         return Ok(Outcome::Existing { document_id });
     }
 
+    let mut title = None;
     let text = if kind == "pdf" {
         // Isolate parser failures to this batch item.
         std::panic::catch_unwind(|| pdf_text(&bytes)).map_err(|_| Error::InvalidPdf)??
+    } else if kind == "docx" {
+        let (found, text) = std::panic::catch_unwind(|| docx::extract(&bytes))
+            .map_err(|_| Error::InvalidDocument)??;
+        title = found;
+        text
     } else {
         let text = String::from_utf8(bytes).map_err(|_| Error::InvalidText)?;
         if text.contains('\0') {
@@ -125,11 +133,14 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
     id_bytes.copy_from_slice(&digest[..16]);
     let meta = Metadata {
         id: uuid::Builder::from_custom_bytes(id_bytes).into_uuid(),
-        title: path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .ok_or(Error::InvalidPath)?
-            .to_owned(),
+        title: match title {
+            Some(title) => title,
+            None => path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .ok_or(Error::InvalidPath)?
+                .to_owned(),
+        },
         source_path: path,
         source_sha256: hash,
         kind,

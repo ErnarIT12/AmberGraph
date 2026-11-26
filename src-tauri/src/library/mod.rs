@@ -1,8 +1,10 @@
+mod docx;
 mod embed;
 pub(crate) mod hybrid;
 mod index;
 mod model;
 mod notes;
+mod office;
 mod scan;
 mod search;
 pub mod semantic;
@@ -31,6 +33,7 @@ pub enum Error {
     TooLarge,
     InvalidText,
     InvalidPdf,
+    InvalidDocument,
     NoText,
     InvalidNote,
     ConflictingId,
