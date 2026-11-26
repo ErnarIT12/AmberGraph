@@ -12,7 +12,8 @@
     "library": "Library",
     "review": "Review",
     "graph": "Graph",
-    "settings": "Settings"
+    "settings": "Settings",
+    "notebooks": "Notebooks"
   },
   "languages": {
     "en": "English",
@@ -51,7 +52,8 @@
     "group": {
       "navigate": "Navigate",
       "language": "Language",
-      "view": "View"
+      "view": "View",
+      "create": "Create"
     },
     "theme": {
       "toggle": "Toggle dark / light theme"
@@ -554,6 +556,33 @@
   "notebooks": {
     "cite": {
       "label": "Source {{n}}: {{title}}"
+    },
+    "new": "New notebook",
+    "unavailable": "Notebooks work in the desktop app",
+    "empty": {
+      "title": "Study with a tutor that knows your materials",
+      "body": "A notebook holds one subject: its sources, a chat with an AI tutor that cites them, and a studio for quizzes and plans."
+    },
+    "sheet": {
+      "description": "One notebook per subject. You can add sources and change all of this later.",
+      "title": "Title",
+      "titlePlaceholder": "Calculus",
+      "goal": "Goal (optional)",
+      "goalPlaceholder": "Pass the end-term exam",
+      "exam": "Exam date (optional)",
+      "create": "Create"
+    },
+    "exam": {
+      "label": "Exam {{when}}",
+      "in_one": "in {{count}} day",
+      "in_other": "in {{count}} days",
+      "today": "today",
+      "tomorrow": "tomorrow",
+      "passed": "passed"
+    },
+    "sources": {
+      "count_one": "{{count}} source",
+      "count_other": "{{count}} sources"
     }
   }
 }

@@ -1,5 +1,13 @@
 import { useEffect, type ComponentType } from 'react';
-import { BookOpen, CalendarDays, Layers, Network, PanelLeft, Settings } from 'lucide-react';
+import {
+  BookOpen,
+  CalendarDays,
+  Layers,
+  Network,
+  NotebookPen,
+  PanelLeft,
+  Settings,
+} from 'lucide-react';
 import type { LucideProps } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/ui/IconButton';
@@ -10,6 +18,7 @@ import { useAppStore, type Route } from '@/store/app';
 import { useSessionStore } from '@/store/session';
 
 export const NAV_ICONS: Record<Route, ComponentType<LucideProps>> = {
+  notebooks: NotebookPen,
   today: CalendarDays,
   library: BookOpen,
   review: Layers,
@@ -17,7 +26,7 @@ export const NAV_ICONS: Record<Route, ComponentType<LucideProps>> = {
   settings: Settings,
 };
 
-const MAIN_ROUTES: readonly Route[] = ['today', 'library', 'review', 'graph'];
+const MAIN_ROUTES: readonly Route[] = ['notebooks', 'today', 'library', 'review', 'graph'];
 
 /** A 30px sidebar row. The selected row gets a quiet fill and an accent-tinted icon. */
 function SidebarItem({ route, badge = 0 }: { route: Route; badge?: number }) {

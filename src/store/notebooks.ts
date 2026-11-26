@@ -17,6 +17,7 @@ import {
   type TutorEvent,
 } from '@/lib/api/notebooks';
 import { isTauri } from '@/lib/tauri';
+import { useAppStore } from './app';
 
 /** The tutor's answer while it streams. */
 export interface LiveReply {
@@ -52,6 +53,8 @@ interface NotebooksState {
   error: string | null;
   /** A notebook was created outside the desktop app. */
   unavailable: boolean;
+  /** The new-notebook sheet is open. */
+  creating: boolean;
   openId: string | null;
   chats: ChatSummary[];
   /** Null is a chat that does not exist yet: the next message creates it. */
@@ -63,6 +66,7 @@ interface NotebooksState {
   sending: boolean;
   /** i18n key of why the last message got no answer. */
   sendError: string | null;
+  setCreating: (creating: boolean) => void;
   load: () => Promise<void>;
   create: (title: string, goal?: string, examDate?: string | null) => Promise<Notebook | null>;
   /** Resolves with an i18n error key, or null on success. */
@@ -107,6 +111,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     notebooks: [],
     error: null,
     unavailable: false,
+    creating: false,
     openId: null,
     chats: [],
     chatId: null,
@@ -115,6 +120,8 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     live: null,
     sending: false,
     sendError: null,
+
+    setCreating: (creating) => set({ creating, unavailable: false }),
 
     load: async () => {
       try {
@@ -258,4 +265,15 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
       if (live) void cancelChat(live.requestId).catch(() => undefined);
     },
   };
+});
+
+// Choosing Notebooks again (sidebar, palette) while inside one returns to the notebook list.
+useAppStore.subscribe((state, previous) => {
+  if (
+    state.navCount !== previous.navCount &&
+    state.route === 'notebooks' &&
+    previous.route === 'notebooks'
+  ) {
+    useNotebooksStore.getState().close();
+  }
 });
