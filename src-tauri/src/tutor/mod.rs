@@ -6,6 +6,7 @@ pub mod chats;
 pub mod notebook;
 mod prompt;
 pub mod send;
+pub mod studio;
 #[cfg(test)]
 mod tests_chats;
 #[cfg(test)]
@@ -36,6 +37,14 @@ pub enum TutorError {
     HasChats,
     /// Stopped before the tutor wrote anything; nothing was saved.
     Cancelled,
+    /// The model's answer was not usable, even after one retry.
+    UnreadableAnswer,
+    /// The provider declined to answer.
+    Refused,
+    /// The notebook's sources have no passages to build on.
+    NoPassages,
+    /// A source is being extracted into concepts right now.
+    Busy,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -53,6 +62,20 @@ impl From<crate::ai::Error> for Error {
 impl From<TutorError> for Error {
     fn from(e: TutorError) -> Self {
         Self::Tutor(e)
+    }
+}
+impl From<crate::concepts::Error> for Error {
+    fn from(e: crate::concepts::Error) -> Self {
+        use crate::concepts::{ConceptError as C, Error as E};
+        match e {
+            E::Library(e) => Self::Library(e),
+            E::Ai(e) => Self::Ai(e),
+            E::Concept(C::NotFound) => TutorError::NotFound.into(),
+            E::Concept(C::InvalidInput) => TutorError::InvalidInput.into(),
+            E::Concept(C::UnreadableAnswer) => TutorError::UnreadableAnswer.into(),
+            E::Concept(C::Refused) => TutorError::Refused.into(),
+            E::Concept(C::Busy) => TutorError::Busy.into(),
+        }
     }
 }
 impl From<std::io::Error> for Error {

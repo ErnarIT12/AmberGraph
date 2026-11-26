@@ -63,6 +63,27 @@ pub fn timestamp(secs: u64) -> String {
     )
 }
 
+/// Days since 1970-01-01 of a `YYYY-MM-DD` date (Hinnant's algorithm); `None` for a bad date
+/// or one before 1970.
+pub fn day_number(date: &str) -> Option<u64> {
+    if !is_date(date) {
+        return None;
+    }
+    let num = |r: std::ops::Range<usize>| date[r].parse::<i64>().ok();
+    let (y, m, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let y = y - i64::from(m <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    u64::try_from(era * 146_097 + doe - 719_468).ok()
+}
+
+/// The `YYYY-MM-DD` date of a day number.
+pub fn date_of_day(day: u64) -> String {
+    date_of(&timestamp(day * 86_400)).to_owned()
+}
+
 /// The date part of a timestamp.
 pub fn date_of(timestamp: &str) -> &str {
     timestamp.get(..10).unwrap_or(timestamp)
@@ -90,6 +111,17 @@ mod tests {
             "",
         ] {
             assert!(!is_date(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn day_numbers_round_trip_through_dates() {
+        assert_eq!(day_number("1970-01-01"), Some(0));
+        assert_eq!(day_number("2000-02-29"), Some(951_782_400 / 86_400));
+        assert_eq!(day_number("1969-12-31"), None);
+        assert_eq!(day_number("2026-02-30"), None);
+        for date in ["2024-02-29", "2026-11-26", "2026-12-31", "2100-03-01"] {
+            assert_eq!(date_of_day(day_number(date).unwrap()), date);
         }
     }
 
