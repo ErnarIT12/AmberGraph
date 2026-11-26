@@ -89,6 +89,7 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 /** Bumped whenever the concept changes or the session ends: answers of old requests are dropped. */
 let token = 0;
+let refreshing: Promise<void> | null = null;
 
 export const useSessionStore = create<SessionState>((set, get) => {
   const concept = (index: number) => {
@@ -157,10 +158,18 @@ export const useSessionStore = create<SessionState>((set, get) => {
     before: [],
     summary: null,
 
-    refresh: async () => {
-      await useConceptsStore.getState().loadConcepts();
-      await useConceptsStore.getState().loadMemory();
-      set({ loaded: true });
+    // The sidebar and Today both ask at app start: they share one load.
+    refresh: () => {
+      refreshing ??= (async () => {
+        try {
+          await useConceptsStore.getState().loadConcepts();
+          await useConceptsStore.getState().loadMemory();
+          set({ loaded: true });
+        } finally {
+          refreshing = null;
+        }
+      })();
+      return refreshing;
     },
 
     start: async () => {

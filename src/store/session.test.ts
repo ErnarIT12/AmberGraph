@@ -106,6 +106,22 @@ describe('start', () => {
   });
 });
 
+describe('refresh', () => {
+  it('shares one load between callers and marks the store loaded after it', async () => {
+    useSessionStore.setState({ loaded: false });
+    const first = state().refresh();
+    const second = state().refresh();
+    expect(second).toBe(first);
+    expect(state().loaded).toBe(false);
+    await Promise.all([first, second]);
+    expect(state().loaded).toBe(true);
+    expect(mockedConcepts.listConcepts).toHaveBeenCalledTimes(1);
+    expect(useConceptsStore.getState().concepts).toHaveLength(3);
+    await state().refresh();
+    expect(mockedConcepts.listConcepts).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('modelOf', () => {
   const provider = (over: Partial<Parameters<typeof modelOf>[0][number]>) =>
     ({
