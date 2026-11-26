@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TRY_IT_IDLE, tryItReducer, type TryItState } from './tryIt';
+import { TRY_IT_IDLE, tryItReducer, type TryItState } from './tryItReducer';
 
 const streaming = tryItReducer(TRY_IT_IDLE, { type: 'start' });
 
