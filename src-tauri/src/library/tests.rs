@@ -2,7 +2,7 @@ use super::*;
 use notes::Outcome;
 use tempfile::TempDir;
 
-pub(super) fn setup() -> (TempDir, Library) {
+pub(crate) fn setup() -> (TempDir, Library) {
     let temp = TempDir::new().unwrap();
     let root = temp.path();
     let lib = Library {
@@ -17,10 +17,29 @@ pub(super) fn setup() -> (TempDir, Library) {
     };
     (temp, lib)
 }
-pub(super) fn write(root: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+pub(crate) fn write(root: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     let file = root.join(name);
     fs::write(&file, bytes).unwrap();
     file
+}
+
+/// A vault holding `notes` (file name, text), indexed; the second value lists the documents as
+/// (title, id) for tests in other modules.
+pub(crate) fn indexed_vault(
+    notes: &[(&str, &str)],
+) -> (TempDir, Library, Vec<(String, uuid::Uuid)>) {
+    let (temp, lib) = setup();
+    let vault = lib.vault().unwrap();
+    for (name, text) in notes {
+        write(&vault, name, text.as_bytes());
+    }
+    lib.rebuild(&vault).unwrap();
+    let docs = index::list(&lib.connection(&vault).unwrap())
+        .unwrap()
+        .into_iter()
+        .map(|d| (d.title, uuid::Uuid::parse_str(&d.id).unwrap()))
+        .collect();
+    (temp, lib, docs)
 }
 
 #[test]

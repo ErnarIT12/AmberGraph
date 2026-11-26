@@ -308,7 +308,6 @@ pub fn delete(vault: &Path, notebook: Uuid, id: &str) -> Result<()> {
 
 // ---------------------------------------------------------------- writing
 
-#[allow(dead_code)] // used by tutor_send, the next step
 /// Adds turns to a chat, or starts one when `id` is `None`, and writes the file atomically.
 pub(super) fn append(
     vault: &Path,

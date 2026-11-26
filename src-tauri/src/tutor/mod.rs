@@ -4,10 +4,16 @@
 mod calendar;
 pub mod chats;
 pub mod notebook;
+mod prompt;
+pub mod send;
 #[cfg(test)]
 mod tests_chats;
 #[cfg(test)]
 mod tests_notebook;
+#[cfg(test)]
+mod tests_prompt;
+#[cfg(test)]
+mod tests_send;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
@@ -28,6 +34,8 @@ pub enum TutorError {
     InvalidInput,
     /// The notebook has chats; deleting it needs `force`.
     HasChats,
+    /// Stopped before the tutor wrote anything; nothing was saved.
+    Cancelled,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

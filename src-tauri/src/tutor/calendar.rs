@@ -37,6 +37,11 @@ pub fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+/// Today's date in UTC.
+pub fn today() -> String {
+    date_of(&timestamp(now())).to_owned()
+}
+
 /// `YYYY-MM-DDTHH:MM:SSZ` for Unix seconds.
 pub fn timestamp(secs: u64) -> String {
     // Days since 1970-01-01 to a civil date (H. Hinnant's algorithm).

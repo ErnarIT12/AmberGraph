@@ -7,7 +7,7 @@ mod scan;
 mod search;
 pub mod semantic;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod vectors;
 #[cfg(test)]
 mod vectors_tests;

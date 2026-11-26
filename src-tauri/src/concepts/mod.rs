@@ -6,7 +6,7 @@ mod draft;
 pub mod extract;
 mod locate;
 mod model;
-mod prompt;
+pub(crate) mod prompt;
 pub mod store;
 #[cfg(test)]
 mod tests_check;

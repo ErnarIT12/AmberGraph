@@ -452,6 +452,16 @@ impl Engine {
         request: ChatRequest,
         request_id: &str,
     ) -> Result<Completion> {
+        self.complete_streaming(request, request_id, |_| {}).await
+    }
+
+    /// Like `complete`, handing each text delta to `on_delta` as it arrives.
+    pub(crate) async fn complete_streaming(
+        self: &Arc<Self>,
+        request: ChatRequest,
+        request_id: &str,
+        mut on_delta: impl FnMut(&str),
+    ) -> Result<Completion> {
         let (p, chat) = self.resolve(request)?;
         let key = self.key(p).await?;
         let (cancel, mut cancelled) = oneshot::channel();
@@ -465,7 +475,10 @@ impl Engine {
         };
         let mut text = String::new();
         let finish = tokio::select! {
-            result = self.stream(p, &chat, key.as_deref(), |delta| text.push_str(&delta)) => Some(result),
+            result = self.stream(p, &chat, key.as_deref(), |delta| {
+                on_delta(&delta);
+                text.push_str(&delta);
+            }) => Some(result),
             Ok(()) = &mut cancelled => None,
         };
         match finish {
