@@ -211,11 +211,11 @@ impl Out {
             }
             "pre" => {
                 self.flush("", "\n\n");
-                let code = node.text();
+                let code = visible_text(node, depth);
                 self.text
                     .push_str(&format!("```\n{}\n```\n\n", code.trim_matches('\n')));
             }
-            "code" => self.inline(&format!("`{}`", node.text().trim())),
+            "code" => self.inline(&format!("`{}`", visible_text(node, depth).trim())),
             "br" => {
                 self.line.truncate(self.line.trim_end().len());
                 self.line.push('\n');
@@ -245,6 +245,26 @@ impl Out {
             self.render(&child, depth + 1);
         }
     }
+}
+
+/// Text with its whitespace, minus what the renderer would drop (scripts, hidden parts, chrome).
+fn visible_text(node: &NodeRef, depth: usize) -> String {
+    if node.is_text() {
+        return node.text().to_string();
+    }
+    let name = node.node_name();
+    if depth > MAX_DEPTH + 8
+        || name.as_deref().is_some_and(|n| DROP.contains(&n))
+        || node.has_attr("hidden")
+    {
+        return String::new();
+    }
+    if name.as_deref() == Some("br") {
+        return "\n".into();
+    }
+    node.children_it(false)
+        .map(|child| visible_text(&child, depth + 1))
+        .collect()
 }
 
 /// The page title (`og:title`, else `<title>`) and the readable text as Markdown.
@@ -395,6 +415,15 @@ mod tests {
         ] {
             assert_eq!(shallow(html), html);
         }
+    }
+
+    #[test]
+    fn code_and_pre_drop_scripts_and_hidden_parts() {
+        let (_, md) = to_markdown(
+            "<body><pre>a<script>alert(1)</script><span hidden>secret</span>b<br>c<style>p{}</style></pre>\
+             <p>x <code>k<script>evil()</script>v<template>t</template></code> y</p></body>",
+        );
+        assert_eq!(md, "```\nab\nc\n```\n\nx `kv` y");
     }
 
     #[test]
