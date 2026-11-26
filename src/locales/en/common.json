@@ -291,7 +291,13 @@
     "retain": {
       "title": "How well did you know it?",
       "suggested": "Suggested: {{rating}}",
-      "error": "Couldn’t save “{{rating}}”. Try that rating again, or end the session."
+      "error": "Couldn’t save “{{rating}}”. Try that rating again, or end the session.",
+      "reason": {
+        "first": "You got it on the first try",
+        "hint": "You needed a hint",
+        "source": "You checked the source first",
+        "self": "Rate yourself"
+      }
     },
     "summary": {
       "title": "Session finished",

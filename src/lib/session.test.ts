@@ -11,6 +11,7 @@ import {
   nextDue,
   stepOf,
   step,
+  ratingReason,
   suggestRating,
   unlockedNew,
   type Memory,
@@ -299,6 +300,30 @@ describe('suggestRating', () => {
 
   it('has no suggestion in self-check', () => {
     expect(after([{ type: 'compare' }], true)).toBeNull();
+  });
+});
+
+describe('ratingReason', () => {
+  const submit: StepEvent = { type: 'submit' };
+  const reason = (events: StepEvent[], selfCheck = false) =>
+    ratingReason(run(events, initialStep(selfCheck)));
+
+  it('explains each suggestion', () => {
+    expect(reason([submit, { type: 'checked', check: check('correct') }])).toBe('first');
+    expect(
+      reason([
+        submit,
+        { type: 'checked', check: check('partial', 'h') },
+        { type: 'retry' },
+        submit,
+        { type: 'checked', check: check('correct') },
+      ]),
+    ).toBe('hint');
+    expect(
+      reason([submit, { type: 'checked', check: check('partial', 'h') }, { type: 'source' }]),
+    ).toBe('source');
+    expect(reason([{ type: 'idk' }])).toBe('source');
+    expect(reason([{ type: 'compare' }], true)).toBe('self');
   });
 });
 

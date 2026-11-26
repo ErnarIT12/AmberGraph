@@ -1,9 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { Kbd } from '@/components/ui/Kbd';
 import { RATINGS, type Intervals, type Rating } from '@/lib/api/session';
-import { formatInterval } from '@/lib/session';
+import { formatInterval, type RatingReason } from '@/lib/session';
 import { useNow } from '../graph/useNow';
 import { StepHeading } from './StepHeading';
 
@@ -11,6 +11,7 @@ import { StepHeading } from './StepHeading';
 export function RetainStep({
   title,
   suggested,
+  reason,
   intervals,
   busy,
   failedRating,
@@ -18,6 +19,7 @@ export function RetainStep({
 }: {
   title: string;
   suggested: Rating | null;
+  reason: RatingReason;
   intervals: Intervals | null;
   busy: boolean;
   failedRating: Rating | null;
@@ -38,21 +40,28 @@ export function RetainStep({
   }, [onRate]);
   const now = useNow() / 1000;
   const emphasised = failedRating ?? suggested ?? 'good';
+  // Focus starts on the suggested rating; the keys 1 to 4 work from anywhere.
+  const start = useRef<HTMLButtonElement>(null);
+  useEffect(() => start.current?.focus({ preventScroll: true }), []);
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <StepHeading>{t('review.retain.title')}</StepHeading>
+        <StepHeading focus={false}>{t('review.retain.title')}</StepHeading>
         <p className="mt-1 text-body text-fg-muted">{title}</p>
       </div>
-      {suggested && (
-        <p className="text-callout text-fg-muted">
-          {t('review.retain.suggested', { rating: t(`review.rate.${suggested}`) })}
-        </p>
-      )}
+      <div>
+        {suggested && (
+          <p className="text-callout text-fg">
+            {t('review.retain.suggested', { rating: t(`review.rate.${suggested}`) })}
+          </p>
+        )}
+        <p className="text-callout text-fg-muted">{t(`review.retain.reason.${reason}`)}</p>
+      </div>
       <div role="group" aria-label={t('review.retain.title')} className="grid grid-cols-4 gap-2">
         {RATINGS.map((rating, index) => (
           <Button
             key={rating}
+            ref={rating === (suggested ?? 'good') ? start : undefined}
             size="lg"
             variant={rating === emphasised ? 'prominent' : 'bordered'}
             disabled={busy || (failedRating !== null && rating !== failedRating)}

@@ -32,7 +32,7 @@ async function toRetain(page: Page, connect: boolean) {
     await page.locator('main ul li button').first().click();
     await page.getByRole('button', { name: 'Continue' }).click();
   }
-  await expect(heading(page, 'How well did you know it?')).toBeFocused();
+  await expect(heading(page, 'How well did you know it?')).toBeVisible();
 }
 
 test('Today shows what waits, who checks the answers and what is fading', async ({ page }) => {
@@ -84,6 +84,8 @@ test('a correct first answer goes to the source, then Retain suggests Good', asy
 
   await toRetain(page, true);
   await expect(page.getByText('Suggested: Good')).toBeVisible();
+  await expect(page.getByText('You got it on the first try')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Good/ })).toBeFocused();
   await expect(page.getByRole('button', { name: /^Again.*in 10 min$/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Good.*in 3 days$/ })).toBeVisible();
 
@@ -124,6 +126,8 @@ test('a partial answer shows a hint above the text area; a retry suggests Hard',
   ]);
   await toRetain(page, true);
   await expect(page.getByText('Suggested: Hard')).toBeVisible();
+  await expect(page.getByText('You needed a hint')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Hard/ })).toBeFocused();
 });
 
 test('"I don\'t know" shows the source, asks for one more attempt and suggests Again', async ({
@@ -180,6 +184,8 @@ test('without a model the session is a self-check with no suggestion', async ({ 
   await expect(page.getByText('my own words')).toBeVisible();
   await toRetain(page, true);
   await expect(page.getByText(/^Suggested/)).toHaveCount(0);
+  await expect(page.getByText('Rate yourself')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Good/ })).toBeFocused();
   expect(await callsTo(page, 'check_explanation')).toHaveLength(0);
 });
 

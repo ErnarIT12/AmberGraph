@@ -7,7 +7,7 @@ import type { Anchor } from '@/lib/api/concepts';
 import { formatShortDate } from '@/lib/date';
 import { isDemo } from '@/lib/demo';
 import { baseName } from '@/lib/path';
-import { buildQueue, canRetry, nextDue, suggestRating } from '@/lib/session';
+import { buildQueue, canRetry, nextDue, ratingReason, suggestRating } from '@/lib/session';
 import { useAppStore } from '@/store/app';
 import { useConceptsStore } from '@/store/concepts';
 import { useLibraryStore } from '@/store/library';
@@ -103,6 +103,7 @@ function Step() {
       <RetainStep
         title={concept.title}
         suggested={suggestRating(step)}
+        reason={ratingReason(step)}
         intervals={s.intervals}
         busy={s.rating}
         failedRating={s.failedRating}

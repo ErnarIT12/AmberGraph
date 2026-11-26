@@ -247,6 +247,16 @@ export function suggestRating(s: StepState): Rating | null {
   return s.attempt === 1 ? 'good' : 'hard';
 }
 
+export type RatingReason = 'first' | 'hint' | 'source' | 'self';
+
+/** Why Retain suggests what it does, in the user's terms. */
+export function ratingReason(s: StepState): RatingReason {
+  const rating = suggestRating(s);
+  if (rating === null) return 'self';
+  if (rating === 'good') return 'first';
+  return rating === 'hard' && s.check?.verdict === 'correct' && !s.idk ? 'hint' : 'source';
+}
+
 const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
   ['minute', 60],
   ['hour', 3600],
