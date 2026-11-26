@@ -5,12 +5,9 @@ Lightweight board until GitHub Issues are used. Claim format:
 One owner per file area. Move items between sections as they progress, and tick an item when its PR is merged.
 
 ## Now
-- [ ] Hybrid search: local multilingual embeddings + FTS5 fusion (design: `docs/architecture/notebooks.md`) — owner: claude — claude/elegant-wright-r80rdz
-- [ ] Product README in EN/RU/KZ; remove research notes from the repo — owner: claude — claude/elegant-wright-r80rdz
+- [ ] Studio: quiz, flashcards, mind map, study plan, theory notes — owner: claude — claude/elegant-wright-r80rdz
 
 ## Next
-- [ ] Notebooks and the tutor chat with citations — owner: claude —
-- [ ] Studio: quiz, flashcards, mind map, study plan, theory notes — owner: claude —
 - [ ] More formats: DOCX, PPTX, web links — owner: claude —
 - [ ] Library follow-ups: FTS snippets get an ellipsis (`…`) when a match starts mid-sentence (Rust `snippet()`); Markdown rendering in the note reader; the reader as its own route — owner: claude —
 - [ ] Native window material (macOS vibrancy, Windows Mica) in the Tauri shell — owner: claude —
@@ -22,6 +19,8 @@ One owner per file area. Move items between sections as they progress, and tick 
 - [ ] Mobile
 
 ## Done
+- [x] Notebooks and the AI tutor chat: sources per subject, answers grounded in them with [n] citations, chats saved as Markdown, learned study preferences — claude (#14)
+- [x] Hybrid search: local multilingual embeddings (e5-small, candle) fused with FTS5 — claude (#14)
 - [x] Learning sessions (Recall → Explain → Connect → Retain): AI check against the source with a hint ladder, self-check without AI, connect questions from the graph, FSRS ratings with intervals, Today and the due badge on real data — claude (#11)
 - [x] Memory graph on real concepts: learning-path layout, FSRS colours, detail panel with Open passage, list view — claude (#10)
 - [x] Vendored skills: impeccable (trimmed, no engine), ui-ux-pro-max, ponytail — claude (#9)
