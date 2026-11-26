@@ -181,3 +181,59 @@ fn concept_memory_rejects_oversized_batches() {
     ));
     assert!(memory_at(dir.path(), &ids[..MAX_MEMORY_BATCH], 0).is_ok());
 }
+
+#[test]
+fn preview_matches_what_recording_each_rating_stores() {
+    let ratings = [Rating::Again, Rating::Hard, Rating::Good, Rating::Easy];
+    let dir = tempdir().unwrap();
+    let card = Uuid::from_u128(20);
+    let new = preview_at(dir.path(), card, DAY).unwrap();
+    assert_eq!(
+        (new.again, new.hard, new.good, new.easy),
+        (2 * DAY, 2 * DAY, 3 * DAY, 9 * DAY)
+    );
+    assert!(!dir.path().join(format!("{card}.jsonl")).exists());
+
+    for seed in [None, Some(Rating::Good)] {
+        let previews: Vec<ReviewPreview> = ratings
+            .iter()
+            .map(|&rating| {
+                let dir = tempdir().unwrap();
+                if let Some(first) = seed {
+                    journal(dir.path(), card, Some((Uuid::nil(), first)), || Ok(DAY)).unwrap();
+                }
+                let before = fs::read(dir.path().join(format!("{card}.jsonl"))).ok();
+                let preview = preview_at(dir.path(), card, 6 * DAY).unwrap();
+                assert_eq!(fs::read(dir.path().join(format!("{card}.jsonl"))).ok(), before);
+                let stored = journal(
+                    dir.path(),
+                    card,
+                    Some((Uuid::from_u128(1), rating)),
+                    || Ok(6 * DAY),
+                )
+                .unwrap()
+                .state
+                .unwrap()
+                .due;
+                let ReviewPreview {
+                    again,
+                    hard,
+                    good,
+                    easy,
+                } = preview;
+                assert_eq!(stored, [again, hard, good, easy][rating as usize]);
+                preview
+            })
+            .collect();
+        let p = &previews[0];
+        assert!(p.again <= p.hard && p.hard <= p.good && p.good <= p.easy);
+    }
+}
+
+#[test]
+fn preview_never_predates_the_last_review() {
+    let dir = tempdir().unwrap();
+    journal_for(dir.path(), Uuid::nil(), 10 * DAY);
+    let early = preview_at(dir.path(), Uuid::nil(), DAY).unwrap();
+    assert_eq!(early, preview_at(dir.path(), Uuid::nil(), 10 * DAY).unwrap());
+}

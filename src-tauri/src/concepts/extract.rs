@@ -258,7 +258,7 @@ pub(super) fn known_titles(run: &[Candidate], existing: &[Concept]) -> Vec<Strin
 // ---- asking the model --------------------------------------------------------------------
 
 /// Why a part ended without an answer.
-enum Stop {
+pub(super) enum Stop {
     Cancelled,
     Failed(Error),
 }
@@ -285,12 +285,13 @@ fn fatal(error: &Error) -> bool {
     )
 }
 
-struct Model<'a> {
-    engine: &'a Arc<Engine>,
-    provider: &'a str,
-    model: &'a str,
-    request_id: &'a str,
-    cancel: &'a Notify,
+pub(super) struct Model<'a> {
+    pub engine: &'a Arc<Engine>,
+    pub system: &'a str,
+    pub provider: &'a str,
+    pub model: &'a str,
+    pub request_id: &'a str,
+    pub cancel: &'a Notify,
 }
 
 impl Model<'_> {
@@ -299,7 +300,7 @@ impl Model<'_> {
             provider: Some(self.provider.to_owned()),
             model: Some(self.model.to_owned()),
             messages,
-            system: Some(prompt::SYSTEM.to_owned()),
+            system: Some(self.system.to_owned()),
         };
         let done = tokio::select! {
             biased;
@@ -314,12 +315,16 @@ impl Model<'_> {
         }
     }
 
-    /// The concepts the model found in one part. An unreadable or cut-off answer is retried
-    /// once with a request for valid JSON.
-    async fn ask(&self, message: String) -> std::result::Result<Vec<Raw>, Stop> {
+    /// What `parse` reads from the model's answer to `message`. An unreadable or cut-off
+    /// answer is retried once with a request for valid JSON.
+    pub async fn ask<T>(
+        &self,
+        message: String,
+        parse: impl Fn(&str) -> Option<T>,
+    ) -> std::result::Result<T, Stop> {
         let readable = |done: &Completion| {
             (done.stop_reason != StopReason::MaxTokens)
-                .then(|| prompt::parse(&done.text))
+                .then(|| parse(&done.text))
                 .flatten()
         };
         let say = |role, content: &str| Message {
@@ -328,8 +333,8 @@ impl Model<'_> {
         };
         let mut messages = vec![say(Role::User, &message)];
         let first = self.attempt(messages.clone()).await?;
-        if let Some(raws) = readable(&first) {
-            return Ok(raws);
+        if let Some(found) = readable(&first) {
+            return Ok(found);
         }
         if !first.text.trim().is_empty() {
             messages.push(say(Role::Assistant, &first.text));
@@ -419,6 +424,7 @@ pub(super) async fn run(
         .ok_or(ai::Error::NoModel)?;
     let asker = Model {
         engine,
+        system: prompt::SYSTEM,
         provider: &provider,
         model: &model,
         request_id,
@@ -442,7 +448,10 @@ pub(super) async fn run(
         emit(ExtractEvent::Part { index });
         let known = known_titles(&draft.candidates, existing);
         match asker
-            .ask(prompt::user_message(&known, &text[range.clone()]))
+            .ask(
+                prompt::user_message(&known, &text[range.clone()]),
+                prompt::parse,
+            )
             .await
         {
             Ok(raws) => {

@@ -49,6 +49,7 @@ pub fn run() {
             concepts::store::concept_marks,
             concepts::store::delete_concept,
             concepts::store::save_concepts,
+            concepts::check::check_explanation,
             concepts::extract::plan_extraction,
             concepts::extract::extract_concepts,
             concepts::extract::cancel_extraction,
@@ -56,7 +57,8 @@ pub fn run() {
             concepts::extract::discard_concept_draft,
             scheduler::get_card_state,
             scheduler::concept_memory,
-            scheduler::record_review
+            scheduler::record_review,
+            scheduler::preview_review
         ])
         .run(tauri::generate_context!())
         .expect("error while running Amber");
