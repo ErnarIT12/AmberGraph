@@ -1,0 +1,327 @@
+import { mockIPC } from '@tauri-apps/api/mocks';
+import type { Channel } from '@tauri-apps/api/core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Chat, ChatSummary, Notebook, Source, TutorEvent } from '@/lib/api/notebooks';
+import { resetTauri } from '@/test/tauri';
+import { applyTutorEvent, useNotebooksStore, type LiveReply } from './notebooks';
+
+const initial = useNotebooksStore.getState();
+
+const NOTEBOOK: Notebook = {
+  id: 'nb',
+  title: 'Calculus',
+  goal: '',
+  exam_date: null,
+  sources: ['calc'],
+  preferences: ['short sessions', 'examples first'],
+  notes: '',
+  path: 'Notebooks/Calculus',
+};
+const SOURCE: Source = {
+  n: 1,
+  document_id: 'calc',
+  title: 'Calculus notes',
+  quote: 'The derivative measures how fast a function changes.',
+  start_utf16: 50,
+  end_utf16: 100,
+};
+const OLD: ChatSummary = { id: 'c-old', title: 'Limits', created: '2026-11-01T10:00' };
+const NEW: ChatSummary = { id: 'c-new', title: 'Derivatives', created: '2026-11-20T10:00' };
+
+interface Internals {
+  runCallback: (id: number, data: unknown) => void;
+}
+
+/** Fakes the Rust side. `send` events are pushed by the test, which also settles the command. */
+function fakeBackend(
+  chats: Record<string, Chat> = {},
+  loadDelays: Record<string, Promise<void>> = {},
+) {
+  const calls: Array<{ cmd: string; args: Record<string, unknown> | undefined }> = [];
+  let emit: (event: TutorEvent) => void = () => undefined;
+  let settle: (summary: ChatSummary | Error) => void = () => undefined;
+  let index = 0;
+  let notebook = NOTEBOOK;
+  mockIPC((cmd, rawArgs) => {
+    const args = rawArgs as Record<string, unknown> | undefined;
+    calls.push({ cmd, args });
+    switch (cmd) {
+      case 'list_notebooks':
+        return [notebook];
+      case 'create_notebook':
+        return { ...NOTEBOOK, id: 'n2', title: args?.title };
+      case 'update_notebook':
+        notebook = { ...notebook, id: args?.id as string, ...(args?.patch as object) };
+        return notebook;
+      case 'list_chats':
+        return [OLD, NEW];
+      case 'load_chat': {
+        const id = args?.chatId as string;
+        return (loadDelays[id] ?? Promise.resolve()).then(() => chats[id]);
+      }
+      case 'delete_chat':
+        return null;
+      case 'cancel_chat':
+        return null;
+      case 'tutor_send': {
+        const channel = args?.onEvent as Channel<TutorEvent>;
+        const internals = (window as unknown as { __TAURI_INTERNALS__: Internals })
+          .__TAURI_INTERNALS__;
+        emit = (message) => internals.runCallback(channel.id, { message, index: index++ });
+        return new Promise((resolve, reject) => {
+          settle = (result) => (result instanceof Error ? reject(result.message) : resolve(result));
+        });
+      }
+      default:
+        return null;
+    }
+  });
+  return {
+    calls,
+    callsTo: (cmd: string) => calls.filter((c) => c.cmd === cmd),
+    emit: (event: TutorEvent) => emit(event),
+    settle: (summary: ChatSummary | Error) => settle(summary),
+  };
+}
+
+const chat = (id: string, text: string): Chat => ({
+  id,
+  title: id,
+  created: '2026-11-01T10:00',
+  turns: [{ role: 'user', text, sources: [] }],
+});
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+beforeEach(() => useNotebooksStore.setState(initial, true));
+afterEach(resetTauri);
+
+describe('applyTutorEvent', () => {
+  const live: LiveReply = { requestId: 'r', text: 'The ', sources: [] };
+
+  it('appends deltas and replaces sources', () => {
+    const grown = applyTutorEvent(live, { type: 'delta', text: 'slope' });
+    expect(grown.text).toBe('The slope');
+    expect(applyTutorEvent(grown, { type: 'sources', items: [SOURCE] }).sources).toEqual([SOURCE]);
+  });
+
+  it('leaves the reply alone for done and error', () => {
+    expect(applyTutorEvent(live, { type: 'done', stop_reason: 'end_turn' })).toBe(live);
+    expect(applyTutorEvent(live, { type: 'error', error: 'offline' })).toBe(live);
+  });
+});
+
+describe('notebooks store', () => {
+  it('open lists the chats and shows the newest one', async () => {
+    const backend = fakeBackend({ 'c-new': chat('c-new', 'What is a derivative?') });
+    await useNotebooksStore.getState().open('nb');
+    const s = useNotebooksStore.getState();
+    expect(s.chats.map((c) => c.id)).toEqual(['c-new', 'c-old']);
+    expect(s.chatId).toBe('c-new');
+    expect(s.turns[0]?.text).toBe('What is a derivative?');
+    expect(backend.callsTo('load_chat')[0]?.args).toEqual({ notebookId: 'nb', chatId: 'c-new' });
+  });
+
+  it('streams a reply, commits it on done and learns the new chat id', async () => {
+    const backend = fakeBackend();
+    await useNotebooksStore.getState().open('nb');
+    useNotebooksStore.getState().newChat();
+    const sending = useNotebooksStore.getState().send('  Explain derivatives  ');
+    await tick();
+
+    let s = useNotebooksStore.getState();
+    expect(s.sending).toBe(true);
+    expect(s.turns).toEqual([{ role: 'user', text: 'Explain derivatives', sources: [] }]);
+    const sent = backend.callsTo('tutor_send')[0]?.args;
+    expect(sent).toMatchObject({ notebookId: 'nb', chatId: null, message: 'Explain derivatives' });
+
+    backend.emit({ type: 'sources', items: [SOURCE] });
+    backend.emit({ type: 'delta', text: 'It is the slope ' });
+    backend.emit({ type: 'delta', text: 'of the tangent [1].' });
+    s = useNotebooksStore.getState();
+    expect(s.live?.text).toBe('It is the slope of the tangent [1].');
+    expect(s.live?.sources).toEqual([SOURCE]);
+
+    backend.emit({ type: 'done', stop_reason: 'end_turn' });
+    s = useNotebooksStore.getState();
+    expect(s.live).toBeNull();
+    expect(s.sending).toBe(true);
+    expect(s.turns[1]).toEqual({
+      role: 'tutor',
+      text: 'It is the slope of the tangent [1].',
+      sources: [SOURCE],
+    });
+
+    backend.settle({ id: 'c-3', title: 'Explain derivatives', created: '2026-11-26T09:00' });
+    await sending;
+    s = useNotebooksStore.getState();
+    expect(s.sending).toBe(false);
+    expect(s.chatId).toBe('c-3');
+    expect(s.chats[0]?.id).toBe('c-3');
+    expect(backend.callsTo('list_notebooks').length).toBeGreaterThan(0);
+  });
+
+  it('ignores a second message while one is on its way', async () => {
+    const backend = fakeBackend();
+    await useNotebooksStore.getState().open('nb');
+    const first = useNotebooksStore.getState().send('one');
+    await tick();
+    await useNotebooksStore.getState().send('two');
+    expect(backend.callsTo('tutor_send')).toHaveLength(1);
+    backend.settle(NEW);
+    await first;
+  });
+
+  it('stop cancels the request and keeps what was said so far', async () => {
+    const backend = fakeBackend();
+    await useNotebooksStore.getState().open('nb');
+    const sending = useNotebooksStore.getState().send('Go on');
+    await tick();
+    backend.emit({ type: 'delta', text: 'Half an ans' });
+    const requestId = useNotebooksStore.getState().live?.requestId;
+
+    useNotebooksStore.getState().stop();
+    expect(backend.callsTo('cancel_chat')[0]?.args).toEqual({ requestId });
+    backend.emit({ type: 'done', stop_reason: 'cancelled' });
+    backend.settle(NEW);
+    await sending;
+
+    const s = useNotebooksStore.getState();
+    expect(s.turns.at(-1)).toMatchObject({ role: 'tutor', text: 'Half an ans' });
+    expect(s.sending).toBe(false);
+  });
+
+  it('an error event keeps the partial answer and names the failure', async () => {
+    const backend = fakeBackend();
+    await useNotebooksStore.getState().open('nb');
+    const sending = useNotebooksStore.getState().send('Hi');
+    await tick();
+    backend.emit({ type: 'delta', text: 'Part' });
+    backend.emit({ type: 'error', error: 'offline' });
+    backend.settle(new Error('offline'));
+    await sending;
+    const s = useNotebooksStore.getState();
+    expect(s.sendError).toBe('settings.ai.error.offline');
+    expect(s.turns.at(-1)?.text).toBe('Part');
+    expect(s.live).toBeNull();
+  });
+
+  it('stopping before the first word is quiet: no error, no tutor turn', async () => {
+    const backend = fakeBackend();
+    await useNotebooksStore.getState().open('nb');
+    const sending = useNotebooksStore.getState().send('Hi');
+    await tick();
+    useNotebooksStore.getState().stop();
+    backend.settle(new Error('cancelled'));
+    await sending;
+    const s = useNotebooksStore.getState();
+    expect(s.sendError).toBeNull();
+    expect(s.turns.map((t) => t.role)).toEqual(['user']);
+    expect(s.sending).toBe(false);
+  });
+
+  it('a command refused up front shows its error and no tutor turn', async () => {
+    const backend = fakeBackend();
+    await useNotebooksStore.getState().open('nb');
+    const sending = useNotebooksStore.getState().send('Hi');
+    await tick();
+    backend.settle(new Error('no_model'));
+    await sending;
+    const s = useNotebooksStore.getState();
+    expect(s.sendError).toBe('settings.ai.error.no_model');
+    expect(s.turns.map((t) => t.role)).toEqual(['user']);
+    expect(s.sending).toBe(false);
+  });
+
+  it('switching chats while streaming cancels it and drops its late events', async () => {
+    const backend = fakeBackend({ 'c-old': chat('c-old', 'Limits?'), 'c-new': chat('c-new', 'x') });
+    await useNotebooksStore.getState().open('nb');
+    const sending = useNotebooksStore.getState().send('Hi');
+    await tick();
+    backend.emit({ type: 'delta', text: 'Partial' });
+
+    await useNotebooksStore.getState().switchChat('c-old');
+    expect(backend.callsTo('cancel_chat')).toHaveLength(1);
+    backend.emit({ type: 'delta', text: ' late' });
+    backend.emit({ type: 'done', stop_reason: 'cancelled' });
+    backend.settle(NEW);
+    await sending;
+
+    const s = useNotebooksStore.getState();
+    expect(s.chatId).toBe('c-old');
+    expect(s.live).toBeNull();
+    expect(s.sending).toBe(false);
+    expect(s.turns).toEqual(chat('c-old', 'Limits?').turns);
+  });
+
+  it('the last chat chosen wins when loads finish out of order', async () => {
+    let releaseOld: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => (releaseOld = resolve));
+    fakeBackend(
+      { 'c-old': chat('c-old', 'old'), 'c-new': chat('c-new', 'new') },
+      { 'c-old': slow },
+    );
+    await useNotebooksStore.getState().open('nb');
+    const first = useNotebooksStore.getState().switchChat('c-old');
+    await useNotebooksStore.getState().switchChat('c-new');
+    releaseOld();
+    await first;
+    const s = useNotebooksStore.getState();
+    expect(s.chatId).toBe('c-new');
+    expect(s.turns[0]?.text).toBe('new');
+  });
+
+  it('opening another notebook while the first still loads keeps the second', async () => {
+    let releaseFirst: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => (releaseFirst = resolve));
+    fakeBackend({ 'c-new': chat('c-new', 'one') }, { 'c-new': slow });
+    const first = useNotebooksStore.getState().open('nb');
+    useNotebooksStore.getState().close();
+    releaseFirst();
+    await first;
+    const s = useNotebooksStore.getState();
+    expect(s.openId).toBeNull();
+    expect(s.turns).toEqual([]);
+  });
+
+  it('newChat starts empty and removeChat of the open chat does too', async () => {
+    const backend = fakeBackend({ 'c-new': chat('c-new', 'x') });
+    await useNotebooksStore.getState().open('nb');
+    await useNotebooksStore.getState().removeChat('c-new');
+    const s = useNotebooksStore.getState();
+    expect(backend.callsTo('delete_chat')[0]?.args).toEqual({ notebookId: 'nb', chatId: 'c-new' });
+    expect(s.chats.map((c) => c.id)).toEqual(['c-old']);
+    expect(s.chatId).toBeNull();
+    expect(s.turns).toEqual([]);
+  });
+
+  it('removing a preference patches the notebook and replaces it in the list', async () => {
+    const backend = fakeBackend();
+    await useNotebooksStore.getState().load();
+    const error = await useNotebooksStore
+      .getState()
+      .update('nb', { preferences: ['examples first'] });
+    expect(error).toBeNull();
+    expect(backend.callsTo('update_notebook')[0]?.args).toEqual({
+      id: 'nb',
+      patch: { preferences: ['examples first'] },
+    });
+    expect(useNotebooksStore.getState().notebooks[0]?.preferences).toEqual(['examples first']);
+  });
+
+  it('create adds the notebook, then sets the goal and exam date in one update', async () => {
+    const backend = fakeBackend();
+    const created = await useNotebooksStore.getState().create(' Physics ', 'Pass it', '2026-12-15');
+    expect(created?.goal).toBe('Pass it');
+    expect(backend.callsTo('create_notebook')[0]?.args).toEqual({ title: 'Physics' });
+    expect(backend.callsTo('update_notebook')[0]?.args).toEqual({
+      id: 'n2',
+      patch: { goal: 'Pass it', exam_date: '2026-12-15' },
+    });
+    expect(useNotebooksStore.getState().notebooks.map((n) => n.id)).toEqual(['n2']);
+  });
+
+  it('create outside the desktop app reports it instead of failing', async () => {
+    expect(await useNotebooksStore.getState().create('x')).toBeNull();
+    expect(useNotebooksStore.getState().unavailable).toBe(true);
+  });
+});

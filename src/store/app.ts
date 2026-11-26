@@ -3,7 +3,7 @@ import i18n, { saveLanguage, SUPPORTED_LANGUAGES, type Language } from '@/i18n';
 import { DEMO_DUE, isDemo } from '@/lib/demo';
 
 /** Tiny in-app router: add route names here and switch on `route` in App. */
-export const ROUTES = ['today', 'library', 'review', 'graph', 'settings'] as const;
+export const ROUTES = ['notebooks', 'today', 'library', 'review', 'graph', 'settings'] as const;
 export type Route = (typeof ROUTES)[number];
 
 /** Screens the app can open on. */

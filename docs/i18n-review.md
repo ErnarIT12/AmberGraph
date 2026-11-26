@@ -28,6 +28,13 @@ Register used: polite plural "сіз" form (`-ыңыз`, `-іңіз`), calm and 
 | `import.importing`, `import.openLibrary`, `import.details` | Импортталуда…; Кітапхананы ашу; Толығырақ | Importing…; Open Library; Details | |
 | `import.rejected_*` | {{count}} файл өткізілді: тек PDF, Markdown және мәтіндік файлдарды импорттауға болады | {{count}} file(s) skipped: only PDF, Markdown and text files can be imported | Shown after a drop with unsupported items; "мәтіндік файл" for text file. |
 | `library.skipped_*` | {{count}} файл өткізілді | {{count}} file(s) were skipped | "Өткізілді" (skipped) for notes the index could not read. |
+| `nav.notebooks`, `notebooks.new` | Дәптерлер, Жаңа дәптер | Notebooks, New notebook | "Дәптер" (notebook) for a subject workspace. |
+| `notebooks.chat.tutor`, `notebooks.prefs.summary`, `notebooks.empty.*` | Тьютор, Тьютор сіз туралы не біледі | Tutor, What the tutor knows about you | "Тьютор" is a loanword. Alternatives: "Ұстаз", "Репетитор". |
+| `notebooks.exam.in_*` | {{count}} күннен кейін | in {{count}} day(s) | Used as "Емтихан: 12 күннен кейін". |
+| `notebooks.sources.*` | Дереккөздер, Дереккөзді … алып тастау | Sources | "Дереккөз" (source) vs "Дерек". |
+| `notebooks.search.*` | Ақылды іздеу: өшірулі / қосулы, Индекстеу | Smart search: off / on, Indexing | "Индекстеу" is a loanword. |
+| `notebooks.studio.*` | Студия, Жақында, Ойлар картасы, Дайындық жоспары, Теория конспектісі | Studio, Coming next, Mind map, Study plan, Theory notes | |
+| `notebooks.chat.suggest.*` | Емтиханға дайындалуға көмектес … | Help me prepare for my exam … | Imperative addressed to the tutor, informal "сен" form on purpose (a message to an assistant). |
 | `library.search.*` | Кітапханадан іздеу; Іздеу; Іздеуді тазалау; «{{query}}» бойынша ештеңе табылмады; {{count}} нәтиже | Search library; Search; Clear search; No results for …; N results | |
 | `library.note.*` | Кітапханаға қайту; Атаусыз жазба | Back to Library; Untitled note | |
 | `library.error.*` | (16 backend codes plus a fallback) | Error messages for every `LibraryError` | Natural wording of technical errors: "тақырып" for the note header, "идентификатор" for ID, "мәтін қабаты" for a PDF text layer, "индекс" for the search index. |

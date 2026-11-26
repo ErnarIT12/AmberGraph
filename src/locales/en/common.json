@@ -12,7 +12,8 @@
     "library": "Library",
     "review": "Review",
     "graph": "Graph",
-    "settings": "Settings"
+    "settings": "Settings",
+    "notebooks": "Notebooks"
   },
   "languages": {
     "en": "English",
@@ -51,7 +52,8 @@
     "group": {
       "navigate": "Navigate",
       "language": "Language",
-      "view": "View"
+      "view": "View",
+      "create": "Create"
     },
     "theme": {
       "toggle": "Toggle dark / light theme"
@@ -550,5 +552,122 @@
   },
   "info": {
     "browser": "Running in a browser"
+  },
+  "notebooks": {
+    "cite": {
+      "label": "Source {{n}}: {{title}}"
+    },
+    "new": "New notebook",
+    "unavailable": "Notebooks work in the desktop app",
+    "empty": {
+      "title": "Study with a tutor that knows your materials",
+      "body": "A notebook holds one subject: its sources, a chat with an AI tutor that cites them, and a studio for quizzes and plans."
+    },
+    "sheet": {
+      "description": "One notebook per subject. You can add sources and change all of this later.",
+      "title": "Title",
+      "titlePlaceholder": "Calculus",
+      "goal": "Goal (optional)",
+      "goalPlaceholder": "Pass the end-term exam",
+      "exam": "Exam date (optional)",
+      "create": "Create"
+    },
+    "exam": {
+      "label": "Exam {{when}}",
+      "in_one": "in {{count}} day",
+      "in_other": "in {{count}} days",
+      "today": "today",
+      "tomorrow": "tomorrow",
+      "passed": "passed"
+    },
+    "sources": {
+      "count_one": "{{count}} source",
+      "count_other": "{{count}} sources",
+      "title": "Sources",
+      "empty": "No sources yet",
+      "remove": "Remove {{title}} from this notebook",
+      "missing": "Unavailable source",
+      "kind": {
+        "pdf": "PDF",
+        "md": "MD",
+        "txt": "TXT"
+      },
+      "add": "Add sources",
+      "sheetDescription": "Choose what this notebook’s tutor can read.",
+      "libraryEmpty": "Your library is empty. Import files to begin.",
+      "import": "Import files…",
+      "done": "Done"
+    },
+    "back": "All notebooks",
+    "goal": {
+      "label": "Goal",
+      "add": "Add a goal",
+      "edit": "Edit goal",
+      "exam": "Exam date",
+      "addExam": "Add exam date",
+      "editExam": "Edit exam date",
+      "clearExam": "Remove exam date"
+    },
+    "prefs": {
+      "summary": "What the tutor knows about you",
+      "empty": "Nothing yet. The tutor learns how you like to study as you talk.",
+      "forget": "Forget: {{text}}"
+    },
+    "chat": {
+      "label": "Chat",
+      "list": "Chats",
+      "new": "New chat",
+      "delete": "Delete chat",
+      "you": "You",
+      "tutor": "Tutor",
+      "working": "The tutor is answering",
+      "placeholder": "Ask about your sources",
+      "send": "Send",
+      "stop": "Stop",
+      "empty": {
+        "title": "What would you like to learn?",
+        "noSources": "Add sources so the tutor can cite them."
+      },
+      "suggest": {
+        "exam": "Help me prepare for my exam",
+        "topics": "Make a list of topics I need to know",
+        "hardest": "Explain the hardest topic simply"
+      }
+    },
+    "model": {
+      "cloud": "Passages from your sources go to {{provider}} · {{model}}",
+      "local": "Runs on this device",
+      "none": "Choose a model in Settings › AI models"
+    },
+    "studio": {
+      "title": "Studio",
+      "soon": "Coming next",
+      "quiz": "Quiz",
+      "flashcards": "Flashcards",
+      "mindmap": "Mind map",
+      "plan": "Study plan",
+      "theory": "Theory notes"
+    },
+    "error": {
+      "unknown": "Something went wrong.",
+      "not_found": "This notebook or chat couldn’t be found.",
+      "invalid_input": "This can’t be used.",
+      "model": "The search model couldn’t run.",
+      "download": "The search model couldn’t be downloaded. Check your connection.",
+      "busy": "Another task is already running.",
+      "has_chats": "This notebook still has chats."
+    },
+    "search": {
+      "unknown": "Smart search",
+      "off": "Smart search: off",
+      "partial": "Smart search: not finished",
+      "on": "Smart search: on",
+      "download": "Download model ({{size}} MB)",
+      "continue": "Continue indexing",
+      "downloading": "Downloading the search model",
+      "downloadingPercent": "Downloading model {{percent}}%",
+      "indexing": "Indexing your sources",
+      "indexingCount": "Indexing {{done}}/{{total}}"
+    }
   }
 }

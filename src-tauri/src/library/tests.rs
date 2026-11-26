@@ -2,7 +2,7 @@ use super::*;
 use notes::Outcome;
 use tempfile::TempDir;
 
-fn setup() -> (TempDir, Library) {
+pub(crate) fn setup() -> (TempDir, Library) {
     let temp = TempDir::new().unwrap();
     let root = temp.path();
     let lib = Library {
@@ -17,10 +17,29 @@ fn setup() -> (TempDir, Library) {
     };
     (temp, lib)
 }
-fn write(root: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+pub(crate) fn write(root: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     let file = root.join(name);
     fs::write(&file, bytes).unwrap();
     file
+}
+
+/// A vault holding `notes` (file name, text), indexed; the second value lists the documents as
+/// (title, id) for tests in other modules.
+pub(crate) fn indexed_vault(
+    notes: &[(&str, &str)],
+) -> (TempDir, Library, Vec<(String, uuid::Uuid)>) {
+    let (temp, lib) = setup();
+    let vault = lib.vault().unwrap();
+    for (name, text) in notes {
+        write(&vault, name, text.as_bytes());
+    }
+    lib.rebuild(&vault).unwrap();
+    let docs = index::list(&lib.connection(&vault).unwrap())
+        .unwrap()
+        .into_iter()
+        .map(|d| (d.title, uuid::Uuid::parse_str(&d.id).unwrap()))
+        .collect();
+    (temp, lib, docs)
 }
 
 #[test]
@@ -574,4 +593,26 @@ fn scan_skips_only_the_top_level_concepts_folder() {
         .collect();
     paths.sort();
     assert_eq!(paths, ["Notes/Concepts/n.md", "top.md"]);
+}
+
+#[test]
+fn scan_skips_only_the_top_level_notebooks_folder() {
+    let (_temp, lib) = setup();
+    let _lock = lib.lock().unwrap();
+    let vault = lib.vault().unwrap();
+    for dir in ["Notebooks/Math/chats", "Notes/Notebooks"] {
+        ensure_dir(&vault.join(dir)).unwrap();
+    }
+    write(&vault.join("Notebooks/Math"), "notebook.md", b"notebook");
+    write(&vault.join("Notebooks/Math/chats"), "c.md", b"chat");
+    write(&vault.join("Notes/Notebooks"), "n.md", b"nested note");
+    write(&vault, "top.md", b"top note");
+    assert!(lib.rebuild(&vault).unwrap().is_empty());
+    let mut paths: Vec<_> = index::list(&lib.connection(&vault).unwrap())
+        .unwrap()
+        .into_iter()
+        .map(|d| d.path.replace('\\', "/"))
+        .collect();
+    paths.sort();
+    assert_eq!(paths, ["Notes/Notebooks/n.md", "top.md"]);
 }

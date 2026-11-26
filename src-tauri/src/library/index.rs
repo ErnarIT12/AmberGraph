@@ -12,6 +12,8 @@ CREATE TABLE skipped_paths(path TEXT NOT NULL, error TEXT NOT NULL);
 CREATE INDEX documents_sha ON documents(source_sha256);
 CREATE TABLE chunks(id INTEGER PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents,
  start INTEGER NOT NULL, end INTEGER NOT NULL, start_utf16 INTEGER NOT NULL,end_utf16 INTEGER NOT NULL, lang TEXT NOT NULL, text TEXT NOT NULL);
+CREATE INDEX chunks_document ON chunks(document_id);
+CREATE TABLE vectors(chunk_id INTEGER PRIMARY KEY, dim INTEGER NOT NULL, data BLOB NOT NULL);
 CREATE VIRTUAL TABLE terms USING fts5(ru, kk, other, tokenize='unicode61 remove_diacritics 0');";
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -193,12 +195,12 @@ fn cached_connection(path: &Path, vault: &Path) -> Result<Option<Connection>> {
     let tables: i64 = db
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE name IN
-             ('catalog','documents','skipped_paths','chunks','terms')",
+             ('catalog','documents','skipped_paths','chunks','terms','vectors')",
             [],
             |r| r.get(0),
         )
         .map_err(Error::from)?;
-    if tables != 5 {
+    if tables != 6 {
         return Err(Error::CorruptIndex);
     }
     Ok(valid.then_some(db))
@@ -236,6 +238,7 @@ impl Library {
             )?;
         }
         tx.commit()?;
+        vectors::carry(&db, &self.cache.join("index.sqlite"));
         db.close().map_err(|_| Error::Database)?;
         temp.as_file().sync_all()?;
         temp.persist(self.cache.join("index.sqlite"))

@@ -1,7 +1,9 @@
 mod ai;
 mod concepts;
 mod library;
+mod mdfile;
 mod scheduler;
+mod tutor;
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -35,6 +37,11 @@ pub fn run() {
             library::rebuild_index,
             library::list_skipped,
             library::read_note,
+            library::semantic::hybrid_search,
+            library::semantic::embedding_status,
+            library::semantic::download_embedding_model,
+            library::semantic::index_embeddings,
+            library::semantic::cancel_embeddings,
             ai::list_providers,
             ai::set_api_key,
             ai::delete_api_key,
@@ -58,7 +65,15 @@ pub fn run() {
             scheduler::get_card_state,
             scheduler::concept_memory,
             scheduler::record_review,
-            scheduler::preview_review
+            scheduler::preview_review,
+            tutor::notebook::list_notebooks,
+            tutor::notebook::create_notebook,
+            tutor::notebook::update_notebook,
+            tutor::notebook::delete_notebook,
+            tutor::chats::list_chats,
+            tutor::chats::load_chat,
+            tutor::chats::delete_chat,
+            tutor::send::tutor_send
         ])
         .run(tauri::generate_context!())
         .expect("error while running Amber");

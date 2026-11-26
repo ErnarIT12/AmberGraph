@@ -19,7 +19,7 @@ describe('shell', () => {
     const names = within(nav)
       .getAllByRole('button')
       .map((button) => button.textContent);
-    expect(names).toEqual(['Today', 'Library', 'Review', 'Graph', 'Settings']);
+    expect(names).toEqual(['Notebooks', 'Today', 'Library', 'Review', 'Graph', 'Settings']);
     expect(within(nav).getByRole('button', { name: 'Today' })).toHaveAttribute(
       'aria-current',
       'page',

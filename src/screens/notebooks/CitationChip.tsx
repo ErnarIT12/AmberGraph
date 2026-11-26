@@ -1,0 +1,29 @@
+import { useTranslation } from 'react-i18next';
+import { Tooltip } from '@/components/ui/Tooltip';
+import type { Source } from '@/lib/api/notebooks';
+import { useLibraryStore } from '@/store/library';
+
+/** A small superscript button for one cited passage; it opens the passage in the Library. */
+export function CitationChip({ source }: { source: Source }) {
+  const { t } = useTranslation();
+  const openNote = useLibraryStore((s) => s.openNote);
+  return (
+    <Tooltip
+      content={
+        <span className="block max-w-72 py-0.5">
+          <span className="block font-medium">{source.title}</span>
+          <span className="line-clamp-4 text-fg-muted">{source.quote}</span>
+        </span>
+      }
+    >
+      <button
+        type="button"
+        aria-label={t('notebooks.cite.label', { n: source.n, title: source.title })}
+        onClick={() => void openNote(source.document_id, source)}
+        className="focus-ring mx-px inline-flex h-4 min-w-4 -translate-y-1 items-center justify-center rounded-thumb bg-accent-soft px-1 align-baseline text-caption font-semibold tabular-nums text-accent-text transition-colors duration-120 ease-out hover:bg-active"
+      >
+        {source.n}
+      </button>
+    </Tooltip>
+  );
+}

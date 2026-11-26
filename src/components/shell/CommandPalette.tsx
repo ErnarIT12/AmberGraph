@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
 import { Command } from 'cmdk';
-import { Languages, PanelLeft, SunMoon } from 'lucide-react';
+import { Languages, NotebookPen, PanelLeft, SunMoon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Dialog, DialogContent } from '@/components/ui/Dialog';
 import { Shortcut } from '@/components/ui/Kbd';
 import { SUPPORTED_LANGUAGES } from '@/i18n';
 import { modKeyLabel } from '@/lib/platform';
 import { ROUTES, useAppStore } from '@/store/app';
+import { useNotebooksStore } from '@/store/notebooks';
 import { useThemeStore } from '@/store/theme';
 import { NAV_ICONS } from './Sidebar';
 
@@ -87,6 +88,19 @@ export function CommandPalette() {
                   </Item>
                 );
               })}
+            </Command.Group>
+            <Command.Group heading={t('palette.group.create')} className={GROUP}>
+              <Item
+                value="create-notebook"
+                keywords={[t('notebooks.new'), 'notebook', 'блокнот', 'дәптер']}
+                icon={<NotebookPen {...icon} />}
+                onSelect={run(() => {
+                  navigate('notebooks');
+                  useNotebooksStore.getState().setCreating(true);
+                })}
+              >
+                {t('notebooks.new')}
+              </Item>
             </Command.Group>
             <Command.Group heading={t('palette.group.language')} className={GROUP}>
               {SUPPORTED_LANGUAGES.map((lng) => (

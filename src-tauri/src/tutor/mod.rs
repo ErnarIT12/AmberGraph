@@ -1,0 +1,99 @@
+//! Notebooks and the AI tutor: a notebook is one subject with its sources, goal and chats,
+//! stored as Markdown in `<vault>/Notebooks/<title>/`. See docs/architecture/notebooks.md.
+
+mod calendar;
+pub mod chats;
+pub mod notebook;
+mod prompt;
+pub mod send;
+#[cfg(test)]
+mod tests_chats;
+#[cfg(test)]
+mod tests_notebook;
+#[cfg(test)]
+mod tests_prompt;
+#[cfg(test)]
+mod tests_send;
+
+use serde::{Deserialize, Deserializer, Serialize};
+use uuid::Uuid;
+
+/// Serialised as a plain string code: a library code, an AI code, or a tutor code.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Error {
+    Library(crate::library::Error),
+    Ai(crate::ai::Error),
+    Tutor(TutorError),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TutorError {
+    NotFound,
+    InvalidInput,
+    /// The notebook has chats; deleting it needs `force`.
+    HasChats,
+    /// Stopped before the tutor wrote anything; nothing was saved.
+    Cancelled,
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+impl From<crate::library::Error> for Error {
+    fn from(e: crate::library::Error) -> Self {
+        Self::Library(e)
+    }
+}
+impl From<crate::ai::Error> for Error {
+    fn from(e: crate::ai::Error) -> Self {
+        Self::Ai(e)
+    }
+}
+impl From<TutorError> for Error {
+    fn from(e: TutorError) -> Self {
+        Self::Tutor(e)
+    }
+}
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Self::Library(e.into())
+    }
+}
+
+/// A notebook, read from `<vault>/Notebooks/<title>/notebook.md`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Notebook {
+    pub id: Uuid,
+    pub title: String,
+    pub goal: String,
+    /// `YYYY-MM-DD`.
+    pub exam_date: Option<String>,
+    /// Library document ids.
+    pub sources: Vec<Uuid>,
+    /// What the tutor learned about how the student likes to study.
+    pub preferences: Vec<String>,
+    /// Markdown body of the file.
+    pub notes: String,
+    /// Vault-relative path of the notebook folder.
+    pub path: String,
+}
+
+/// Fields to change; absent ones stay. `exam_date: null` clears the date.
+#[derive(Debug, Default, Deserialize)]
+pub struct NotebookPatch {
+    pub title: Option<String>,
+    pub goal: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub exam_date: Option<Option<String>>,
+    pub sources: Option<Vec<Uuid>>,
+    pub preferences: Option<Vec<String>>,
+    pub notes: Option<String>,
+}
+
+/// Tells a missing field (`None`) from an explicit `null` (`Some(None)`).
+fn present<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
+}

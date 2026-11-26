@@ -1,0 +1,76 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { TooltipProvider } from '@/components/ui/Tooltip';
+import '@/i18n';
+import type { Source } from '@/lib/api/notebooks';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { resetTauri } from '@/test/tauri';
+import { useAppStore } from '@/store/app';
+import { useLibraryStore } from '@/store/library';
+import { Markdown } from './Markdown';
+
+const SOURCES: Source[] = [
+  {
+    n: 2,
+    document_id: 'calc',
+    title: 'Calculus notes',
+    quote: 'It is the slope of the tangent line.',
+    start_utf16: 90,
+    end_utf16: 127,
+  },
+];
+
+const show = (text: string) =>
+  render(
+    <TooltipProvider>
+      <Markdown text={text} sources={SOURCES} />
+    </TooltipProvider>,
+  );
+
+beforeEach(() => {
+  mockIPC(() => 'text');
+});
+afterEach(() => {
+  resetTauri();
+  useLibraryStore.setState({ note: null });
+  useAppStore.setState({ route: 'today' });
+});
+
+describe('Markdown', () => {
+  it('never turns text into HTML elements', () => {
+    const { container } = show('<img src=x onerror=alert(1)> <script>x</script> **ok**');
+    expect(container.querySelector('img, script')).toBeNull();
+    expect(container).toHaveTextContent('<img src=x onerror=alert(1)> <script>x</script> ok');
+  });
+
+  it('renders lists, bold and code as elements', () => {
+    const { container } = show('## Topics\n\n- **Limits**\n- `f(x)`\n\n```\nlet a = 1;\n```');
+    expect(screen.getByRole('heading', { name: 'Topics' })).toBeInTheDocument();
+    expect(container.querySelectorAll('li')).toHaveLength(2);
+    expect(container.querySelector('strong')).toHaveTextContent('Limits');
+    expect(container.querySelector('pre')).toHaveTextContent('let a = 1;');
+  });
+
+  it('renders a known citation as a button with an accessible name and opens the passage', () => {
+    show('The slope of the tangent [2].');
+    const chip = screen.getByRole('button', { name: 'Source 2: Calculus notes' });
+    expect(chip).toHaveTextContent('2');
+    fireEvent.click(chip);
+    expect(useAppStore.getState().route).toBe('library');
+    expect(useLibraryStore.getState().note).toMatchObject({
+      id: 'calc',
+      citation: { start: 90, end: 127 },
+    });
+  });
+
+  it('leaves a citation of an unknown passage as plain text', () => {
+    show('Not given [7].');
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByText('Not given [7].')).toBeInTheDocument();
+  });
+
+  it('hides the tutor memory note', () => {
+    show('Good.\n<preference>likes examples</preference>');
+    expect(screen.queryByText(/likes examples/)).toBeNull();
+  });
+});

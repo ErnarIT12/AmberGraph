@@ -56,6 +56,41 @@ export interface FakeOptions {
     /** The library already holds the concepts of `bio`. */
     saved?: boolean;
   };
+  /**
+   * The notebook commands (use with `seeded` for library documents). The tutor answers with two
+   * cited passages from the notebook's sources, in Russian when the question has Cyrillic, and
+   * stores `<preference>` notes when the question mentions "short".
+   */
+  notebooks?: {
+    /** Notebooks that already exist; `examDays` counts from today. */
+    seed?: Array<{
+      title: string;
+      goal?: string;
+      examDays?: number;
+      sources?: string[];
+      preferences?: string[];
+      chats?: Array<{ title: string; turns: SeedTurn[] }>;
+    }>;
+    /** The reply stops after its first chunk until `cancel_chat` arrives. */
+    hold?: boolean;
+    /** The reply waits before its first chunk until `cancel_chat` arrives. */
+    holdBefore?: boolean;
+    /** The first message is refused with this code before anything streams. */
+    failWith?: string;
+    /** `local`: the default model is Ollama; `none`: no default model. Cloud (Anthropic) otherwise. */
+    model?: 'local' | 'none';
+    /** The search model is already on disk and every chunk embedded. */
+    modelReady?: boolean;
+    /** Download and indexing wait after their first step until `window.__fakeRelease()`. */
+    pauseModel?: boolean;
+  };
+}
+
+/** A turn of a seeded chat; the fake fills in the passage titles and offsets. */
+interface SeedTurn {
+  role: 'user' | 'tutor';
+  text: string;
+  sources?: Array<{ n: number; document_id: string; quote: string }>;
 }
 
 interface FakeWindow {
@@ -63,6 +98,8 @@ interface FakeWindow {
   __TAURI_EVENT_PLUGIN_INTERNALS__?: unknown;
   __fakeEmit?: (event: string, payload: unknown) => void;
   __fakeCalls?: Array<{ cmd: string; args: unknown }>;
+  /** Lets a paused model download or indexing run take its next step. */
+  __fakeRelease?: () => void;
 }
 
 /**
@@ -588,6 +625,192 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       );
     }
 
+    // Notebooks: an in-memory notebook list, chats and a tutor that cites the notebook's sources.
+    const nx = opts.notebooks;
+    interface FakeChat {
+      id: string;
+      title: string;
+      created: string;
+      turns: Array<{ role: string; text: string; sources: unknown[] }>;
+    }
+    interface FakeNotebook {
+      id: string;
+      title: string;
+      goal: string;
+      exam_date: string | null;
+      sources: string[];
+      preferences: string[];
+      notes: string;
+      path: string;
+    }
+    const notebooks: FakeNotebook[] = [];
+    const chatsOf: Record<string, FakeChat[]> = {};
+    // Chat ids are 8 hex digits, like the backend's.
+    const chatIdOf = (notebook: number, chat: number) =>
+      `c0de${String(notebook + 1).padStart(2, '0')}${String(chat + 1).padStart(2, '0')}`;
+    const passage = (documentId: string, quote: string, n: number) => {
+      const doc = catalogue.find((d) => d.id === documentId);
+      const start = doc?.text.indexOf(quote) ?? 0;
+      return {
+        n,
+        document_id: documentId,
+        title: doc?.title ?? '',
+        quote,
+        start_utf16: start,
+        end_utf16: start + quote.length,
+      };
+    };
+    const dayString = (offset: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() + offset);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    };
+    for (const [index, seed] of (nx?.seed ?? []).entries()) {
+      const id = `nb-${index + 1}`;
+      notebooks.push({
+        id,
+        title: seed.title,
+        goal: seed.goal ?? '',
+        exam_date: seed.examDays === undefined ? null : dayString(seed.examDays),
+        sources: seed.sources ?? [],
+        preferences: seed.preferences ?? [],
+        notes: '',
+        path: `Notebooks/${seed.title}`,
+      });
+      chatsOf[id] = (seed.chats ?? []).map((chat, i) => ({
+        id: chatIdOf(index, i),
+        title: chat.title,
+        created: `2026-11-0${i + 1}T10:00:00Z`,
+        turns: chat.turns.map((turn) => ({
+          role: turn.role,
+          text: turn.text,
+          sources: (turn.sources ?? []).map((src) => passage(src.document_id, src.quote, src.n)),
+        })),
+      }));
+    }
+    if (nx) {
+      if (nx.model !== 'none') {
+        const local = nx.model === 'local';
+        aiConnected.add(local ? 'ollama' : 'anthropic');
+        aiDefault = local
+          ? { provider: 'ollama', model: 'llama3.2:3b' }
+          : { provider: 'anthropic', model: 'claude-sonnet-5-5' };
+      }
+    }
+    const CHUNKS_TOTAL = 1200;
+    const model = {
+      downloaded: nx?.modelReady === true,
+      embedded: nx?.modelReady ? CHUNKS_TOTAL : 340,
+    };
+    let released = false;
+    w.__fakeRelease = () => {
+      released = true;
+    };
+    const pauseStep = async () => {
+      while (nx?.pauseModel && !released) await new Promise((resolve) => setTimeout(resolve, 20));
+      released = false;
+    };
+    const runProgress = async (
+      args: Record<string, unknown>,
+      steps: number[],
+      total: number,
+      apply: (done: number) => void,
+    ) => {
+      const channel = args.onProgress as { id: number };
+      let index = 0;
+      const send = (message: unknown) => callbacks.get(channel.id)?.({ message, index: index++ });
+      for (const [i, fraction] of steps.entries()) {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        const done = Math.ceil(total * fraction);
+        apply(done);
+        send({ type: 'progress', done, total });
+        if (i === 0) await pauseStep();
+      }
+      send({ type: 'done', cancelled: false });
+      return null;
+    };
+    let tutorFailed = false;
+    const tutorSend = async (args: Record<string, unknown>) => {
+      const nb = notebooks.find((n) => n.id === args.notebookId);
+      if (!nb) throw 'not_found';
+      if (nx?.failWith && !tutorFailed) {
+        tutorFailed = true;
+        throw nx.failWith;
+      }
+      const message = String(args.message);
+      const requestId = args.requestId as string;
+      const russian = /[а-яё]/i.test(message);
+      const first = nb.sources[0] ?? 'calc';
+      const second = nb.sources[1] ?? first;
+      const items = russian
+        ? [
+            passage('lec', 'Лекция о производной: скорость изменения функции.', 1),
+            passage('lec', 'скорость изменения функции', 2),
+          ]
+        : [
+            passage(first, 'The derivative measures how fast a function changes.', 1),
+            passage(
+              second,
+              second === 'lec' ? 'производной' : 'It is the slope of the tangent line.',
+              2,
+            ),
+          ];
+      const parts = russian
+        ? [
+            'Производная — это **скорость изменения** функции [1]. ',
+            'Подумайте об этом так:\n\n- скорость автомобиля в момент времени [2]\n- наклон касательной\n\n',
+            'Как бы вы объяснили это своими словами?',
+          ]
+        : [
+            'A **derivative** measures how fast a function changes [1]. ',
+            'Two things to remember:\n\n- it is the slope of the tangent line [2]\n- it is built from a `limit`\n\n',
+            'Can you say it in your own words?',
+          ];
+      if (/short/i.test(message)) {
+        parts.push('\n<preference>prefers short sessions</preference>');
+        if (!nb.preferences.includes('prefers short sessions')) {
+          nb.preferences = [...nb.preferences, 'prefers short sessions'];
+        }
+      }
+      let chat = chatsOf[nb.id]?.find((c) => c.id === args.chatId);
+      if (!chat) {
+        chat = {
+          id: chatIdOf(notebooks.indexOf(nb), chatsOf[nb.id]?.length ?? 0),
+          title: message.slice(0, 40),
+          created: new Date().toISOString(),
+          turns: [],
+        };
+        chatsOf[nb.id] = [...(chatsOf[nb.id] ?? []), chat];
+      }
+      const channel = args.onEvent as { id: number };
+      let index = 0;
+      const send = (event: unknown) =>
+        callbacks.get(channel.id)?.({ message: event, index: index++ });
+      send({ type: 'sources', items });
+      let text = '';
+      while (nx?.holdBefore && !cancelled.has(requestId)) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      for (const part of parts) {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        if (cancelled.has(requestId)) break;
+        text += part;
+        send({ type: 'delta', text: part });
+        while (nx?.hold && !cancelled.has(requestId)) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      }
+      // Like the backend: a cancel before the first word saves nothing and rejects.
+      if (!text) throw 'cancelled';
+      send({ type: 'done', stop_reason: cancelled.has(requestId) ? 'cancelled' : 'end_turn' });
+      // A saved turn keeps only the passages its text cites.
+      const cited = items.filter((item) => text.includes(`[${item.n}]`));
+      chat.turns.push({ role: 'user', text: message, sources: [] });
+      chat.turns.push({ role: 'tutor', text, sources: cited });
+      return { id: chat.id, title: chat.title, created: chat.created };
+    };
+
     const strip = ({ id, title, path, kind }: (typeof catalogue)[number]) => ({
       id,
       title,
@@ -694,6 +917,65 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
           return aiStream(args);
         case 'cancel_chat':
           cancelled.add(args.requestId as string);
+          return null;
+        // Copies, as if serialised: the app must not share objects with the fake.
+        case 'list_notebooks':
+          return notebooks.map((n) => ({ ...n }));
+        case 'create_notebook': {
+          const nb: FakeNotebook = {
+            id: `nb-${notebooks.length + 1}`,
+            title: args.title as string,
+            goal: '',
+            exam_date: null,
+            sources: [],
+            preferences: [],
+            notes: '',
+            path: `Notebooks/${args.title}`,
+          };
+          notebooks.push(nb);
+          return { ...nb };
+        }
+        case 'update_notebook': {
+          const nb = notebooks.find((n) => n.id === args.id);
+          if (!nb) throw 'not_found';
+          Object.assign(nb, args.patch);
+          return { ...nb };
+        }
+        case 'list_chats':
+          return (chatsOf[args.notebookId as string] ?? []).map(({ id, title, created }) => ({
+            id,
+            title,
+            created,
+          }));
+        case 'load_chat': {
+          const chat = chatsOf[args.notebookId as string]?.find((c) => c.id === args.chatId);
+          if (!chat) throw 'not_found';
+          return { id: chat.id, title: chat.title, turns: chat.turns };
+        }
+        case 'delete_chat':
+          chatsOf[args.notebookId as string] = (chatsOf[args.notebookId as string] ?? []).filter(
+            (c) => c.id !== args.chatId,
+          );
+          return null;
+        case 'tutor_send':
+          return tutorSend(args);
+        case 'embedding_status':
+          return {
+            model: 'multilingual-e5-small',
+            downloaded: model.downloaded,
+            bytes_total: 487_724_985,
+            chunks_total: CHUNKS_TOTAL,
+            chunks_embedded: model.embedded,
+          };
+        case 'download_embedding_model':
+          return runProgress(args, [0.25, 0.6, 1], 487_724_985, (done) => {
+            model.downloaded = done >= 487_724_985;
+          });
+        case 'index_embeddings':
+          return runProgress(args, [0.4, 0.8, 1], CHUNKS_TOTAL, (done) => {
+            model.embedded = done;
+          });
+        case 'cancel_embeddings':
           return null;
         case 'list_concepts':
           return concepts;
@@ -803,4 +1085,9 @@ export async function callsTo(page: Page, command: string): Promise<unknown[]> {
         .map((call) => call.args),
     command,
   );
+}
+
+/** Lets a paused model download or indexing run take its next step. */
+export async function releaseModel(page: Page) {
+  await page.evaluate(() => (globalThis as unknown as FakeWindow).__fakeRelease?.());
 }
