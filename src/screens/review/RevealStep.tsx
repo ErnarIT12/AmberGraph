@@ -59,8 +59,8 @@ export function RevealStep({
             const name = sourceName(anchor);
             return (
               <Card key={`${anchor.note}:${anchor.start}`} className="p-4">
-                <div className="flex items-center gap-2">
-                  <h3 className="min-w-0 flex-1 truncate text-headline text-fg">{name}</h3>
+                <div className="flex items-start gap-2">
+                  <h3 className="min-w-0 flex-1 wrap-break-word text-headline text-fg">{name}</h3>
                   <Button
                     size="sm"
                     aria-label={t('review.reveal.openIn', { name })}
