@@ -2,7 +2,10 @@
 //! stored as Markdown in `<vault>/Notebooks/<title>/`. See docs/architecture/notebooks.md.
 
 mod calendar;
+pub mod chats;
 pub mod notebook;
+#[cfg(test)]
+mod tests_chats;
 #[cfg(test)]
 mod tests_notebook;
 

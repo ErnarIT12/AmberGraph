@@ -69,7 +69,10 @@ pub fn run() {
             tutor::notebook::list_notebooks,
             tutor::notebook::create_notebook,
             tutor::notebook::update_notebook,
-            tutor::notebook::delete_notebook
+            tutor::notebook::delete_notebook,
+            tutor::chats::list_chats,
+            tutor::chats::load_chat,
+            tutor::chats::delete_chat
         ])
         .run(tauri::generate_context!())
         .expect("error while running Amber");
