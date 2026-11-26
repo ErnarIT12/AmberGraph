@@ -254,7 +254,8 @@
       "idk": "I don’t know",
       "attempt": "Attempt {{current}} of {{max}}",
       "hints": "Hints",
-      "notice": "Couldn’t check your answer. Compare it with the source instead."
+      "notice": "Couldn’t check your answer. Compare it with the source instead.",
+      "idkNote": "Not sure? You’ll see your source."
     },
     "verdict": {
       "correct": "Correct",
@@ -276,7 +277,8 @@
       "open": "Open in Library",
       "sayIt": "Now say it in your own words",
       "check": "Check",
-      "continue": "Continue"
+      "continue": "Continue",
+      "skip": "Skip"
     },
     "connect": {
       "buildsOn": "Which of these does {{title}} build on?",

@@ -84,6 +84,7 @@ function Step() {
           })
         }
         onContinue={s.next}
+        onSkip={s.skip}
       />
     );
   }

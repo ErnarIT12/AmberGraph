@@ -144,6 +144,18 @@ test('"I don\'t know" shows the source, asks for one more attempt and suggests A
   expect((await callsTo(page, 'record_review'))[0]).toMatchObject({ rating: 'again' });
 });
 
+test('"I don\'t know" can skip the say-it attempt and still suggests Again', async ({ page }) => {
+  await startSession(page);
+  await expect(page.getByText('Not sure? You’ll see your source.')).toBeVisible();
+  await page.getByRole('button', { name: 'I don’t know' }).click();
+  await page.getByRole('button', { name: 'Skip' }).click();
+  await expect(heading(page, /^Which of these/)).toBeFocused();
+  await page.locator('main ul li button').first().click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('Suggested: Again')).toBeVisible();
+  expect(await callsTo(page, 'check_explanation')).toHaveLength(0);
+});
+
 test('the third attempt leaves only the source', async ({ page }) => {
   await startSession(page);
   for (let attempt = 1; attempt <= 3; attempt++) {

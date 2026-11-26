@@ -106,6 +106,7 @@ export function RecallStep({
           {t('review.recall.idk')}
         </Button>
       </div>
+      <p className="-mt-2 text-footnote text-fg-muted">{t('review.recall.idkNote')}</p>
     </div>
   );
 }

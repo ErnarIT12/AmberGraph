@@ -165,7 +165,8 @@ export type StepEvent =
   | { type: 'compare' }
   | { type: 'retry' }
   | { type: 'source' }
-  | { type: 'continue'; connect: boolean };
+  | { type: 'continue'; connect: boolean }
+  | { type: 'skip'; connect: boolean };
 
 export const initialStep = (selfCheck: boolean): StepState => ({
   phase: 'recall',
@@ -218,6 +219,8 @@ export function step(s: StepState, e: StepEvent): StepState {
       return canRetry(s) ? { ...s, phase: 'recall' } : s;
     case 'source':
       return s.phase === 'feedback' ? { ...s, phase: 'reveal' } : s;
+    case 'skip':
+      return canSay(s) ? { ...s, phase: e.connect ? 'connect' : 'retain' } : s;
     case 'continue':
       if (s.phase === 'reveal' && !canSay(s))
         return { ...s, phase: e.connect ? 'connect' : 'retain' };

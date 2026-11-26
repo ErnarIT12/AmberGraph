@@ -20,6 +20,7 @@ interface RevealStepProps {
   onCheck: () => void;
   onOpen: (anchor: Anchor) => void;
   onContinue: () => void;
+  onSkip: () => void;
 }
 
 /** The reference: the user's passages and definition, beside the user's answer if there is one. */
@@ -32,6 +33,7 @@ export function RevealStep({
   onCheck,
   onOpen,
   onContinue,
+  onSkip,
 }: RevealStepProps) {
   const { t } = useTranslation();
   const saying = canSay(step);
@@ -101,7 +103,7 @@ export function RevealStep({
             }}
             className={FIELD}
           />
-          <div>
+          <div className="flex items-center gap-2">
             <Button
               variant="prominent"
               size="lg"
@@ -110,6 +112,9 @@ export function RevealStep({
             >
               {checking ? t('review.recall.checking') : t('review.reveal.check')}
               <Kbd className="ml-1 bg-accent-fg/10 text-accent-fg!">{modKeyLabel()}↵</Kbd>
+            </Button>
+            <Button variant="plain" size="lg" disabled={checking} onClick={onSkip}>
+              {t('review.reveal.skip')}
             </Button>
           </div>
         </section>

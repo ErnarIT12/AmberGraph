@@ -80,6 +80,8 @@ interface SessionState {
   setAnswer: (answer: string) => void;
   send: (event: PlainEvent) => void;
   next: () => void;
+  /** After "I don't know": leave without the say-it attempt. */
+  skip: () => void;
   submit: () => Promise<void>;
   rate: (rating: Rating) => Promise<void>;
   /** Leaves the session: the summary when something was rated, else back to the start. */
@@ -205,6 +207,11 @@ export const useSessionStore = create<SessionState>((set, get) => {
     next: () => {
       const s = get();
       if (s.status === 'running') apply(step(s.step, { type: 'continue', connect: !!s.connect }));
+    },
+
+    skip: () => {
+      const s = get();
+      if (s.status === 'running') apply(step(s.step, { type: 'skip', connect: !!s.connect }));
     },
 
     submit: async () => {

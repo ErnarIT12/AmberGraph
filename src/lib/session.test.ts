@@ -211,6 +211,19 @@ describe('step machine', () => {
     expect(run([{ type: 'continue', connect: false }], s).phase).toBe('retain');
   });
 
+  it('skips the say-it attempt to Connect or Retain, still suggesting Again', () => {
+    const idk = run([{ type: 'idk' }]);
+    const toConnect = run([{ type: 'skip', connect: true }], idk);
+    expect(toConnect.phase).toBe('connect');
+    const toRetain = run([{ type: 'skip', connect: false }], idk);
+    expect(toRetain.phase).toBe('retain');
+    expect(suggestRating(toRetain)).toBe('again');
+    // Only the open say-it attempt can be skipped.
+    const said = run([{ type: 'submit' }, { type: 'failed' }], idk);
+    expect(run([{ type: 'skip', connect: false }], said)).toBe(said);
+    expect(run([{ type: 'skip', connect: false }])).toEqual(initialStep(false));
+  });
+
   it('lets the user continue when the say-it check fails', () => {
     const s = run([{ type: 'idk' }, { type: 'submit' }, { type: 'failed' }]);
     expect(s).toMatchObject({ phase: 'reveal', said: true, notice: true });
