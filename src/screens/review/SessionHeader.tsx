@@ -9,11 +9,14 @@ export function SessionHeader({
   index,
   total,
   phase,
+  endDisabled,
   onEnd,
 }: {
   index: number;
   total: number;
   phase: Phase;
+  /** A rating is being saved. */
+  endDisabled: boolean;
   onEnd: () => void;
 }) {
   const { t } = useTranslation();
@@ -36,7 +39,7 @@ export function SessionHeader({
           />
         </div>
         <span className="text-callout tabular-nums text-fg-muted">{label}</span>
-        <Button size="sm" variant="plain" onClick={onEnd}>
+        <Button size="sm" variant="plain" disabled={endDisabled} onClick={onEnd}>
           {t('review.end')}
         </Button>
       </div>

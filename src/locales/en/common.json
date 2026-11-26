@@ -289,7 +289,7 @@
     "retain": {
       "title": "How well did you know it?",
       "suggested": "Suggested: {{rating}}",
-      "error": "Couldn’t save your rating. Try again."
+      "error": "Couldn’t save “{{rating}}”. Try that rating again, or end the session."
     },
     "summary": {
       "title": "Session finished",

@@ -13,14 +13,14 @@ export function RetainStep({
   suggested,
   intervals,
   busy,
-  failed,
+  failedRating,
   onRate,
 }: {
   title: string;
   suggested: Rating | null;
   intervals: Intervals | null;
   busy: boolean;
-  failed: boolean;
+  failedRating: Rating | null;
   onRate: (rating: Rating) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -37,7 +37,7 @@ export function RetainStep({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onRate]);
   const now = useNow() / 1000;
-  const emphasised = suggested ?? 'good';
+  const emphasised = failedRating ?? suggested ?? 'good';
   return (
     <div className="flex flex-col gap-4">
       <div>
@@ -55,7 +55,7 @@ export function RetainStep({
             key={rating}
             size="lg"
             variant={rating === emphasised ? 'prominent' : 'bordered'}
-            disabled={busy}
+            disabled={busy || (failedRating !== null && rating !== failedRating)}
             onClick={() => onRate(rating)}
             className="h-auto flex-col gap-0.5 px-2 py-2"
           >
@@ -73,9 +73,9 @@ export function RetainStep({
           </Button>
         ))}
       </div>
-      {failed && (
+      {failedRating && (
         <p role="alert" className="text-callout text-danger">
-          {t('review.retain.error')}
+          {t('review.retain.error', { rating: t(`review.rate.${failedRating}`) })}
         </p>
       )}
     </div>

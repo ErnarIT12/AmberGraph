@@ -104,7 +104,7 @@ function Step() {
         suggested={suggestRating(step)}
         intervals={s.intervals}
         busy={s.rating}
-        failed={s.rateFailed}
+        failedRating={s.failedRating}
         onRate={(rating) => void s.rate(rating)}
       />
     );
@@ -124,7 +124,7 @@ function Step() {
 
 function Session() {
   const { t } = useTranslation();
-  const { items, index, step, end, status } = useSessionStore();
+  const { items, index, step, end, status, rating } = useSessionStore();
   const summary = useSessionStore((s) => s.summary);
   const concepts = useConceptsStore((c) => c.concepts);
   const titleOf = (id: string) => concepts.find((c) => c.id === id)?.title ?? id;
@@ -147,7 +147,13 @@ function Session() {
         />
       ) : (
         <div className="flex flex-col gap-8 pt-2">
-          <SessionHeader index={index} total={items.length} phase={step.phase} onEnd={end} />
+          <SessionHeader
+            index={index}
+            total={items.length}
+            phase={step.phase}
+            endDisabled={rating}
+            onEnd={end}
+          />
           <div key={index}>
             <Step />
           </div>

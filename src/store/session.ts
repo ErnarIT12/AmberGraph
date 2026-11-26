@@ -68,7 +68,8 @@ interface SessionState {
   reviewId: string | null;
   /** A rating is being saved. */
   rating: boolean;
-  rateFailed: boolean;
+  /** The rating whose save failed: only it can be tried again (the review id is reused). */
+  failedRating: Rating | null;
   results: Result[];
   /** Ids of the concepts unlocked when the session began. */
   before: string[];
@@ -109,7 +110,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
       intervals: null,
       reviewId: null,
       rating: false,
-      rateFailed: false,
+      failedRating: null,
     };
   };
 
@@ -153,7 +154,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     intervals: null,
     reviewId: null,
     rating: false,
-    rateFailed: false,
+    failedRating: null,
     results: [],
     before: [],
     summary: null,
@@ -228,13 +229,14 @@ export const useSessionStore = create<SessionState>((set, get) => {
     rate: async (rating) => {
       const s = get();
       if (s.status !== 'running' || s.step.phase !== 'retain' || s.rating || !s.reviewId) return;
-      set({ rating: true, rateFailed: false });
+      if (s.failedRating && s.failedRating !== rating) return;
+      set({ rating: true, failedRating: null });
       const mine = token;
       const { id, kind } = s.items[s.index];
       try {
         await recordReview(id, s.reviewId, rating);
       } catch {
-        if (mine === token) set({ rating: false, rateFailed: true });
+        if (mine === token) set({ rating: false, failedRating: rating });
         return;
       }
       if (mine !== token) return;
@@ -248,7 +250,8 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     end: () => {
-      if (get().status !== 'running') return;
+      // A rating being saved finishes first, so the summary counts it.
+      if (get().status !== 'running' || get().rating) return;
       if (get().results.length > 0) finish();
       else {
         token += 1;

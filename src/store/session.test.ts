@@ -168,10 +168,37 @@ describe('a session', () => {
     mocked.recordReview.mockRejectedValueOnce('io');
     const id = state().reviewId;
     await state().rate('hard');
-    expect(state()).toMatchObject({ rating: false, rateFailed: true, index: 0 });
+    expect(state()).toMatchObject({ rating: false, failedRating: 'hard', index: 0 });
     await state().rate('hard');
     expect(mocked.recordReview.mock.calls.map((c) => c[1])).toEqual([id, id]);
     expect(state().index).toBe(1);
+  });
+
+  it('after a failed save only the same rating can be tried again', async () => {
+    await reachRetain();
+    mocked.recordReview.mockRejectedValueOnce('io');
+    await state().rate('hard');
+    await state().rate('easy');
+    expect(mocked.recordReview).toHaveBeenCalledTimes(1);
+    await state().rate('hard');
+    expect(mocked.recordReview).toHaveBeenCalledTimes(2);
+    expect(state()).toMatchObject({ index: 1, failedRating: null });
+  });
+
+  it('cannot end the session while a rating is being saved', async () => {
+    await reachRetain();
+    let release: () => void = () => undefined;
+    mocked.recordReview.mockReturnValueOnce(
+      new Promise((resolve) => (release = () => resolve(null))),
+    );
+    const saving = state().rate('good');
+    state().end();
+    expect(state().status).toBe('running');
+    release();
+    await saving;
+    expect(state().results).toHaveLength(1);
+    state().end();
+    expect(state().status).toBe('summary');
   });
 
   it('ends in a summary naming what the session unlocked', async () => {

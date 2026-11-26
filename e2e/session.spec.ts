@@ -218,7 +218,13 @@ test('a failed rating can be retried and counts once', async ({ page }) => {
   await check(page, 'rate of change');
   await toRetain(page, true);
   await page.keyboard.press('3');
-  await expect(page.getByRole('alert')).toHaveText('Couldn’t save your rating. Try again.');
+  await expect(page.getByRole('alert')).toHaveText(
+    'Couldn’t save “Good”. Try that rating again, or end the session.',
+  );
+  await expect(page.getByRole('button', { name: /^Easy/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Good/ })).toBeEnabled();
+  await page.keyboard.press('4');
+  expect(await callsTo(page, 'record_review')).toHaveLength(1);
   await page.keyboard.press('3');
   await expect(page.getByText('Concept 2 of 3')).toBeVisible();
   const reviews = (await callsTo(page, 'record_review')) as Array<{ reviewId: string }>;
