@@ -6,6 +6,9 @@ mod scan;
 mod search;
 #[cfg(test)]
 mod tests;
+mod vectors;
+#[cfg(test)]
+mod vectors_tests;
 
 use serde::{Deserialize, Serialize};
 use std::{

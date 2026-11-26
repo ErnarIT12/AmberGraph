@@ -208,7 +208,7 @@ pub fn shared(dir: &Path) -> Result<Arc<E5>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{Read, Write as _};
+    use std::io::Read;
     use std::net::TcpListener;
 
     fn config() -> Config {

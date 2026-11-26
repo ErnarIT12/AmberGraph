@@ -2,7 +2,7 @@ use super::*;
 use notes::Outcome;
 use tempfile::TempDir;
 
-fn setup() -> (TempDir, Library) {
+pub(super) fn setup() -> (TempDir, Library) {
     let temp = TempDir::new().unwrap();
     let root = temp.path();
     let lib = Library {
@@ -17,7 +17,7 @@ fn setup() -> (TempDir, Library) {
     };
     (temp, lib)
 }
-fn write(root: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+pub(super) fn write(root: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     let file = root.join(name);
     fs::write(&file, bytes).unwrap();
     file
