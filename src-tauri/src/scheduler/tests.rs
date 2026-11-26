@@ -204,13 +204,13 @@ fn preview_matches_what_recording_each_rating_stores() {
                 }
                 let before = fs::read(dir.path().join(format!("{card}.jsonl"))).ok();
                 let preview = preview_at(dir.path(), card, 6 * DAY).unwrap();
-                assert_eq!(fs::read(dir.path().join(format!("{card}.jsonl"))).ok(), before);
-                let stored = journal(
-                    dir.path(),
-                    card,
-                    Some((Uuid::from_u128(1), rating)),
-                    || Ok(6 * DAY),
-                )
+                assert_eq!(
+                    fs::read(dir.path().join(format!("{card}.jsonl"))).ok(),
+                    before
+                );
+                let stored = journal(dir.path(), card, Some((Uuid::from_u128(1), rating)), || {
+                    Ok(6 * DAY)
+                })
                 .unwrap()
                 .state
                 .unwrap()
@@ -235,5 +235,8 @@ fn preview_never_predates_the_last_review() {
     let dir = tempdir().unwrap();
     journal_for(dir.path(), Uuid::nil(), 10 * DAY);
     let early = preview_at(dir.path(), Uuid::nil(), DAY).unwrap();
-    assert_eq!(early, preview_at(dir.path(), Uuid::nil(), 10 * DAY).unwrap());
+    assert_eq!(
+        early,
+        preview_at(dir.path(), Uuid::nil(), 10 * DAY).unwrap()
+    );
 }

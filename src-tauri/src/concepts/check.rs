@@ -78,7 +78,7 @@ fn phrases(value: &Value) -> Vec<String> {
 }
 
 /// Reads a model answer. `None` when there is no JSON object with a known verdict.
-fn parse(answer: &str) -> Option<Check> {
+pub(super) fn parse(answer: &str) -> Option<Check> {
     let value = prompt::json_value(answer)?;
     let verdict = match value["verdict"].as_str()?.trim().to_lowercase().as_str() {
         "correct" => Verdict::Correct,
@@ -114,10 +114,16 @@ fn neutral(text: &str) -> String {
     defuse(&defuse(text, "answer"), "reference")
 }
 
-fn user_message(concept: &Concept, hints: &[String], answer: &str) -> String {
+pub(super) fn user_message(concept: &Concept, hints: &[String], answer: &str) -> String {
     let mut out = format!(
         "Concept: {}\n\n<reference>\n{}\n</reference>\n\nHints already given:",
-        neutral(&concept.title.split_whitespace().collect::<Vec<_>>().join(" ")),
+        neutral(
+            &concept
+                .title
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
         neutral(&reference(concept)),
     );
     if hints.is_empty() {
@@ -125,7 +131,9 @@ fn user_message(concept: &Concept, hints: &[String], answer: &str) -> String {
     }
     for hint in hints {
         out.push_str("\n- ");
-        out.push_str(&neutral(&hint.split_whitespace().collect::<Vec<_>>().join(" ")));
+        out.push_str(&neutral(
+            &hint.split_whitespace().collect::<Vec<_>>().join(" "),
+        ));
     }
     out.push_str("\n\n<answer>\n");
     out.push_str(&neutral(answer));
