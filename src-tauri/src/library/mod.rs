@@ -5,6 +5,7 @@ mod index;
 mod model;
 mod notes;
 mod office;
+mod pptx;
 mod scan;
 mod search;
 pub mod semantic;

@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
 /// Note kinds written by an import; other frontmatter is treated as a hand-written note.
-pub(super) const KINDS: [&str; 4] = ["md", "txt", "pdf", "docx"];
+pub(super) const KINDS: [&str; 5] = ["md", "txt", "pdf", "docx", "pptx"];
 
 #[derive(Debug, Deserialize, Serialize)]
 pub(super) struct Metadata {
@@ -87,7 +87,7 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if !matches!(kind.as_str(), "md" | "txt" | "pdf" | "docx") {
+    if !matches!(kind.as_str(), "md" | "txt" | "pdf" | "docx" | "pptx") {
         return Err(Error::UnsupportedFormat);
     }
     if meta.len() > MAX_BYTES {
@@ -117,9 +117,14 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
     let text = if kind == "pdf" {
         // Isolate parser failures to this batch item.
         std::panic::catch_unwind(|| pdf_text(&bytes)).map_err(|_| Error::InvalidPdf)??
-    } else if kind == "docx" {
-        let (found, text) = std::panic::catch_unwind(|| docx::extract(&bytes))
-            .map_err(|_| Error::InvalidDocument)??;
+    } else if kind == "docx" || kind == "pptx" {
+        let extract = if kind == "docx" {
+            docx::extract
+        } else {
+            pptx::extract
+        };
+        let (found, text) =
+            std::panic::catch_unwind(|| extract(&bytes)).map_err(|_| Error::InvalidDocument)??;
         title = found;
         text
     } else {
