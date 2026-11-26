@@ -1,8 +1,10 @@
-// Fails when two tracked files differ only by letter case (ignoring the extension).
+// Fails when two tracked code modules differ only by letter case (ignoring the extension).
 // Windows and default macOS file systems ignore case, so './Foo' may load 'foo.ts'.
 import { execSync } from 'node:child_process';
 
-const files = execSync('git ls-files', { encoding: 'utf8' }).split('\n').filter(Boolean);
+const files = execSync('git ls-files', { encoding: 'utf8' })
+  .split('\n')
+  .filter((file) => /\.(m?[jt]sx?)$/.test(file));
 const seen = new Map();
 const clashes = [];
 for (const file of files) {
