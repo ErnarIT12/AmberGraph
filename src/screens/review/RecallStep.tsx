@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Info, Lightbulb } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
@@ -16,8 +17,8 @@ export function Hints({ hints }: { hints: string[] }) {
   if (hints.length === 0) return null;
   return (
     <section aria-label={t('review.recall.hints')} className="flex flex-col gap-1">
-      {hints.map((hint) => (
-        <p key={hint} className="flex items-start gap-2 text-callout text-fg">
+      {hints.map((hint, index) => (
+        <p key={index} className="flex items-start gap-2 text-callout text-fg">
           <Lightbulb
             size={16}
             strokeWidth={1.6}
@@ -54,6 +55,11 @@ export function RecallStep({
   const { t } = useTranslation();
   const checking = step.phase === 'checking';
   const ready = answer.trim().length > 0 && !checking;
+  const field = useRef<HTMLTextAreaElement>(null);
+  // The check failed: the disabled field lost focus, so hand it back.
+  useEffect(() => {
+    if (step.notice) field.current?.focus();
+  }, [step.notice]);
   return (
     <div className="flex flex-col gap-4">
       <div>
@@ -76,6 +82,7 @@ export function RecallStep({
         </p>
       )}
       <textarea
+        ref={field}
         rows={6}
         maxLength={MAX_ANSWER}
         value={answer}

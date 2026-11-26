@@ -165,7 +165,7 @@ describe('a session', () => {
 
   it('keeps the review id when saving fails, so a retry cannot count twice', async () => {
     await reachRetain();
-    mocked.recordReview.mockRejectedValueOnce('io');
+    mocked.recordReview.mockRejectedValueOnce({ kind: 'worker_failed' });
     const id = state().reviewId;
     await state().rate('hard');
     expect(state()).toMatchObject({ rating: false, failedRating: 'hard', index: 0 });
@@ -176,7 +176,7 @@ describe('a session', () => {
 
   it('after a failed save only the same rating can be tried again', async () => {
     await reachRetain();
-    mocked.recordReview.mockRejectedValueOnce('io');
+    mocked.recordReview.mockRejectedValueOnce({ kind: 'worker_failed' });
     await state().rate('hard');
     await state().rate('easy');
     expect(mocked.recordReview).toHaveBeenCalledTimes(1);

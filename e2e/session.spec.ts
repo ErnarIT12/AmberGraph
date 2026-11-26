@@ -202,6 +202,7 @@ test('an AI error falls back to self-check with a one-line notice', async ({ pag
     page.getByText('Couldn’t check your answer. Compare it with the source instead.'),
   ).toBeVisible();
   await expect(answerBox(page)).toHaveValue('boom');
+  await expect(answerBox(page)).toBeFocused();
   await page.getByRole('button', { name: 'Compare with the source' }).click();
   await expect(heading(page, 'Check against your source')).toBeVisible();
 });

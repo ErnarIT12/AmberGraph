@@ -31,7 +31,7 @@ export interface FakeOptions {
     noModel?: boolean;
     /** The default model is Ollama. */
     local?: boolean;
-    /** `record_review` rejects with `io` once, then works. */
+    /** `record_review` rejects once with `{ kind: 'worker_failed' }`, like the scheduler, then works. */
     failRecordOnce?: boolean;
   };
   /**
@@ -704,7 +704,8 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         case 'record_review': {
           if (sx?.failRecordOnce && !recordFailed) {
             recordFailed = true;
-            throw 'io';
+            // Scheduler errors reach the frontend as objects, not strings.
+            throw { kind: 'worker_failed' };
           }
           const row = live[args.cardId as string];
           if (row) {
