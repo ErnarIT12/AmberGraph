@@ -1,4 +1,6 @@
+mod embed;
 mod index;
+mod model;
 mod notes;
 mod scan;
 mod search;
@@ -32,6 +34,9 @@ pub enum Error {
     CorruptIndex,
     InvalidQuery,
     Worker,
+    Model,
+    Download,
+    Busy,
 }
 type Result<T> = std::result::Result<T, Error>;
 impl From<io::Error> for Error {
