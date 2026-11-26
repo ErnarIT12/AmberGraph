@@ -26,7 +26,10 @@ export function RetainStep({
   const { t, i18n } = useTranslation();
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+      // Typing in a field, or anything inside a dialog (the command palette), never rates.
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable], [role=dialog]')) return;
       const rating = RATINGS[Number(event.key) - 1];
       if (rating && !event.repeat) onRate(rating);
     };

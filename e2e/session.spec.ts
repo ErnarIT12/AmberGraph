@@ -48,6 +48,22 @@ test('Today shows what waits, who checks the answers and what is fading', async 
   await expect(fading.getByRole('listitem').first()).toContainText('35%');
 });
 
+test('digits typed in the command palette on Retain do not rate', async ({ page }) => {
+  await startSession(page);
+  await check(page, 'rate of change');
+  await toRetain(page, true);
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await expect(palette).toBeVisible();
+  await palette.getByRole('combobox').fill('3');
+  await page.keyboard.press('3');
+  await expect(palette.getByRole('combobox')).toHaveValue('33');
+  expect(await callsTo(page, 'record_review')).toHaveLength(0);
+  await page.keyboard.press('Escape');
+  await expect(heading(page, 'How well did you know it?')).toBeVisible();
+  await expect(page.getByText('Concept 1 of 3')).toBeVisible();
+});
+
 test('Today says nothing leaves the device for a local model', async ({ page }) => {
   await openToday(page, { local: true });
   await expect(page.getByText('The model runs on this device')).toBeVisible();
