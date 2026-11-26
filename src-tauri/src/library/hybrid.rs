@@ -23,6 +23,7 @@ pub struct ScoredHit {
 /// A hit plus the full chunk text, for the tutor's prompt.
 pub(crate) struct Passage {
     pub hit: ScoredHit,
+    #[allow(dead_code)] // read by the tutor, which is not built yet
     pub text: String,
 }
 

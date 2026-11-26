@@ -1,10 +1,11 @@
 mod embed;
-mod hybrid;
+pub(crate) mod hybrid;
 mod index;
 mod model;
 mod notes;
 mod scan;
 mod search;
+pub mod semantic;
 #[cfg(test)]
 mod tests;
 mod vectors;
@@ -199,27 +200,31 @@ fn resolve_location(path: &Path) -> Result<PathBuf> {
     }
 }
 
+fn open(app: &tauri::AppHandle) -> Result<Library> {
+    use tauri::Manager;
+    let dirs = app.path();
+    Ok(Library {
+        documents: Box::new({
+            let app = app.clone();
+            move || app.path().document_dir().map_err(|_| Error::NoDefaultVault)
+        }),
+        home: dirs.home_dir().map_err(|_| Error::InvalidPath)?,
+        app_cache: dirs.app_cache_dir().map_err(|_| Error::InvalidPath)?,
+        config: dirs.app_config_dir().map_err(|_| Error::InvalidPath)?,
+        cache: dirs
+            .app_local_data_dir()
+            .map_err(|_| Error::InvalidPath)?
+            .join("index-v2"),
+    })
+}
+
 /// Runs `op` on a worker thread under the library lock.
 pub(crate) async fn blocking<T: Send + 'static>(
     app: tauri::AppHandle,
     op: impl FnOnce(&Library) -> Result<T> + Send + 'static,
 ) -> Result<T> {
-    use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
-        let dirs = app.path();
-        let lib = Library {
-            documents: Box::new({
-                let app = app.clone();
-                move || app.path().document_dir().map_err(|_| Error::NoDefaultVault)
-            }),
-            home: dirs.home_dir().map_err(|_| Error::InvalidPath)?,
-            app_cache: dirs.app_cache_dir().map_err(|_| Error::InvalidPath)?,
-            config: dirs.app_config_dir().map_err(|_| Error::InvalidPath)?,
-            cache: dirs
-                .app_local_data_dir()
-                .map_err(|_| Error::InvalidPath)?
-                .join("index-v2"),
-        };
+        let lib = open(&app)?;
         let _lock = lib.lock()?;
         op(&lib)
     })
