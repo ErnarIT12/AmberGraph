@@ -44,7 +44,7 @@ export function SegmentedControl<T extends string>({
       role="radiogroup"
       aria-label={label}
       className={cn(
-        'relative inline-grid auto-cols-fr grid-flow-col rounded-control bg-control p-0.5',
+        'relative inline-grid min-w-max shrink-0 auto-cols-fr grid-flow-col rounded-control bg-control p-0.5',
         className,
       )}
     >
