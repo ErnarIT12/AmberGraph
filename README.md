@@ -61,6 +61,7 @@ Roadmap and open work: [GitHub Issues](https://github.com/ErnarIT12/AmberGraph/i
 - Your notes stay plain Markdown files on your device. The search index can be rebuilt at any time.
 - API keys are stored in the OS keychain, never in files.
 - Only the passages needed for an answer go to the model you choose. With a local model, nothing leaves your device.
+- To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Get started
 
