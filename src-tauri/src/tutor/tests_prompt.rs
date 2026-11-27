@@ -57,7 +57,14 @@ fn the_system_prompt_is_grounding_plus_the_mode() {
         format!("{grounding}\n\n{}", include_str!("reference.md"))
     );
     assert!(reference.contains("# Reference mode") && !reference.contains("# How you teach"));
+    // Asking about study habits is the tutor's business only.
+    assert!(tutor.contains("ask briefly how they prefer to learn"));
+    assert!(!reference.contains("ask briefly how they prefer to learn"));
+    for status in ["solid", "shaky", "learning", "new"] {
+        assert!(reference.contains(&format!("{status}:")), "{status}");
+    }
     for text in [&tutor, &reference] {
+        assert!(text.contains("<preference>"));
         assert!(text.contains("# Grounding") && text.contains("# Language"));
     }
 }

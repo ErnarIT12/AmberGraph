@@ -112,3 +112,24 @@ fn titles_cannot_close_the_wrapper() {
     assert!(!out.contains("</progress>"), "{out}");
     assert_eq!(out.lines().count(), 1);
 }
+
+#[test]
+fn long_titles_are_cut_and_an_oversize_line_does_not_end_the_list() {
+    let mut many: Vec<Concept> = (1..=20)
+        .map(|n| concept(n, &format!("{n:02} {}", "x".repeat(400)), &[], 9, 0))
+        .collect();
+    many.push(concept(99, "Zz short", &[], 9, 0));
+    let out = block(&many, &[], &[], NOW);
+    assert!(out.chars().count() <= 2000);
+    assert!(out.lines().all(|l| l.chars().count() < 150), "{out}");
+    // Sorted last, yet listed even though the long ones filled the space first.
+    let mut many: Vec<Concept> = (1..=16)
+        .map(|n| concept(n, &format!("{n:02} {}", "x".repeat(110)), &[], 9, 0))
+        .collect();
+    many.push(concept(99, "Zz short", &[], 9, 0));
+    assert!(block(&many, &[], &[], NOW)
+        .lines()
+        .last()
+        .unwrap()
+        .contains("Zz short"));
+}

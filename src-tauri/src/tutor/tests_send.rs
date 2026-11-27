@@ -115,15 +115,7 @@ impl World {
         mode: Option<Mode>,
     ) -> (super::Result<ChatSummary>, Vec<TutorEvent>) {
         let events = Mutex::new(Vec::new());
-        let prepared = match prepare(
-            &self.lib,
-            notebook,
-            chat,
-            message,
-            source_ids,
-            mode,
-            &self._temp.path().join("reviews-v1"),
-        ) {
+        let prepared = match prepare(&self.lib, notebook, chat, message, source_ids, mode) {
             Ok(prepared) => prepared,
             Err(e) => return (Err(e), vec![]),
         };
@@ -537,4 +529,12 @@ async fn a_follow_up_also_searches_with_the_last_answer() {
             if items.iter().any(|s| s.document_id == w.history_doc)),
         "{events:?}"
     );
+}
+
+#[test]
+fn the_query_stays_under_the_search_limit_at_any_input_size() {
+    let big = "я".repeat(5000);
+    let query = super::send::query_of(&big, &big, &big);
+    assert!(query.len() <= 2000 && query.len() > 1900, "{}", query.len());
+    assert!(crate::library::hybrid::MAX_QUERY >= query.len());
 }

@@ -11,6 +11,8 @@ use uuid::Uuid;
 const MAX_CONCEPTS: usize = 40;
 /// Most characters of all lines together.
 const MAX_CHARS: usize = 2000;
+/// Most characters of a concept title.
+const MAX_TITLE: usize = 120;
 /// Retrievability at or above which a concept counts as solid.
 const SOLID: f32 = 0.85;
 /// Retrievability below which a reviewed concept counts as shaky.
@@ -63,8 +65,9 @@ enum Tier {
 }
 
 fn one_line(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     defuse(
-        &text.split_whitespace().collect::<Vec<_>>().join(" "),
+        &line.chars().take(MAX_TITLE).collect::<String>(),
         "progress",
     )
 }
@@ -133,7 +136,7 @@ pub fn block(
         });
         let line = format!("- {} — {}{note}\n", one_line(&c.title), st.name());
         if out.chars().count() + line.chars().count() > MAX_CHARS {
-            break;
+            continue;
         }
         out.push_str(&line);
     }
