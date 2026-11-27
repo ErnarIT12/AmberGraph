@@ -93,7 +93,11 @@ export interface FakeOptions {
     studio?: {
       /** Generating waits until `cancel_chat` arrives. */
       hold?: boolean;
+      /** Milliseconds a generation takes (80 by default). */
+      delay?: number;
     };
+    /** Milliseconds between the chunks of a tutor reply (40 by default). */
+    chunkDelay?: number;
   };
 }
 
@@ -831,7 +835,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       for (const part of parts) {
-        await new Promise((resolve) => setTimeout(resolve, 40));
+        await new Promise((resolve) => setTimeout(resolve, nx?.chunkDelay ?? 40));
         if (cancelled.has(requestId)) break;
         text += part;
         send({ type: 'delta', text: part });
@@ -1020,7 +1024,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         nb.sources.filter((id) => !nb.excluded_sources.includes(id));
       if (used.length === 0) throw 'no_passages';
       const requestId = args.requestId as string;
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      await new Promise((resolve) => setTimeout(resolve, nx?.studio?.delay ?? 80));
       while (nx?.studio?.hold && !cancelled.has(requestId)) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
