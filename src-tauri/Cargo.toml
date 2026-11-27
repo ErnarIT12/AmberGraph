@@ -43,3 +43,10 @@ tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-
 [dev-dependencies]
 glob = "0.3"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util"] }
+
+[profile.release]
+strip = true
+debug = false
+# Thin LTO shrinks the binary with a modest build-time cost; fat LTO and
+# codegen-units = 1 are skipped to keep candle/tokenizers CI builds fast.
+lto = "thin"
