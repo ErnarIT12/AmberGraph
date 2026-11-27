@@ -114,14 +114,41 @@ const confirmed = new Map<string, string[]>();
 const noteChains = new Map<string, Promise<string | null>>();
 const queued = new Map<string, number>();
 const chains = new Map<string, Promise<string | null>>();
+// A reply that keeps streaming while its chat is not on screen, keyed by "notebook:chat". The
+// backend saves it when it is done; coming back to the chat picks the stream up again.
+interface Detached {
+  run: number;
+  question: string;
+  live: LiveReply;
+}
+const detached = new Map<string, Detached>();
+/** The reply on screen: which chat it belongs to and what was asked. */
+let current: { key: string | null; question: string } | null = null;
 
 export const useNotebooksStore = create<NotebooksState>((set, get) => {
-  /** Leaves the running reply behind: its events and result no longer reach the state. */
+  /** Leaves the running reply behind: it keeps streaming into a buffer and the backend saves it. */
   function abandonReply() {
     const { live } = get();
+    if (live && current?.key) {
+      detached.set(current.key, { run: runSeq, question: current.question, live });
+    }
     runSeq += 1;
-    if (live) void cancelChat(live.requestId).catch(() => undefined);
     set({ live: null, sending: false, sendError: null });
+  }
+
+  /** Coming back to a chat whose reply is still streaming: show it again. */
+  function reattach(key: string, turns: Turn[]): boolean {
+    const back = detached.get(key);
+    if (!back) return false;
+    detached.delete(key);
+    runSeq = back.run;
+    current = { key, question: back.question };
+    set({
+      turns: [...turns, { role: 'user', text: back.question, sources: [] }],
+      live: back.live,
+      sending: true,
+    });
+    return true;
   }
 
   const replace = (notebook: Notebook) =>
@@ -133,6 +160,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
       const chat = await loadChat(notebookId, chatId);
       if (seq === loadSeq) {
         set({ turns: chat?.turns ?? [], chatLoading: false, ...(chat ? { mode: chat.mode } : {}) });
+        reattach(`${notebookId}:${chatId}`, chat?.turns ?? []);
       }
     } catch (error) {
       if (seq === loadSeq) set({ chatLoading: false, sendError: notebookErrorKey(error) });
@@ -291,6 +319,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     removeChat: async (chatId) => {
       const { openId } = get();
       if (!openId) return;
+      if (get().chatId === chatId) get().stop();
       try {
         await deleteChat(openId, chatId);
       } catch (error) {
@@ -312,6 +341,8 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
       }
       const run = ++runSeq;
       const requestId = newRequestId();
+      const key = chatId ? `${openId}:${chatId}` : null;
+      current = { key, question: text };
       set((s) => ({
         turns: [...s.turns, { role: 'user', text, sources: [] }],
         live: { requestId, text: '', sources: [] },
@@ -319,8 +350,24 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
         sendError: null,
       }));
       const finish = () => set((s) => ({ turns: commit(s.turns, s.live), live: null }));
+      // A reply that was left behind: keep its text, and tidy up when it ends.
+      const background = (event: TutorEvent) => {
+        const back = key ? detached.get(key) : undefined;
+        if (back?.run !== run) return;
+        if (event.type === 'sources' || event.type === 'delta') {
+          back.live = applyTutorEvent(back.live, event);
+        }
+      };
+      const settled = () => {
+        if (key) detached.delete(key);
+        void get().loadRecent();
+        // Someone came back to this chat just as it ended: show what was saved.
+        if (key && key === `${get().openId}:${get().chatId}`) {
+          void loadInto(openId, get().chatId ?? '', ++loadSeq);
+        }
+      };
       const onEvent = (event: TutorEvent) => {
-        if (run !== runSeq) return;
+        if (run !== runSeq) return background(event);
         if (event.type === 'done') finish();
         else if (event.type === 'error') {
           finish();
@@ -332,7 +379,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
           { notebookId: openId, chatId, message: text, sourceIds: null, mode, requestId },
           onEvent,
         );
-        if (run !== runSeq) return;
+        if (run !== runSeq) return settled();
         finish();
         if (summary) {
           set((s) => ({
@@ -348,7 +395,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
           })
           .catch(() => undefined);
       } catch (error) {
-        if (run !== runSeq) return;
+        if (run !== runSeq) return settled();
         finish();
         // Stopping before the first word is a choice, not a failure.
         if (error !== 'cancelled') set({ sendError: notebookErrorKey(error) });

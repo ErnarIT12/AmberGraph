@@ -351,25 +351,52 @@ describe('notebooks store', () => {
     expect(s.sending).toBe(false);
   });
 
-  it('switching chats while streaming cancels it and drops its late events', async () => {
-    const backend = fakeBackend({ 'c-old': chat('c-old', 'Limits?'), 'c-new': chat('c-new', 'x') });
+  it('switching chats while streaming leaves the reply running, and coming back shows it', async () => {
+    const backend = fakeBackend({
+      'c-old': chat('c-old', 'Limits?'),
+      [NEW.id]: chat(NEW.id, 'x'),
+    });
     await useNotebooksStore.getState().open('nb');
     const sending = useNotebooksStore.getState().send('Hi');
     await tick();
     backend.emit({ type: 'delta', text: 'Partial' });
 
     await useNotebooksStore.getState().switchChat('c-old');
-    expect(backend.callsTo('cancel_chat')).toHaveLength(1);
-    backend.emit({ type: 'delta', text: ' late' });
-    backend.emit({ type: 'done', stop_reason: 'cancelled' });
-    backend.settle(NEW);
-    await sending;
-
-    const s = useNotebooksStore.getState();
+    expect(backend.callsTo('cancel_chat')).toHaveLength(0);
+    backend.emit({ type: 'delta', text: ' more' });
+    let s = useNotebooksStore.getState();
     expect(s.chatId).toBe('c-old');
     expect(s.live).toBeNull();
     expect(s.sending).toBe(false);
     expect(s.turns).toEqual(chat('c-old', 'Limits?').turns);
+
+    await useNotebooksStore.getState().switchChat(NEW.id);
+    s = useNotebooksStore.getState();
+    expect(s.live?.text).toBe('Partial more');
+    expect(s.sending).toBe(true);
+    expect(s.turns.at(-1)).toMatchObject({ role: 'user', text: 'Hi' });
+
+    backend.emit({ type: 'delta', text: ' end' });
+    backend.emit({ type: 'done', stop_reason: 'end_turn' });
+    backend.settle(NEW);
+    await sending;
+    s = useNotebooksStore.getState();
+    expect(s.turns.at(-1)).toMatchObject({ role: 'tutor', text: 'Partial more end' });
+    expect(s.sending).toBe(false);
+  });
+
+  it('a reply that ends while its chat is away is simply saved by the backend', async () => {
+    const backend = fakeBackend({ 'c-old': chat('c-old', 'Limits?') });
+    await useNotebooksStore.getState().open('nb');
+    const sending = useNotebooksStore.getState().send('Hi');
+    await tick();
+    backend.emit({ type: 'delta', text: 'Partial' });
+    await useNotebooksStore.getState().switchChat('c-old');
+    backend.emit({ type: 'done', stop_reason: 'end_turn' });
+    backend.settle(NEW);
+    await sending;
+    expect(backend.callsTo('list_recent_chats').length).toBeGreaterThan(0);
+    expect(useNotebooksStore.getState().turns).toEqual(chat('c-old', 'Limits?').turns);
   });
 
   it('the last chat chosen wins when loads finish out of order', async () => {
