@@ -83,7 +83,7 @@ export function GoalBar({ notebook }: { notebook: Notebook }) {
           className="max-w-xl"
         >
           <Target {...ICON} className="shrink-0" />
-          <span className={cn('truncate', !notebook.goal && 'text-fg-faint')}>
+          <span className={cn('truncate', !notebook.goal && 'text-fg-muted')}>
             {notebook.goal || t('notebooks.goal.add')}
           </span>
         </Editable>
@@ -95,7 +95,7 @@ export function GoalBar({ notebook }: { notebook: Notebook }) {
             onCommit={(date) => void save({ exam_date: date || null })}
           >
             <CalendarClock {...ICON} className="shrink-0" />
-            <span className={cn('whitespace-nowrap', !notebook.exam_date && 'text-fg-faint')}>
+            <span className={cn('whitespace-nowrap', !notebook.exam_date && 'text-fg-muted')}>
               {notebook.exam_date
                 ? t('notebooks.exam.label', { when: examText(t, notebook.exam_date) })
                 : t('notebooks.goal.addExam')}

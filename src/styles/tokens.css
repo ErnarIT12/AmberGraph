@@ -10,7 +10,7 @@
   /* Surfaces */
   --bg-app: #f7f7f5; /* window */
   --bg-panel: #ffffff; /* content pane */
-  --bg-grouped: #f7f7f5; /* behind grouped cards (Today, Settings detail) */
+  --bg-grouped: #f7f7f5; /* behind grouped cards (Settings detail) */
   --bg-elevated: #ffffff; /* group surface, cards, popovers */
   --bg-hover: rgb(24 24 27 / 0.05);
   --bg-active: rgb(24 24 27 / 0.08); /* selected row, pressed */
@@ -22,7 +22,7 @@
 
   --fg: #18181b;
   --fg-muted: #6b6b73; /* 4.5:1 on every light surface */ /* supporting lines, 4.5:1 on every light surface */
-  --fg-faint: #8e8e96; /* placeholders, chevrons: 3:1 */ /* placeholders, chevrons, decoration */
+  --fg-faint: #8e8e96; /* placeholders and decorative icons only, 3:1; never meaningful text */
 
   /* Buttons (bordered style): solid in light, translucent in dark */
   --btn-bg: #ffffff;
@@ -45,10 +45,10 @@
   --accent-ring: #a16207;
   --glow: #eab308;
 
-  --danger: #d92d33;
-  --success: #1f9d63;
+  --danger: #c8252b;
+  --success: #15803d;
 
-  /* Glass: navigation layer only (sidebar, toolbar, popovers, palette). Neutral, no tint. */
+  /* Glass: navigation layer only (top-bar items, popovers, palette). Neutral, no tint. */
   --glass-bg: rgb(255 255 255 / 0.78);
   --glass-border: rgb(233 233 228 / 0.9);
   --glass-shadow: 0 8px 30px rgb(0 0 0 / 0.08), inset 0 0.5px 0 rgb(255 255 255 / 0.7);
@@ -103,7 +103,7 @@
   --accent-ring: #eab308;
   --glow: #facc15;
 
-  --danger: #f2555a;
+  --danger: #f55f64;
   --success: #4cc38a;
 
   --glass-bg: rgb(28 30 34 / 0.72);
@@ -131,9 +131,9 @@
 
   /* Shape: concentric corners */
   --r-thumb: 6px; /* segmented thumb, key caps */
-  --r-control: 10px; /* buttons, fields, sidebar rows, tiles */
+  --r-control: 10px; /* buttons, fields, rows, tiles */
   --r-card: 12px; /* content pane, groups, cards */
-  --r-panel: 16px; /* floating panels: sidebar, chat composer */
+  --r-panel: 16px; /* floating panels: notebook panels, chat composer */
   --r-dialog: 20px; /* palette and sheets */
 
   /* Fonts. System first; Inter is the bundled fallback (Linux, Kazakh glyphs).
@@ -146,12 +146,11 @@
 
   /* Layout: 4pt base, 8pt rhythm */
   --shell-gap: 12px;
-  --sidebar-w: 240px;
   --settings-list-w: 232px;
   --toolbar-h: 52px;
   --gutter: 32px; /* left and right edge of every page */
   --row-h: 48px; /* form and list rows */
-  --content-w: 760px; /* Today, Review */
+  --content-w: 760px; /* session content */
   --wide-w: 960px; /* Library */
   --form-w: 640px; /* Settings detail */
 }

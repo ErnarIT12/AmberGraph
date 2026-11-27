@@ -1,6 +1,6 @@
 import './logo.css';
 import { useSvgIds } from './useSvgIds';
-import { useThemeStore } from '../../store/theme';
+import { useThemeStore } from '@/store/theme';
 
 export type LogoVariant = 'mark' | 'icon';
 

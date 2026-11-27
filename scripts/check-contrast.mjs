@@ -1,5 +1,6 @@
 // Asserts WCAG contrast of key text/background pairs in src/styles/tokens.css.
-// Text needs 4.5:1; UI parts (focus ring, faint text, fills) need 3:1.
+// Text (incl. status text in danger/success) needs 4.5:1. --fg-faint is for placeholders and
+// decorative icons only, never meaningful text, so it needs 3:1; so do UI parts (focus ring).
 /* global console, process, URL */
 import { readFileSync } from 'node:fs';
 
@@ -45,11 +46,9 @@ for (const s of surfaces) {
 }
 pairs.push(['--accent-fg', '--accent', 4.5], ['--accent-fg', '--accent-hover', 4.5]);
 pairs.push(['--fg', '--btn-bg', 4.5]);
-pairs.push(
-  ['--fg-muted', '--btn-bg', 4.5],
-  ['--danger', '--bg-panel', 3],
-  ['--success', '--bg-panel', 3],
-);
+pairs.push(['--fg-muted', '--btn-bg', 4.5]);
+// Error and success text on every surface it can sit on.
+for (const s of surfaces) pairs.push(['--danger', s, 4.5], ['--success', s, 4.5]);
 
 let failed = 0;
 if (ratio(themes.light['--accent-text'], themes.light['--accent-soft']) < 4.5) {

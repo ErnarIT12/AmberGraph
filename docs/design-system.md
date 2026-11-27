@@ -54,7 +54,7 @@ Home                                       Notebook
 
 White and yellow: a quiet white canvas with one confident amber-yellow accent. Theme switching: `data-theme="light" | "dark"` on `<html>`; new installs default to light, Auto follows `prefers-color-scheme`. Any element may set `data-theme` to preview the other theme. No brown or warm tints in neutrals, shadows or glass.
 
-**Contrast rule: yellow is for fills, borders and icons. Text in accent colour (links, selected labels) uses the darker amber `--accent-text`.** `pnpm check:contrast` asserts the key pairs (text 4.5:1, faint text and focus ring 3:1) from `tokens.css`.
+**Contrast rule: yellow is for fills, borders and icons. Text in accent colour (links, selected labels) uses the darker amber `--accent-text`.** `pnpm check:contrast` asserts the key pairs (text, including `--danger` and `--success` text, 4.5:1; placeholders, decorative icons and the focus ring 3:1) from `tokens.css`.
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
@@ -67,7 +67,7 @@ White and yellow: a quiet white canvas with one confident amber-yellow accent. T
 | `--border-subtle` / `--border` / `--border-strong` | `#efefea` / `#e9e9e4` / `#d2d2cb` | `#22252a` / `#2a2d34` / `#3d414a` | hairlines / controls / dashed zones |
 | `--fg` | `#18181b` | `#f4f4f5` | primary text |
 | `--fg-muted` | `#6b6b73` | `#a1a1aa` | supporting lines (4.5:1) |
-| `--fg-faint` | `#8e8e96` | `#71717a` | placeholders, chevrons (3:1) |
+| `--fg-faint` | `#8e8e96` | `#71717a` | placeholders and decorative icons only (3:1), never meaningful text |
 | `--accent` / `-hover` / `-strong` | `#eab308` / `#f59e0b` / `#ca8a04` | same | fills, progress |
 | `--accent-fg` | `#18181b` | same | text on accent fills |
 | `--accent-text` | `#b45309` | `#eab308` | accent-coloured text |
@@ -75,7 +75,7 @@ White and yellow: a quiet white canvas with one confident amber-yellow accent. T
 | `--accent-soft` | `#fef9e7` | yellow .14 | badges, selection |
 | `--accent-ring` | `#a16207` | `#eab308` | focus ring (3:1) |
 | `--tile-neutral`, `--tile-ink`, `--tile-fg` | `#8a8a92`, `#3f3f46`, white | `#52525b`, `#3f3f46`, white | settings tiles |
-| `--danger`, `--success` | `#d92d33`, `#1f9d63` | `#f2555a`, `#4cc38a` | |
+| `--danger`, `--success` | `#c8252b`, `#15803d` | `#f55f64`, `#4cc38a` | text and icons, 4.5:1 on every surface |
 
 In dark, yellow is used sparingly (primary fill, progress, focus) and native checkboxes and radios are neutral.
 
