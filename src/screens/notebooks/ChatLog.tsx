@@ -1,10 +1,21 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Turn } from '@/lib/api/notebooks';
+import type { Notebook, Turn } from '@/lib/api/notebooks';
 import { useNotebooksStore } from '@/store/notebooks';
 import { Markdown } from './Markdown';
+import { MessageActions } from './MessageActions';
 
-function TurnView({ turn }: { turn: Turn }) {
+function TurnView({
+  turn,
+  question,
+  notebook,
+  actions,
+}: {
+  turn: Turn;
+  question: string;
+  notebook: Notebook;
+  actions: boolean;
+}) {
   const { t } = useTranslation();
   if (turn.role === 'user') {
     return (
@@ -18,6 +29,7 @@ function TurnView({ turn }: { turn: Turn }) {
     <div>
       <span className="sr-only">{t('notebooks.chat.tutor')}: </span>
       <Markdown text={turn.text} sources={turn.sources} />
+      {actions && <MessageActions notebook={notebook} turn={turn} question={question} />}
     </div>
   );
 }
@@ -26,10 +38,11 @@ function TurnView({ turn }: { turn: Turn }) {
  * Finished turns sit in the live log, so a completed answer is announced once. The answer that
  * is still streaming lives outside it and is hidden from assistive tech until it is complete.
  */
-export function ChatLog() {
+export function ChatLog({ notebook }: { notebook: Notebook }) {
   const { t } = useTranslation();
   const turns = useNotebooksStore((s) => s.turns);
   const live = useNotebooksStore((s) => s.live);
+  const sending = useNotebooksStore((s) => s.sending);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
@@ -54,7 +67,13 @@ export function ChatLog() {
         className="flex flex-col gap-5"
       >
         {turns.map((turn, index) => (
-          <TurnView key={index} turn={turn} />
+          <TurnView
+            key={index}
+            turn={turn}
+            question={turns[index - 1]?.role === 'user' ? turns[index - 1].text : ''}
+            notebook={notebook}
+            actions={!sending}
+          />
         ))}
       </div>
       {live && (

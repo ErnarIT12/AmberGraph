@@ -7,6 +7,7 @@ import { Select } from '@/components/ui/Select';
 import type { Notebook } from '@/lib/api/notebooks';
 import { useNotebooksStore } from '@/store/notebooks';
 import { ChatLog } from './ChatLog';
+import { noneSelected } from './selection';
 import { Composer, type ComposerHandle } from './Composer';
 
 const SUGGESTIONS = ['exam', 'topics', 'hardest'] as const;
@@ -22,6 +23,7 @@ function Suggestions({ notebook, onPick }: { notebook: Notebook; onPick: (text: 
           <li key={id}>
             <Button
               className="h-auto min-h-9 w-full justify-start whitespace-normal py-1.5 text-left"
+              disabled={noneSelected(notebook)}
               onClick={() => onPick(t(`notebooks.chat.suggest.${id}`))}
             >
               {t(`notebooks.chat.suggest.${id}`)}
@@ -86,8 +88,8 @@ export function ChatPane({ notebook }: { notebook: Notebook }) {
           />
         )}
       </div>
-      {empty ? <Suggestions notebook={notebook} onPick={pick} /> : <ChatLog />}
-      <Composer ref={composer} />
+      {empty ? <Suggestions notebook={notebook} onPick={pick} /> : <ChatLog notebook={notebook} />}
+      <Composer ref={composer} notebook={notebook} />
     </section>
   );
 }

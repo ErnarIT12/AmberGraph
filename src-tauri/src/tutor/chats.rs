@@ -42,6 +42,33 @@ pub struct Turn {
     pub sources: Vec<Source>,
 }
 
+/// How the tutor answers in a chat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// Teaches: questions, hints, checks.
+    #[default]
+    Tutor,
+    /// Answers directly and concisely, with citations.
+    Reference,
+}
+
+impl Mode {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Tutor => "tutor",
+            Self::Reference => "reference",
+        }
+    }
+
+    fn read(text: Option<&str>) -> Self {
+        match text.map(str::trim) {
+            Some("reference") => Self::Reference,
+            _ => Self::Tutor,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ChatSummary {
     /// Eight hex digits.
@@ -50,6 +77,8 @@ pub struct ChatSummary {
     pub title: String,
     /// `YYYY-MM-DDTHH:MM:SSZ`.
     pub created: String,
+    /// The mode of the latest message; old chats read as `tutor`.
+    pub mode: Mode,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -136,6 +165,7 @@ fn render(mut header: Mapping, chat: &Chat) -> Result<String> {
     header.insert(key("id"), Value::String(s.id.clone()));
     header.insert(key("created"), Value::String(s.created.clone()));
     header.insert(key("title"), Value::String(s.title.clone()));
+    header.insert(key("mode"), Value::String(s.mode.name().to_owned()));
     let yaml =
         serde_yaml_ng::to_string(&Value::Mapping(header)).map_err(|_| crate::library::Error::Io)?;
     let mut text = format!("---\n{yaml}---\n");
@@ -218,6 +248,7 @@ fn parse(file: &Path, text: &str) -> Option<Entry> {
                 id,
                 title: map.get("title").and_then(string).unwrap_or_default(),
                 created: map.get("created").and_then(string).unwrap_or_default(),
+                mode: Mode::read(map.get("mode").and_then(string).as_deref()),
             },
             turns: parse_turns(body),
         },
@@ -314,6 +345,7 @@ pub(super) fn append(
     notebook: Uuid,
     id: Option<&str>,
     turns: Vec<Turn>,
+    mode: Mode,
 ) -> Result<ChatSummary> {
     let dir = notebook::find(vault, notebook)?.dir;
     let (mut chat, header, file) = match id {
@@ -328,7 +360,12 @@ pub(super) fn append(
                 .iter()
                 .find(|t| t.role == Role::User)
                 .map_or_else(String::new, |t| title_of(&t.text));
-            let summary = ChatSummary { id, title, created };
+            let summary = ChatSummary {
+                id,
+                title,
+                created,
+                mode,
+            };
             (
                 Chat {
                     summary,
@@ -339,6 +376,7 @@ pub(super) fn append(
             )
         }
     };
+    chat.summary.mode = mode;
     chat.turns.extend(turns);
     let text = render(header, &chat)?;
     if text.len() as u64 > MAX_FILE_BYTES {

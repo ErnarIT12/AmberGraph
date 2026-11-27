@@ -1,10 +1,11 @@
-import { Loader2 } from 'lucide-react';
+import { Loader2, StickyNote } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import type { Notebook } from '@/lib/api/notebooks';
 import { STUDIO_KINDS } from '@/lib/api/studio';
 import { cn } from '@/lib/cn';
 import { useStudioStore } from '@/store/studio';
+import { noneSelected } from './selection';
 import { GenerateSheet } from './studio/GenerateSheet';
 import { ItemList } from './studio/ItemList';
 import { KIND_ICONS } from './studio/kinds';
@@ -17,7 +18,9 @@ export function StudioPane({ notebook }: { notebook: Notebook }) {
   const { t } = useTranslation();
   const generating = useStudioStore((s) => s.generating);
   const sheet = useStudioStore((s) => s.sheet);
+  const sheetTopic = useStudioStore((s) => s.sheetTopic);
   const error = useStudioStore((s) => s.error);
+  const blocked = noneSelected(notebook);
   return (
     <section
       aria-labelledby="studio-title"
@@ -26,7 +29,31 @@ export function StudioPane({ notebook }: { notebook: Notebook }) {
       <h2 id="studio-title" className="text-headline text-fg">
         {t('notebooks.studio.title')}
       </h2>
+      {blocked && (
+        <p className="text-callout text-fg-muted">{t('notebooks.studio.selectSources')}</p>
+      )}
       <ul className="flex flex-col gap-2">
+        <li>
+          <button
+            type="button"
+            onClick={() => useStudioStore.getState().setNotesOpen(true)}
+            className={cn(
+              TILE,
+              'focus-ring transition-colors duration-120 ease-out hover:bg-hover active:bg-active',
+            )}
+          >
+            <StickyNote
+              size={16}
+              strokeWidth={1.6}
+              aria-hidden="true"
+              className="shrink-0 text-accent-icon"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block text-body text-fg">{t('notebooks.notes.title')}</span>
+              <span className="block text-footnote text-fg-muted">{t('notebooks.notes.desc')}</span>
+            </span>
+          </button>
+        </li>
         {STUDIO_KINDS.map((kind) => {
           const Icon = KIND_ICONS[kind];
           const name = t(`notebooks.studio.${kind}`);
@@ -57,7 +84,7 @@ export function StudioPane({ notebook }: { notebook: Notebook }) {
             <li key={kind}>
               <button
                 type="button"
-                disabled={generating !== null}
+                disabled={generating !== null || blocked}
                 onClick={() => useStudioStore.getState().setSheet(kind)}
                 className={cn(
                   TILE,
@@ -87,7 +114,7 @@ export function StudioPane({ notebook }: { notebook: Notebook }) {
         </p>
       )}
       <ItemList />
-      {sheet && <GenerateSheet kind={sheet} notebook={notebook} />}
+      {sheet && <GenerateSheet kind={sheet} notebook={notebook} initialTopic={sheetTopic} />}
     </section>
   );
 }

@@ -1,5 +1,5 @@
 //! Tests for chat files.
-use super::chats::{append, delete, list, load, Role, Source, Turn};
+use super::chats::{append, delete, list, load, Mode, Role, Source, Turn};
 use super::notebook::create;
 use super::{Error, TutorError};
 use std::{fs, path::Path};
@@ -58,7 +58,7 @@ fn a_chat_round_trips_with_markers_unicode_and_sources() {
         source(2, "Қазақша", &"ұ".repeat(500)),
     ];
     let turns = vec![turn(Role::User, tricky), answer];
-    let summary = append(tmp.path(), nb, None, turns.clone()).unwrap();
+    let summary = append(tmp.path(), nb, None, turns.clone(), Mode::Tutor).unwrap();
     assert_eq!(summary.id.len(), 8);
     assert!(summary.created.ends_with('Z'));
     let loaded = load(tmp.path(), nb, &summary.id).unwrap();
@@ -88,6 +88,7 @@ fn appending_extends_the_same_file_and_keeps_unknown_keys() {
         nb,
         None,
         vec![turn(Role::User, "Hello\n there")],
+        Mode::Tutor,
     )
     .unwrap();
     assert_eq!(first.title, "Hello there");
@@ -104,6 +105,7 @@ fn appending_extends_the_same_file_and_keeps_unknown_keys() {
         nb,
         Some(&first.id),
         vec![turn(Role::User, "More"), turn(Role::Tutor, "Sure")],
+        Mode::Tutor,
     )
     .unwrap();
     assert_eq!(again, first, "id, title and date stay");
@@ -129,7 +131,14 @@ fn appending_extends_the_same_file_and_keeps_unknown_keys() {
 fn titles_are_the_first_message_cut_to_sixty_characters() {
     let (tmp, nb) = setup();
     let long = format!("  {}  tail", "Ж".repeat(70));
-    let summary = append(tmp.path(), nb, None, vec![turn(Role::User, &long)]).unwrap();
+    let summary = append(
+        tmp.path(),
+        nb,
+        None,
+        vec![turn(Role::User, &long)],
+        Mode::Tutor,
+    )
+    .unwrap();
     assert_eq!(summary.title, "Ж".repeat(60));
 }
 
@@ -164,7 +173,14 @@ fn listing_is_newest_first_and_tolerates_odd_files() {
 fn load_and_delete_check_their_input() {
     let (tmp, nb) = setup();
     assert!(list(tmp.path(), nb).unwrap().is_empty());
-    let summary = append(tmp.path(), nb, None, vec![turn(Role::User, "Hi")]).unwrap();
+    let summary = append(
+        tmp.path(),
+        nb,
+        None,
+        vec![turn(Role::User, "Hi")],
+        Mode::Tutor,
+    )
+    .unwrap();
     for bad in ["../x", "ABCDEF12", "abc", ""] {
         assert_eq!(
             load(tmp.path(), nb, bad).unwrap_err(),
@@ -176,7 +192,7 @@ fn load_and_delete_check_their_input() {
     assert_eq!(load(tmp.path(), nb, "00000000").unwrap_err(), missing);
     assert_eq!(list(tmp.path(), Uuid::new_v4()).unwrap_err(), missing);
     assert_eq!(
-        append(tmp.path(), nb, Some("00000000"), vec![]).unwrap_err(),
+        append(tmp.path(), nb, Some("00000000"), vec![], Mode::Tutor).unwrap_err(),
         missing
     );
     delete(tmp.path(), nb, &summary.id).unwrap();
@@ -189,7 +205,7 @@ fn a_chat_that_would_outgrow_the_size_limit_is_refused() {
     let (tmp, nb) = setup();
     let big = turn(Role::Tutor, &"x".repeat(1024 * 1024));
     assert_eq!(
-        append(tmp.path(), nb, None, vec![big]).unwrap_err(),
+        append(tmp.path(), nb, None, vec![big], Mode::Tutor).unwrap_err(),
         Error::Tutor(TutorError::InvalidInput)
     );
     assert!(list(tmp.path(), nb).unwrap().is_empty());
@@ -200,7 +216,14 @@ fn chat_shapes_serialise_for_the_frontend() {
     let (tmp, nb) = setup();
     let mut answer = turn(Role::Tutor, "A [1]");
     answer.sources = vec![source(1, "T", "q")];
-    let summary = append(tmp.path(), nb, None, vec![turn(Role::User, "Q"), answer]).unwrap();
+    let summary = append(
+        tmp.path(),
+        nb,
+        None,
+        vec![turn(Role::User, "Q"), answer],
+        Mode::Tutor,
+    )
+    .unwrap();
     let json = serde_json::to_value(load(tmp.path(), nb, &summary.id).unwrap()).unwrap();
     assert_eq!(json["id"], summary.id.as_str());
     assert_eq!(json["turns"][0]["role"], "user");
@@ -216,4 +239,44 @@ fn chat_shapes_serialise_for_the_frontend() {
     ] {
         assert!(s.get(field).is_some(), "{field}");
     }
+}
+
+#[test]
+fn the_mode_is_stored_updated_and_defaults_to_tutor() {
+    let (tmp, nb) = setup();
+    let first = append(
+        tmp.path(),
+        nb,
+        None,
+        vec![turn(Role::User, "Q")],
+        Mode::Reference,
+    )
+    .unwrap();
+    assert_eq!(first.mode, Mode::Reference);
+    let file = chat_file(tmp.path(), "Math");
+    assert!(fs::read_to_string(&file)
+        .unwrap()
+        .contains("mode: reference"));
+    let again = append(
+        tmp.path(),
+        nb,
+        Some(&first.id),
+        vec![turn(Role::User, "More")],
+        Mode::Tutor,
+    )
+    .unwrap();
+    assert_eq!(again.mode, Mode::Tutor);
+    assert_eq!(list(tmp.path(), nb).unwrap()[0].mode, Mode::Tutor);
+    assert!(serde_json::to_string(&again)
+        .unwrap()
+        .contains(r#""mode":"tutor""#));
+    // Old chats have no mode.
+    let text = fs::read_to_string(&file)
+        .unwrap()
+        .replace("mode: tutor\n", "");
+    fs::write(&file, text).unwrap();
+    assert_eq!(
+        load(tmp.path(), nb, &first.id).unwrap().summary.mode,
+        Mode::Tutor
+    );
 }

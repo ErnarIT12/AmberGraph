@@ -3,23 +3,35 @@
 //! The library lock is held by `prepare` (retrieval) and by `finish` (file writes) only;
 //! the model call in between runs without it.
 
-use super::chats::{self, ChatSummary, Role, Source, Turn};
+use super::chats::{self, ChatSummary, Mode, Role, Source, Turn};
 use super::notebook::{self, vault_of};
+use super::progress;
 use super::prompt::{self, Preferences};
-use super::{calendar, Error, NotebookPatch, Result, TutorError};
+use super::{calendar, Error, Notebook, NotebookPatch, Result, TutorError};
 use crate::ai::{self, ChatRequest, Engine, Message, StopReason};
+use crate::concepts::{self, Concept};
 use crate::library::{hybrid, Library};
+use crate::scheduler;
 use serde::Serialize;
-use std::{future::Future, sync::Arc};
+use std::{
+    future::Future,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 use tauri::{ipc::Channel, State};
 use uuid::Uuid;
 
 const MAX_MESSAGE: usize = 8000;
 /// Passages sent along with a message.
 const LIMIT: usize = 10;
-/// Bytes of the message and of the previous one used as the search query (the limit is 2048).
-const QUERY_MESSAGE: usize = 1500;
-const QUERY_PREVIOUS: usize = 500;
+/// Bytes of the message and of the previous turns used as the search query; with the two
+/// newlines they stay under `QUERY_MAX` (the search refuses more than 2048).
+const QUERY_MESSAGE: usize = 1000;
+const QUERY_PREVIOUS: usize = 400;
+/// Bytes of the tutor's last answer added to the query, so "explain the second point" finds it.
+const QUERY_ANSWER: usize = 600;
+const QUERY_MAX: usize = 2000;
+const MAX_MEMORY_IDS: usize = 5000;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -44,9 +56,40 @@ pub enum TutorEvent {
 pub(super) struct Prepared {
     notebook: Uuid,
     chat: Option<String>,
+    mode: Mode,
     message: String,
     sources: Vec<Source>,
     messages: Vec<Message>,
+    /// What `add_progress` needs to rebuild `messages`.
+    inputs: Inputs,
+}
+
+struct Inputs {
+    vault: PathBuf,
+    today: String,
+    notebook: Notebook,
+    cited: Vec<prompt::Cited>,
+    history: Vec<Turn>,
+    active: Vec<Uuid>,
+}
+
+impl Prepared {
+    /// Adds the student's memory of the concepts to the request. Best effort, and meant to run
+    /// without the library lock: it reads the concept files and the review journals.
+    pub(super) fn add_progress(&mut self, reviews: &Path) {
+        let i = &self.inputs;
+        let progress = progress_of(&i.vault, reviews, &i.active, &self.sources);
+        if !progress.is_empty() {
+            self.messages = prompt::messages(
+                &i.today,
+                &i.notebook,
+                &i.cited,
+                &i.history,
+                &self.message,
+                &progress,
+            );
+        }
+    }
 }
 
 pub(super) struct Outcome {
@@ -60,6 +103,37 @@ fn head(text: &str, bytes: usize) -> &str {
     &text[..text.floor_char_boundary(bytes)]
 }
 
+/// The search query: the message, the previous student message and the tutor's last answer,
+/// each cut, at most `QUERY_MAX` bytes in all.
+pub(super) fn query_of(message: &str, previous: &str, answer: &str) -> String {
+    let query = format!(
+        "{}\n{}\n{}",
+        head(message, QUERY_MESSAGE),
+        head(previous, QUERY_PREVIOUS),
+        head(answer, QUERY_ANSWER)
+    );
+    head(&query, QUERY_MAX).to_owned()
+}
+
+/// The student's memory of the concepts anchored in `sources`; empty when there is none or
+/// anything fails (the tutor works without it).
+fn progress_of(vault: &Path, reviews: &Path, sources: &[Uuid], passages: &[Source]) -> String {
+    let Ok(all) = concepts::store::load_all(vault) else {
+        return String::new();
+    };
+    let concepts: Vec<Concept> = all
+        .into_iter()
+        .filter(|c| c.sources.iter().any(|a| sources.contains(&a.note)))
+        .collect();
+    // The memory call refuses more than 5,000 ids; the block lists 40 anyway.
+    let ids: Vec<Uuid> = concepts.iter().take(MAX_MEMORY_IDS).map(|c| c.id).collect();
+    let now = calendar::now();
+    match scheduler::memory_at(reviews, &ids, now) {
+        Ok(memory) => progress::block(&concepts, &memory, passages, now),
+        Err(_) => String::new(),
+    }
+}
+
 /// Searches the notebook's sources for the message (and the one before it, for context)
 /// and builds the request. Call inside `blocking`.
 pub(super) fn prepare(
@@ -67,6 +141,8 @@ pub(super) fn prepare(
     notebook_id: Uuid,
     chat_id: Option<&str>,
     message: &str,
+    source_ids: Option<&[Uuid]>,
+    mode: Option<Mode>,
 ) -> Result<Prepared> {
     let message = message.trim();
     if message.is_empty() || message.chars().count() > MAX_MESSAGE {
@@ -74,33 +150,43 @@ pub(super) fn prepare(
     }
     let vault = vault_of(lib)?;
     let notebook = notebook::find(&vault, notebook_id)?.notebook;
-    let history = match chat_id {
-        Some(id) => chats::load(&vault, notebook_id, id)?.turns,
-        None => vec![],
-    };
+    let chat = chat_id
+        .map(|id| chats::load(&vault, notebook_id, id))
+        .transpose()?;
+    let mode = mode
+        .or(chat.as_ref().map(|c| c.summary.mode))
+        .unwrap_or_default();
+    let history = chat.map_or_else(Vec::new, |c| c.turns);
     let previous = history.iter().rev().find(|t| t.role == Role::User);
-    let query = format!(
-        "{}\n{}",
-        head(message, QUERY_MESSAGE),
-        previous.map_or("", |t| head(&t.text, QUERY_PREVIOUS))
+    let answer = history.iter().rev().find(|t| t.role == Role::Tutor);
+    let query = query_of(
+        message,
+        previous.map_or("", |t| &t.text),
+        answer.map_or("", |t| &t.text),
     );
-    let cited = if notebook.sources.is_empty() {
+    let sources = notebook::active_sources(&notebook, source_ids)?;
+    let cited = if sources.is_empty() {
         vec![]
     } else {
-        prompt::cite(hybrid::retrieve(
-            lib,
-            &query,
-            Some(&notebook.sources),
-            LIMIT,
-        )?)
+        prompt::cite(hybrid::retrieve(lib, &query, Some(&sources), LIMIT)?)
     };
-    let messages = prompt::messages(&calendar::today(), &notebook, &cited, &history, message);
+    let today = calendar::today();
+    let messages = prompt::messages(&today, &notebook, &cited, &history, message, "");
     Ok(Prepared {
         notebook: notebook_id,
         chat: chat_id.map(str::to_owned),
+        mode,
         message: message.to_owned(),
-        sources: cited.into_iter().map(|c| c.source).collect(),
+        sources: cited.iter().map(|c| c.source.clone()).collect(),
         messages,
+        inputs: Inputs {
+            vault,
+            today,
+            notebook,
+            cited,
+            history,
+            active: sources,
+        },
     })
 }
 
@@ -118,7 +204,7 @@ async fn ask(
         provider: None,
         model: None,
         messages: prepared.messages.clone(),
-        system: Some(prompt::SYSTEM.to_owned()),
+        system: Some(prompt::system(prepared.mode)),
     };
     let (mut filter, mut text) = (Preferences::default(), String::new());
     let mut show = |visible: String| {
@@ -202,7 +288,13 @@ pub(super) fn finish(lib: &Library, prepared: Prepared, outcome: Outcome) -> Res
             sources: cited,
         },
     ];
-    let summary = chats::append(&vault, prepared.notebook, prepared.chat.as_deref(), turns)?;
+    let summary = chats::append(
+        &vault,
+        prepared.notebook,
+        prepared.chat.as_deref(),
+        turns,
+        prepared.mode,
+    )?;
     if !outcome.preferences.is_empty() {
         let known = notebook::find(&vault, prepared.notebook)?
             .notebook
@@ -223,22 +315,41 @@ pub(super) fn finish(lib: &Library, prepared: Prepared, outcome: Outcome) -> Res
 /// the answer. Returns the saved chat; a stop before the first word saves nothing and
 /// rejects with `cancelled`.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // flat IPC arguments
 pub async fn tutor_send(
     app: tauri::AppHandle,
     ai: State<'_, Arc<Engine>>,
     notebook_id: Uuid,
     chat_id: Option<String>,
     message: String,
+    source_ids: Option<Vec<Uuid>>,
+    mode: Option<Mode>,
     request_id: String,
     on_event: Channel<TutorEvent>,
 ) -> Result<ChatSummary> {
     if request_id.is_empty() || request_id.len() > 128 {
         return Err(TutorError::InvalidInput.into());
     }
-    let prepared = crate::library::blocking(app.clone(), move |lib| {
-        Ok(prepare(lib, notebook_id, chat_id.as_deref(), &message))
+    let reviews = scheduler::directory(&app).ok();
+    let mut prepared = crate::library::blocking(app.clone(), move |lib| {
+        Ok(prepare(
+            lib,
+            notebook_id,
+            chat_id.as_deref(),
+            &message,
+            source_ids.as_deref(),
+            mode,
+        ))
     })
     .await??;
+    if let Some(reviews) = reviews {
+        prepared = tauri::async_runtime::spawn_blocking(move || {
+            prepared.add_progress(&reviews);
+            prepared
+        })
+        .await
+        .map_err(|_| crate::library::Error::Worker)?;
+    }
     send(
         ai.inner(),
         &request_id,

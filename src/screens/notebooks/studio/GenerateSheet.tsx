@@ -7,6 +7,7 @@ import { TextField } from '@/components/ui/TextField';
 import type { Notebook } from '@/lib/api/notebooks';
 import type { StudioKind } from '@/lib/api/studio';
 import { useStudioStore } from '@/store/studio';
+import { noneSelected } from '../selection';
 import { Field } from '../Field';
 import { ModelNote } from '../ModelNote';
 
@@ -14,12 +15,20 @@ const COUNTS = [5, 10, 15, 20];
 const DEFAULT_COUNT = 10;
 
 /** Settings of one generator: an optional topic (required for theory notes) and a count. */
-export function GenerateSheet({ kind, notebook }: { kind: StudioKind; notebook: Notebook }) {
+export function GenerateSheet({
+  kind,
+  notebook,
+  initialTopic = '',
+}: {
+  kind: StudioKind;
+  notebook: Notebook;
+  initialTopic?: string;
+}) {
   const { t } = useTranslation();
-  const [topic, setTopic] = useState('');
+  const [topic, setTopic] = useState(initialTopic);
   const [count, setCount] = useState(DEFAULT_COUNT);
   const counted = kind === 'quiz' || kind === 'flashcards';
-  const noSources = notebook.sources.length === 0;
+  const noSources = notebook.sources.length === 0 || noneSelected(notebook);
   const ready = !noSources && (kind !== 'theory' || topic.trim() !== '');
 
   const submit = (event: FormEvent) => {
@@ -67,7 +76,13 @@ export function GenerateSheet({ kind, notebook }: { kind: StudioKind; notebook: 
               </Field>
             )}
             {noSources ? (
-              <p className="text-callout text-fg-muted">{t('notebooks.studio.sheet.noSources')}</p>
+              <p className="text-callout text-fg-muted">
+                {t(
+                  noneSelected(notebook)
+                    ? 'notebooks.studio.selectSources'
+                    : 'notebooks.studio.sheet.noSources',
+                )}
+              </p>
             ) : (
               <ModelNote />
             )}

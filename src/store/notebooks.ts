@@ -9,6 +9,7 @@ import {
   notebookErrorKey,
   tutorSend,
   updateNotebook,
+  type ChatMode,
   type ChatSummary,
   type Notebook,
   type NotebookPatch,
@@ -17,6 +18,8 @@ import {
   type TutorEvent,
 } from '@/lib/api/notebooks';
 import { isTauri } from '@/lib/tauri';
+import { appendNote } from '@/screens/notebooks/noteEntry';
+import { noneSelected } from '@/screens/notebooks/selection';
 import { useAppStore } from './app';
 
 /** The tutor's answer while it streams. */
@@ -66,9 +69,16 @@ interface NotebooksState {
   sending: boolean;
   /** i18n key of why the last message got no answer. */
   sendError: string | null;
+  /** Mode of the open chat; a new chat starts in the last one used. */
+  mode: ChatMode;
+  setMode: (mode: ChatMode) => void;
   setCreating: (creating: boolean) => void;
   load: () => Promise<void>;
   create: (title: string, goal?: string, examDate?: string | null) => Promise<Notebook | null>;
+  /** Switches sources on or off at once; reverts and returns an i18n key if it fails. */
+  setExcluded: (id: string, excluded: string[]) => Promise<string | null>;
+  /** Appends an entry to the notebook's notes, one at a time; resolves with an i18n error key or null. */
+  addNote: (id: string, entry: string) => Promise<string | null>;
   /** Resolves with an i18n error key, or null on success. */
   update: (id: string, patch: NotebookPatch) => Promise<string | null>;
   open: (id: string) => Promise<void>;
@@ -83,6 +93,13 @@ interface NotebooksState {
 // Each send and each chat load takes a number; results of an older one are dropped.
 let runSeq = 0;
 let loadSeq = 0;
+// Per notebook: the newest requested exclusion list, the last one the backend accepted, and the
+// queue of patches.
+const latest = new Map<string, string[]>();
+const confirmed = new Map<string, string[]>();
+const noteChains = new Map<string, Promise<string | null>>();
+const queued = new Map<string, number>();
+const chains = new Map<string, Promise<string | null>>();
 
 export const useNotebooksStore = create<NotebooksState>((set, get) => {
   /** Leaves the running reply behind: its events and result no longer reach the state. */
@@ -100,7 +117,9 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     set({ chatId, turns: [], chatLoading: true });
     try {
       const chat = await loadChat(notebookId, chatId);
-      if (seq === loadSeq) set({ turns: chat?.turns ?? [], chatLoading: false });
+      if (seq === loadSeq) {
+        set({ turns: chat?.turns ?? [], chatLoading: false, ...(chat ? { mode: chat.mode } : {}) });
+      }
     } catch (error) {
       if (seq === loadSeq) set({ chatLoading: false, sendError: notebookErrorKey(error) });
     }
@@ -120,6 +139,9 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     live: null,
     sending: false,
     sendError: null,
+    mode: 'tutor',
+
+    setMode: (mode) => set({ mode }),
 
     setCreating: (creating) => set({ creating, unavailable: false }),
 
@@ -161,6 +183,42 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
       } catch (error) {
         return notebookErrorKey(error);
       }
+    },
+
+    setExcluded: async (id, excluded) => {
+      const current = get().notebooks.find((n) => n.id === id);
+      if (!current) return null;
+      if (!queued.get(id)) confirmed.set(id, current.excluded_sources);
+      queued.set(id, (queued.get(id) ?? 0) + 1);
+      latest.set(id, excluded);
+      replace({ ...current, excluded_sources: excluded });
+      // One patch at a time per notebook, so a slow one never lands after a newer one.
+      const run = (chains.get(id) ?? Promise.resolve()).then(async () => {
+        const error =
+          latest.get(id) === excluded
+            ? await get().update(id, { excluded_sources: excluded })
+            : null;
+        queued.set(id, (queued.get(id) ?? 1) - 1);
+        if (!error) confirmed.set(id, excluded);
+        else if (latest.get(id) === excluded) {
+          const now = get().notebooks.find((n) => n.id === id);
+          if (now) replace({ ...now, excluded_sources: confirmed.get(id) ?? [] });
+        }
+        return error;
+      });
+      chains.set(id, run);
+      return run;
+    },
+
+    addNote: (id, entry) => {
+      const run = (noteChains.get(id) ?? Promise.resolve()).then(async () => {
+        const notes = get().notebooks.find((n) => n.id === id)?.notes ?? '';
+        const next = appendNote(notes, entry);
+        if (next === null) return 'notebooks.actions.tooLong';
+        return get().update(id, { notes: next });
+      });
+      noteChains.set(id, run);
+      return run;
     },
 
     open: async (id) => {
@@ -212,8 +270,13 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
 
     send: async (message) => {
       const text = message.trim();
-      const { openId, chatId, sending } = get();
+      const { openId, chatId, sending, mode } = get();
       if (!text || !openId || sending) return;
+      const nb = get().notebooks.find((n) => n.id === openId);
+      if (nb && noneSelected(nb)) {
+        set({ sendError: 'notebooks.chat.selectSources' });
+        return;
+      }
       const run = ++runSeq;
       const requestId = newRequestId();
       set((s) => ({
@@ -233,7 +296,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
       };
       try {
         const summary = await tutorSend(
-          { notebookId: openId, chatId, message: text, requestId },
+          { notebookId: openId, chatId, message: text, sourceIds: null, mode, requestId },
           onEvent,
         );
         if (run !== runSeq) return;

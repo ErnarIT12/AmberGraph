@@ -33,14 +33,19 @@ interface StudioState {
   items: StudioSummary[];
   /** The item open in place of the chat. */
   item: StudioItem | null;
+  /** The notebook's notes are open in place of the chat. */
+  notesOpen: boolean;
   /** The kind whose settings sheet is open. */
   sheet: StudioKind | null;
+  /** Topic the open sheet starts with. */
+  sheetTopic: string;
   generating: { kind: StudioKind; requestId: string } | null;
   /** i18n key of the last failure. */
   error: string | null;
   enter: (notebookId: string) => Promise<void>;
   leave: () => void;
-  setSheet: (kind: StudioKind | null) => void;
+  setNotesOpen: (open: boolean) => void;
+  setSheet: (kind: StudioKind | null, topic?: string) => void;
   generate: (kind: StudioKind, topic: string, count: number | null) => Promise<void>;
   stop: () => void;
   open: (itemId: string) => Promise<void>;
@@ -59,7 +64,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   notebookId: null,
   items: [],
   item: null,
+  notesOpen: false,
   sheet: null,
+  sheetTopic: '',
   generating: null,
   error: null,
 
@@ -79,10 +86,20 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const { generating } = get();
     seq += 1;
     if (generating) void cancelChat(generating.requestId).catch(() => undefined);
-    set({ notebookId: null, items: [], item: null, sheet: null, generating: null, error: null });
+    set({
+      notebookId: null,
+      items: [],
+      item: null,
+      notesOpen: false,
+      sheet: null,
+      generating: null,
+      error: null,
+    });
   },
 
-  setSheet: (sheet) => set({ sheet }),
+  setNotesOpen: (notesOpen) => set((s) => ({ notesOpen, item: notesOpen ? null : s.item })),
+
+  setSheet: (sheet, topic = '') => set({ sheet, sheetTopic: topic }),
 
   generate: async (kind, topic, count) => {
     const { notebookId, generating } = get();
@@ -96,10 +113,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         kind,
         topic: topic.trim() || null,
         count,
+        sourceIds: null,
         requestId,
       });
       if (mine !== seq) return;
-      if (item) set((s) => ({ item, items: withSummary(s.items, item) }));
+      if (item) set((s) => ({ item, notesOpen: false, items: withSummary(s.items, item) }));
       else set({ error: 'notebooks.unavailable' });
     } catch (error) {
       // Stopping is a choice, not a failure.
@@ -120,7 +138,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const mine = seq;
     try {
       const item = await loadStudioItem(notebookId, itemId);
-      if (mine === seq && item) set({ item, error: null });
+      if (mine === seq && item) set({ item, notesOpen: false, error: null });
     } catch (error) {
       if (mine === seq) set({ error: notebookErrorKey(error) });
     }

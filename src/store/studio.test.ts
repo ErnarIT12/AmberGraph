@@ -77,6 +77,7 @@ describe('studio store', () => {
       kind: 'theory',
       topic: 'Limits',
       count: null,
+      sourceIds: null,
     });
     const state = useStudioStore.getState();
     expect(state.item?.id).toBe('c');

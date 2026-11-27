@@ -10,6 +10,7 @@ import { useNotebooksStore } from '@/store/notebooks';
 import { useStudioStore } from '@/store/studio';
 import { ChatPane } from './ChatPane';
 import { GoalBar } from './GoalBar';
+import { NotesView } from './NotesView';
 import { SourcesPane } from './SourcesPane';
 import { StudioPane } from './StudioPane';
 import { ItemView } from './studio/ItemView';
@@ -21,7 +22,9 @@ import { ItemView } from './studio/ItemView';
 export function NotebookView({ notebook }: { notebook: Notebook }) {
   const { t } = useTranslation();
   const close = useNotebooksStore((s) => s.close);
-  const itemOpen = useStudioStore((s) => s.item !== null);
+  const notesOpen = useStudioStore((s) => s.notesOpen);
+  const itemOpen = useStudioStore((s) => s.item !== null) || notesOpen;
+  const sheetOpen = useStudioStore((s) => s.sheet !== null);
   // Below 860px Studio shares the main column with the chat; this picks which one shows.
   const [pane, setPane] = useState<'chat' | 'studio'>('chat');
   const studioMain = pane === 'studio';
@@ -30,6 +33,12 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
   if (itemOpen !== wasOpen) {
     setWasOpen(itemOpen);
     if (itemOpen) setPane('chat');
+  }
+  // A generator opened from the chat (Make in Studio) brings Studio forward.
+  const [sheetWasOpen, setSheetWasOpen] = useState(sheetOpen);
+  if (sheetOpen !== sheetWasOpen) {
+    setSheetWasOpen(sheetOpen);
+    if (sheetOpen) setPane('studio');
   }
   const notebookId = notebook.id;
   useEffect(() => {
@@ -67,7 +76,7 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
             <SourcesPane notebook={notebook} />
           </div>
           <div className={cn('min-w-0 flex-1 @min-[860px]:block', studioMain && 'hidden')}>
-            {itemOpen && <ItemView />}
+            {notesOpen ? <NotesView notebook={notebook} /> : itemOpen && <ItemView />}
             {/* Kept mounted behind an open item, so the draft message stays. */}
             <div className={itemOpen ? 'hidden' : 'h-full'}>
               <ChatPane notebook={notebook} />

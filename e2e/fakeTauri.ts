@@ -71,7 +71,8 @@ export interface FakeOptions {
       examDays?: number;
       sources?: string[];
       preferences?: string[];
-      chats?: Array<{ title: string; turns: SeedTurn[] }>;
+      excluded?: string[];
+      chats?: Array<{ title: string; mode?: 'tutor' | 'reference'; turns: SeedTurn[] }>;
     }>;
     /** The reply stops after its first chunk until `cancel_chat` arrives. */
     hold?: boolean;
@@ -656,6 +657,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       id: string;
       title: string;
       created: string;
+      mode: 'tutor' | 'reference';
       turns: Array<{ role: string; text: string; sources: unknown[] }>;
     }
     interface FakeNotebook {
@@ -664,6 +666,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       goal: string;
       exam_date: string | null;
       sources: string[];
+      excluded_sources: string[];
       preferences: string[];
       notes: string;
       path: string;
@@ -699,6 +702,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         goal: seed.goal ?? '',
         exam_date: seed.examDays === undefined ? null : dayString(seed.examDays),
         sources: seed.sources ?? [],
+        excluded_sources: seed.excluded ?? [],
         preferences: seed.preferences ?? [],
         notes: '',
         path: `Notebooks/${seed.title}`,
@@ -707,6 +711,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         id: chatIdOf(index, i),
         title: chat.title,
         created: `2026-11-0${i + 1}T10:00:00Z`,
+        mode: chat.mode ?? 'tutor',
         turns: chat.turns.map((turn) => ({
           role: turn.role,
           text: turn.text,
@@ -804,10 +809,12 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
           id: chatIdOf(notebooks.indexOf(nb), chatsOf[nb.id]?.length ?? 0),
           title: message.slice(0, 40),
           created: new Date().toISOString(),
+          mode: 'tutor',
           turns: [],
         };
         chatsOf[nb.id] = [...(chatsOf[nb.id] ?? []), chat];
       }
+      if (args.mode) chat.mode = args.mode as 'tutor' | 'reference';
       const channel = args.onEvent as { id: number };
       let index = 0;
       const send = (event: unknown) =>
@@ -833,7 +840,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       const cited = items.filter((item) => text.includes(`[${item.n}]`));
       chat.turns.push({ role: 'user', text: message, sources: [] });
       chat.turns.push({ role: 'tutor', text, sources: cited });
-      return { id: chat.id, title: chat.title, created: chat.created };
+      return { id: chat.id, title: chat.title, created: chat.created, mode: chat.mode };
     };
 
     // Studio: generated items, kept in sessionStorage so they survive a reload of the page.
@@ -1002,6 +1009,10 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       const kind = args.kind as keyof ReturnType<typeof studioContent>;
       const topic = (args.topic as string | null) ?? null;
       if (kind === 'theory' && !topic) throw 'invalid_input';
+      const used =
+        (args.sourceIds as string[] | null) ??
+        nb.sources.filter((id) => !nb.excluded_sources.includes(id));
+      if (used.length === 0) throw 'no_passages';
       const requestId = args.requestId as string;
       await new Promise((resolve) => setTimeout(resolve, 80));
       while (nx?.studio?.hold && !cancelled.has(requestId)) {
@@ -1243,6 +1254,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
             goal: '',
             exam_date: null,
             sources: [],
+            excluded_sources: [],
             preferences: [],
             notes: '',
             path: `Notebooks/${args.title}`,
@@ -1257,15 +1269,22 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
           return { ...nb };
         }
         case 'list_chats':
-          return (chatsOf[args.notebookId as string] ?? []).map(({ id, title, created }) => ({
+          return (chatsOf[args.notebookId as string] ?? []).map(({ id, title, created, mode }) => ({
             id,
             title,
             created,
+            mode,
           }));
         case 'load_chat': {
           const chat = chatsOf[args.notebookId as string]?.find((c) => c.id === args.chatId);
           if (!chat) throw 'not_found';
-          return { id: chat.id, title: chat.title, turns: chat.turns };
+          return {
+            id: chat.id,
+            title: chat.title,
+            created: chat.created,
+            mode: chat.mode,
+            turns: chat.turns,
+          };
         }
         case 'delete_chat':
           chatsOf[args.notebookId as string] = (chatsOf[args.notebookId as string] ?? []).filter(

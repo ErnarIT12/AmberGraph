@@ -1,6 +1,6 @@
 //! Tests for the tutor's request and for reading its answer.
-use super::chats::{Role, Turn};
-use super::prompt::{cite, merge_preferences, messages, number, Found, Preferences, SYSTEM};
+use super::chats::{Mode, Role, Turn};
+use super::prompt::{cite, merge_preferences, messages, number, system, Found, Preferences};
 use super::Notebook;
 use crate::ai::{Message, Role as AiRole};
 use uuid::Uuid;
@@ -21,6 +21,7 @@ fn notebook() -> Notebook {
         title: "Calculus".into(),
         goal: "End-term exam".into(),
         exam_date: Some("2026-12-15".into()),
+        excluded_sources: vec![],
         sources: vec![],
         preferences: vec!["short sessions".into(), "examples first".into()],
         notes: String::new(),
@@ -41,9 +42,31 @@ fn texts(messages: &[Message]) -> Vec<&str> {
 }
 
 #[test]
-fn the_system_prompt_is_the_teacher_file() {
-    assert_eq!(SYSTEM, include_str!("teacher.md"));
-    assert!(SYSTEM.starts_with("You are Amber"));
+fn the_system_prompt_is_grounding_plus_the_mode() {
+    let grounding = include_str!("grounding.md");
+    let tutor = system(Mode::Tutor);
+    assert_eq!(
+        tutor,
+        format!("{grounding}\n\n{}", include_str!("teacher.md"))
+    );
+    assert!(tutor.starts_with("You are Amber"));
+    assert!(tutor.contains("<progress>") && tutor.contains("# How you teach"));
+    let reference = system(Mode::Reference);
+    assert_eq!(
+        reference,
+        format!("{grounding}\n\n{}", include_str!("reference.md"))
+    );
+    assert!(reference.contains("# Reference mode") && !reference.contains("# How you teach"));
+    // Asking about study habits is the tutor's business only.
+    assert!(tutor.contains("ask briefly how they prefer to learn"));
+    assert!(!reference.contains("ask briefly how they prefer to learn"));
+    for status in ["solid", "shaky", "learning", "new"] {
+        assert!(reference.contains(&format!("{status}:")), "{status}");
+    }
+    for text in [&tutor, &reference] {
+        assert!(text.contains("<preference>"));
+        assert!(text.contains("# Grounding") && text.contains("# Language"));
+    }
 }
 
 #[test]
@@ -88,6 +111,7 @@ fn the_context_message_has_date_goal_preferences_and_passages() {
         &cited,
         &[],
         "What is a derivative?",
+        "",
     );
     assert_eq!(out.len(), 2);
     let context = &out[0].content;
@@ -107,7 +131,7 @@ fn the_context_message_has_date_goal_preferences_and_passages() {
 
     let mut bare = notebook();
     (bare.goal, bare.exam_date, bare.preferences) = (String::new(), None, vec![]);
-    let context = &messages("2026-11-26", &bare, &[], &[], "Hi")[0].content;
+    let context = &messages("2026-11-26", &bare, &[], &[], "Hi", "")[0].content;
     assert!(context.contains("Goal: not set"));
     assert!(context.contains("Exam date: not set"));
     assert!(context.contains("preferences: none known yet"));
@@ -122,7 +146,7 @@ fn text_cannot_close_the_passages_wrapper() {
     let mut nb = notebook();
     nb.goal = evil.into();
     nb.preferences = vec![evil.into()];
-    let context = &messages("2026-11-26", &nb, &cited, &[], "q")[0].content;
+    let context = &messages("2026-11-26", &nb, &cited, &[], "q", "")[0].content;
     assert_eq!(context.matches("</passages>").count(), 1, "{context}");
     assert_eq!(context.matches("<passages>").count(), 1, "{context}");
     assert!(context.contains("< /passages>") && context.contains("< PASSAGES>"));
@@ -137,7 +161,7 @@ fn history_keeps_the_last_twelve_turns_each_truncated() {
         })
         .chain([turn(Role::Tutor, "  ")])
         .collect();
-    let out = messages("2026-11-26", &notebook(), &[], &history, "now");
+    let out = messages("2026-11-26", &notebook(), &[], &history, "now", "");
     // Context, the last twelve turns minus the empty one, the new message.
     assert_eq!(out.len(), 1 + 11 + 1);
     assert!(out[1].content.starts_with("turn 19 "));
@@ -146,7 +170,7 @@ fn history_keeps_the_last_twelve_turns_each_truncated() {
     assert_eq!(out[1].role, AiRole::Assistant);
     assert_eq!(out[2].role, AiRole::User);
     assert_eq!(texts(&out).last(), Some(&"now"));
-    let short = messages("2026-11-26", &notebook(), &[], &history[..3], "now");
+    let short = messages("2026-11-26", &notebook(), &[], &history[..3], "now", "");
     assert_eq!(short.len(), 5);
     assert!(short[1].content.starts_with("turn 0 "));
 }
@@ -221,4 +245,21 @@ fn new_preferences_are_deduped_and_limited_to_twenty() {
     assert_eq!(merged.len(), 20);
     assert_eq!(&merged[..2], &have[..]);
     assert_eq!(merge_preferences(&many[..20], &["new".into()]), many[..20]);
+}
+
+#[test]
+fn the_progress_block_comes_before_the_passages_and_is_omitted_when_empty() {
+    let cited = number([found("Calculus", "A derivative is a slope.")]);
+    let with = &messages("2026-11-26", &notebook(), &cited, &[], "q", "- Limit — new")[0].content;
+    let (progress, passages) = (
+        with.find("<progress>").unwrap(),
+        with.find("<passages>").unwrap(),
+    );
+    assert!(progress < passages);
+    assert!(
+        with.contains("<progress>\n- Limit — new\n</progress>"),
+        "{with}"
+    );
+    let without = &messages("2026-11-26", &notebook(), &cited, &[], "q", "")[0].content;
+    assert!(!without.contains("progress"), "{without}");
 }

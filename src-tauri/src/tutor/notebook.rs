@@ -50,6 +50,13 @@ fn parse(dir: &Path, text: &str) -> Option<Entry> {
             _ => {}
         }
     }
+    let mut excluded: Vec<Uuid> = Vec::new();
+    for id in strings(map.get("excluded_sources")) {
+        match Uuid::try_parse(&id) {
+            Ok(id) if sources.contains(&id) && !excluded.contains(&id) => excluded.push(id),
+            _ => {}
+        }
+    }
     Some(Entry {
         notebook: Notebook {
             id,
@@ -61,6 +68,7 @@ fn parse(dir: &Path, text: &str) -> Option<Entry> {
                 .map(|d| d.trim().to_owned())
                 .filter(|d| calendar::is_date(d)),
             sources,
+            excluded_sources: excluded,
             preferences: strings(map.get("preferences")),
             notes: body.replace("\r\n", "\n").trim().to_owned(),
             path: format!("{DIR}/{}", dir.file_name()?.to_str()?),
@@ -135,6 +143,15 @@ fn render(mut header: Mapping, nb: &Notebook) -> Result<String> {
         key("sources"),
         list(nb.sources.iter().map(ToString::to_string).collect()),
     );
+    header.insert(
+        key("excluded_sources"),
+        list(
+            nb.excluded_sources
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+        ),
+    );
     header.insert(key("preferences"), list(nb.preferences.clone()));
     let yaml =
         serde_yaml_ng::to_string(&Value::Mapping(header)).map_err(|_| crate::library::Error::Io)?;
@@ -195,6 +212,20 @@ fn apply(nb: &mut Notebook, patch: NotebookPatch) -> Result<()> {
                 next.sources.push(id);
             }
         }
+        let kept = next.sources.clone();
+        next.excluded_sources.retain(|id| kept.contains(id));
+    }
+    if let Some(excluded) = patch.excluded_sources {
+        let mut unique: Vec<Uuid> = Vec::new();
+        for id in excluded {
+            if !next.sources.contains(&id) {
+                return invalid();
+            }
+            if !unique.contains(&id) {
+                unique.push(id);
+            }
+        }
+        next.excluded_sources = unique;
     }
     if let Some(items) = patch.preferences {
         next.preferences = dedupe(&items);
@@ -214,6 +245,29 @@ fn apply(nb: &mut Notebook, patch: NotebookPatch) -> Result<()> {
     }
     *nb = next;
     Ok(())
+}
+
+/// The sources a request may search: `chosen` (which must belong to the notebook), or the
+/// notebook's sources without the excluded ones.
+pub(super) fn active_sources(nb: &Notebook, chosen: Option<&[Uuid]>) -> Result<Vec<Uuid>> {
+    match chosen {
+        None => Ok(nb
+            .sources
+            .iter()
+            .filter(|id| !nb.excluded_sources.contains(id))
+            .copied()
+            .collect()),
+        Some(ids) if ids.iter().all(|id| nb.sources.contains(id)) => {
+            let mut out: Vec<Uuid> = Vec::new();
+            for id in ids {
+                if !out.contains(id) {
+                    out.push(*id);
+                }
+            }
+            Ok(out)
+        }
+        Some(_) => invalid(),
+    }
 }
 
 /// Lower-cased names in `root`, except `skip`, for numbering colliding folders.
@@ -236,6 +290,7 @@ pub fn create(vault: &Path, title: &str) -> Result<Notebook> {
         goal: String::new(),
         exam_date: None,
         sources: vec![],
+        excluded_sources: vec![],
         preferences: vec![],
         notes: String::new(),
         path: String::new(),

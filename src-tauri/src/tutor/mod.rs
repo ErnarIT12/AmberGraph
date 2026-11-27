@@ -4,6 +4,7 @@
 mod calendar;
 pub mod chats;
 pub mod notebook;
+mod progress;
 mod prompt;
 pub mod send;
 pub mod studio;
@@ -11,6 +12,8 @@ pub mod studio;
 mod tests_chats;
 #[cfg(test)]
 mod tests_notebook;
+#[cfg(test)]
+mod tests_progress;
 #[cfg(test)]
 mod tests_prompt;
 #[cfg(test)]
@@ -94,6 +97,8 @@ pub struct Notebook {
     pub exam_date: Option<String>,
     /// Library document ids.
     pub sources: Vec<Uuid>,
+    /// Sources (a subset of `sources`) the tutor skips by default.
+    pub excluded_sources: Vec<Uuid>,
     /// What the tutor learned about how the student likes to study.
     pub preferences: Vec<String>,
     /// Markdown body of the file.
@@ -110,6 +115,7 @@ pub struct NotebookPatch {
     #[serde(default, deserialize_with = "present")]
     pub exam_date: Option<Option<String>>,
     pub sources: Option<Vec<Uuid>>,
+    pub excluded_sources: Option<Vec<Uuid>>,
     pub preferences: Option<Vec<String>>,
     pub notes: Option<String>,
 }

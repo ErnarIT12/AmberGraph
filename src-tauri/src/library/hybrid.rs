@@ -9,7 +9,7 @@ use std::collections::HashMap;
 const POOL: usize = 50;
 /// Reciprocal rank fusion constant.
 const RRF_K: f32 = 60.0;
-const MAX_QUERY: usize = 2048;
+pub(crate) const MAX_QUERY: usize = 2048;
 pub(super) const MAX_LIMIT: usize = 50;
 const MAX_DOCUMENTS: usize = 500;
 
