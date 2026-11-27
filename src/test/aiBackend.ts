@@ -54,6 +54,8 @@ export function fakeAiBackend(options: FakeAiOptions = {}) {
   const baseUrls: Record<string, string> = {};
   const calls: FakeAiCall[] = [];
 
+  const defaultBase = (id: string) =>
+    id === 'lmstudio' ? 'http://localhost:1234/v1' : 'http://localhost:11434/v1';
   const info = (id: string): ProviderInfo => {
     const kind = KINDS[id] ?? 'api_key';
     return {
@@ -61,11 +63,11 @@ export function fakeAiBackend(options: FakeAiOptions = {}) {
       name: id,
       kind,
       protocol: id === 'anthropic' ? 'anthropic' : 'openai_compatible',
-      default_base_url: 'http://localhost:11434/v1',
+      default_base_url: defaultBase(id),
       key_url: `https://keys.example/${id}`,
       key_required: kind === 'api_key',
       has_key: kind === 'api_key' && connected.has(id),
-      base_url: baseUrls[id] ?? 'http://localhost:11434/v1',
+      base_url: baseUrls[id] ?? defaultBase(id),
       enabled: connected.has(id),
     };
   };

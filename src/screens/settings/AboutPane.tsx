@@ -28,7 +28,7 @@ export function AboutPane() {
   return (
     <SettingsPane title={t('settings.sections.about')}>
       <Card className="flex items-center gap-5 p-6">
-        <Logo size={72} />
+        <Logo variant="icon" size={96} />
         <div>
           <p className="text-title2 text-fg">{t('app.title')}</p>
           <p className="text-body text-fg-muted">{t('app.tagline')}</p>

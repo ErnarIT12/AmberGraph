@@ -222,16 +222,18 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         name: claudeNames[model] ?? model,
         recommended: id === 'anthropic',
       }));
+    const defaultBase = (id: string) =>
+      id === 'lmstudio' ? 'http://localhost:1234/v1' : 'http://localhost:11434/v1';
     const aiInfo = ([id, name, kind]: (typeof aiProviders)[number]) => ({
       id,
       name,
       kind,
       protocol: id === 'anthropic' ? 'anthropic' : 'openai_compatible',
-      default_base_url: 'http://localhost:11434/v1',
+      default_base_url: defaultBase(id),
       key_url: `https://keys.example/${id}`,
       key_required: kind === 'api_key',
       has_key: kind === 'api_key' && aiConnected.has(id),
-      base_url: aiBases[id] ?? 'http://localhost:11434/v1',
+      base_url: aiBases[id] ?? defaultBase(id),
       enabled: aiConnected.has(id),
     });
     const aiStream = async (args: Record<string, unknown>) => {

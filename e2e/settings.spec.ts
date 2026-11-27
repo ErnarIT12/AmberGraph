@@ -70,3 +70,9 @@ test('there is one section list and Back returns to where Settings was opened fr
   await back(page).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Library');
 });
+
+test('each local provider shows its own default address', async ({ page }) => {
+  await openAiModels(page);
+  await expect(row(page, 'Ollama').getByRole('textbox')).toHaveValue('http://localhost:11434/v1');
+  await expect(row(page, 'LM Studio').getByRole('textbox')).toHaveValue('http://localhost:1234/v1');
+});

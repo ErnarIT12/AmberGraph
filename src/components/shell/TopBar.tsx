@@ -16,7 +16,7 @@ function HomeBar() {
     <>
       <div className="flex shrink-0 items-center gap-2">
         <span aria-hidden="true" className="flex">
-          <Logo size={26} />
+          <Logo variant="mark" />
         </span>
         <span className="hidden text-title3 text-fg sm:inline">{t('app.title')}</span>
       </div>

@@ -21,7 +21,7 @@ export function NotebookHeader({ notebook }: { notebook: Notebook }) {
           onClick={close}
         />
         <span aria-hidden="true" className="flex shrink-0">
-          <Logo size={24} />
+          <Logo variant="mark" />
         </span>
         <h1 className="min-w-0 flex-1 truncate text-title2 text-fg">{notebook.title}</h1>
         <NavButtons only={['graph', 'settings']} />
