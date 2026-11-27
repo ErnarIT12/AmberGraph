@@ -64,12 +64,6 @@
         },
         {
           "url": "https://www.youtube.com/*"
-        },
-        {
-          "url": "https://youtube.com/*"
-        },
-        {
-          "url": "https://youtu.be/*"
         }
       ]
     }
