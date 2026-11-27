@@ -16,6 +16,7 @@ mod rtf;
 mod scan;
 mod search;
 pub mod semantic;
+mod table;
 #[cfg(test)]
 pub(crate) mod tests;
 mod vectors;
