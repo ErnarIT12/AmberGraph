@@ -1,15 +1,11 @@
-import { ChevronLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ToolbarActions } from '@/components/shell/ToolbarSlot';
-import { ToolbarButton } from '@/components/shell/ToolbarButton';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { cn } from '@/lib/cn';
 import type { Notebook } from '@/lib/api/notebooks';
-import { useNotebooksStore } from '@/store/notebooks';
 import { useStudioStore } from '@/store/studio';
 import { ChatPane } from './ChatPane';
-import { GoalBar } from './GoalBar';
+import { NotebookHeader } from './NotebookHeader';
 import { NotesView } from './NotesView';
 import { SourcesPane } from './SourcesPane';
 import { StudioPane } from './StudioPane';
@@ -21,7 +17,6 @@ import { ItemView } from './studio/ItemView';
  */
 export function NotebookView({ notebook }: { notebook: Notebook }) {
   const { t } = useTranslation();
-  const close = useNotebooksStore((s) => s.close);
   const notesOpen = useStudioStore((s) => s.notesOpen);
   const itemOpen = useStudioStore((s) => s.item !== null) || notesOpen;
   const sheetOpen = useStudioStore((s) => s.sheet !== null);
@@ -46,19 +41,8 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
     return () => useStudioStore.getState().leave();
   }, [notebookId]);
   return (
-    <div className="flex h-full flex-col pt-(--toolbar-h)">
-      <ToolbarActions>
-        <ToolbarButton
-          onClick={close}
-          icon={<ChevronLeft size={14} strokeWidth={1.8} aria-hidden="true" />}
-        >
-          {t('notebooks.back')}
-        </ToolbarButton>
-      </ToolbarActions>
-      <header className="shrink-0 px-(--gutter) pb-2 pt-2">
-        <h1 className="truncate text-title2 text-fg">{notebook.title}</h1>
-      </header>
-      <GoalBar notebook={notebook} />
+    <div className="flex h-full flex-col">
+      <NotebookHeader notebook={notebook} />
       <div className="@container flex min-h-0 flex-1 flex-col border-t-[0.5px] border-border-subtle">
         <div className="flex shrink-0 justify-center border-b-[0.5px] border-border-subtle py-2 @min-[860px]:hidden">
           <SegmentedControl

@@ -13,7 +13,8 @@
     "review": "Қайталау",
     "graph": "Граф",
     "settings": "Баптаулар",
-    "notebooks": "Дәптерлер"
+    "notebooks": "Дәптерлер",
+    "back": "Артқа"
   },
   "languages": {
     "en": "English",
@@ -30,14 +31,7 @@
     "dark": "Қараңғы",
     "system": "Автоматты"
   },
-  "sidebar": {
-    "label": "Бүйір тақта",
-    "nav": "Негізгі навигация"
-  },
   "header": {
-    "sidebar": {
-      "toggle": "Бүйір тақтаны көрсету немесе жасыру"
-    },
     "palette": {
       "open": "Пәрмендер палитрасын ашу",
       "label": "Пәрмендер"
@@ -764,7 +758,10 @@
       "downloading": "Іздеу моделін жүктеу",
       "downloadingPercent": "Модель жүктелуде {{percent}}%",
       "indexing": "Дереккөздерді индекстеу",
-      "indexingCount": "Индекстеу {{done}}/{{total}}"
+      "indexingCount": "Индекстеу {{done}}/{{total}}",
+      "label": "Дәптерлерден іздеу",
+      "placeholder": "Дәптерлерден іздеу",
+      "clear": "Іздеуді тазалау"
     },
     "item": {
       "sources": "Дереккөздер",

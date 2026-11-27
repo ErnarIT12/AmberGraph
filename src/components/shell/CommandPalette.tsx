@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Command } from 'cmdk';
-import { Languages, NotebookPen, PanelLeft, SunMoon } from 'lucide-react';
+import { Languages, NotebookPen, SunMoon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Dialog, DialogContent } from '@/components/ui/Dialog';
 import { Shortcut } from '@/components/ui/Kbd';
@@ -9,7 +9,7 @@ import { modKeyLabel } from '@/lib/platform';
 import { ROUTES, useAppStore } from '@/store/app';
 import { useNotebooksStore } from '@/store/notebooks';
 import { useThemeStore } from '@/store/theme';
-import { NAV_ICONS } from './Sidebar';
+import { NAV_ICONS } from './navIcons';
 
 const ITEM =
   'flex h-9 cursor-default select-none items-center gap-3 rounded-control px-3 text-body text-fg data-[selected=true]:bg-active';
@@ -47,7 +47,6 @@ export function CommandPalette() {
   const setOpen = useAppStore((s) => s.setPaletteOpen);
   const navigate = useAppStore((s) => s.navigate);
   const setLanguage = useAppStore((s) => s.setLanguage);
-  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const resolved = useThemeStore((s) => s.resolved);
   const setMode = useThemeStore((s) => s.setMode);
   const mod = modKeyLabel();
@@ -123,15 +122,6 @@ export function CommandPalette() {
                 onSelect={run(() => setMode(resolved === 'dark' ? 'light' : 'dark'))}
               >
                 {t('palette.theme.toggle')}
-              </Item>
-              <Item
-                value="view-sidebar"
-                keywords={[t('header.sidebar.toggle')]}
-                icon={<PanelLeft {...icon} />}
-                onSelect={run(toggleSidebar)}
-                trailing={<Shortcut keys={[mod, '\\']} />}
-              >
-                {t('header.sidebar.toggle')}
               </Item>
             </Command.Group>
           </Command.List>

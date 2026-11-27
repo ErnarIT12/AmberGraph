@@ -13,7 +13,8 @@
     "review": "Review",
     "graph": "Graph",
     "settings": "Settings",
-    "notebooks": "Notebooks"
+    "notebooks": "Notebooks",
+    "back": "Back"
   },
   "languages": {
     "en": "English",
@@ -30,14 +31,7 @@
     "dark": "Dark",
     "system": "Auto"
   },
-  "sidebar": {
-    "label": "Sidebar",
-    "nav": "Main navigation"
-  },
   "header": {
-    "sidebar": {
-      "toggle": "Toggle sidebar"
-    },
     "palette": {
       "open": "Open command palette",
       "label": "Commands"
@@ -764,7 +758,10 @@
       "downloading": "Downloading the search model",
       "downloadingPercent": "Downloading model {{percent}}%",
       "indexing": "Indexing your sources",
-      "indexingCount": "Indexing {{done}}/{{total}}"
+      "indexingCount": "Indexing {{done}}/{{total}}",
+      "label": "Search notebooks",
+      "placeholder": "Search notebooks",
+      "clear": "Clear search"
     },
     "item": {
       "sources": "Sources",

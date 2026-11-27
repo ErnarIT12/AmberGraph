@@ -7,7 +7,7 @@ import { useThemeStore } from '@/store/theme';
 
 afterEach(() => {
   act(() => {
-    useAppStore.setState({ route: 'today', settingsSection: 'general', sidebarOpen: true });
+    useAppStore.setState({ route: 'today', settingsSection: 'general' });
     useThemeStore.getState().setMode('system');
   });
 });

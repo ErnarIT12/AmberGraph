@@ -58,6 +58,8 @@ interface NotebooksState {
   unavailable: boolean;
   /** The new-notebook sheet is open. */
   creating: boolean;
+  /** What the home search field filters notebooks by. */
+  query: string;
   openId: string | null;
   chats: ChatSummary[];
   /** Null is a chat that does not exist yet: the next message creates it. */
@@ -73,6 +75,7 @@ interface NotebooksState {
   mode: ChatMode;
   setMode: (mode: ChatMode) => void;
   setCreating: (creating: boolean) => void;
+  setQuery: (query: string) => void;
   load: () => Promise<void>;
   create: (title: string, goal?: string, examDate?: string | null) => Promise<Notebook | null>;
   /** Switches sources on or off at once; reverts and returns an i18n key if it fails. */
@@ -131,6 +134,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     error: null,
     unavailable: false,
     creating: false,
+    query: '',
     openId: null,
     chats: [],
     chatId: null,
@@ -144,6 +148,8 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     setMode: (mode) => set({ mode }),
 
     setCreating: (creating) => set({ creating, unavailable: false }),
+
+    setQuery: (query) => set({ query }),
 
     load: async () => {
       try {

@@ -13,7 +13,8 @@
     "review": "Повторение",
     "graph": "Граф",
     "settings": "Настройки",
-    "notebooks": "Блокноты"
+    "notebooks": "Блокноты",
+    "back": "Назад"
   },
   "languages": {
     "en": "English",
@@ -30,14 +31,7 @@
     "dark": "Тёмная",
     "system": "Авто"
   },
-  "sidebar": {
-    "label": "Боковая панель",
-    "nav": "Основная навигация"
-  },
   "header": {
-    "sidebar": {
-      "toggle": "Показать или скрыть боковую панель"
-    },
     "palette": {
       "open": "Открыть палитру команд",
       "label": "Команды"
@@ -804,7 +798,10 @@
       "downloading": "Загрузка модели поиска",
       "downloadingPercent": "Загрузка модели {{percent}}%",
       "indexing": "Индексация источников",
-      "indexingCount": "Индексация {{done}}/{{total}}"
+      "indexingCount": "Индексация {{done}}/{{total}}",
+      "label": "Поиск по блокнотам",
+      "placeholder": "Поиск по блокнотам",
+      "clear": "Очистить поиск"
     },
     "item": {
       "sources": "Источники",

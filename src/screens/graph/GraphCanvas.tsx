@@ -221,7 +221,7 @@ export function GraphCanvas({
       className="relative h-full bg-panel bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-size-[24px_24px]"
       onKeyDown={onKeyDown}
     >
-      <div className="absolute inset-0 pt-(--toolbar-h)">
+      <div className="absolute inset-0">
         <div
           ref={stage}
           tabIndex={-1}
@@ -258,7 +258,7 @@ export function GraphCanvas({
         </div>
       </div>
       {notices && (
-        <div className="absolute left-4 top-[calc(var(--toolbar-h)+0.5rem)] max-w-72">
+        <div className="absolute left-4 top-4 max-w-72">
           {notices}
         </div>
       )}

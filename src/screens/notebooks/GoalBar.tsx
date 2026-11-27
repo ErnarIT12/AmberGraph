@@ -74,7 +74,7 @@ export function GoalBar({ notebook }: { notebook: Notebook }) {
   const prefs = notebook.preferences;
 
   return (
-    <div className="px-(--gutter) pb-3">
+    <div className="pl-14">
       <div className="flex min-h-7 flex-wrap items-center gap-x-5 gap-y-1">
         <Editable
           value={notebook.goal}

@@ -88,7 +88,7 @@ export function ConceptPanel({
       ref={root}
       tabIndex={-1}
       aria-label={t('graph.panel.label')}
-      className="glass absolute bottom-4 right-4 top-[calc(var(--toolbar-h)+0.5rem)] flex w-70 min-[1100px]:w-80 flex-col gap-4 overflow-y-auto rounded-panel p-4 outline-none"
+      className="glass absolute bottom-4 right-4 top-4 flex w-70 min-[1100px]:w-80 flex-col gap-4 overflow-y-auto rounded-panel p-4 outline-none"
     >
       <header className="flex items-start gap-2">
         <h2 className="min-w-0 flex-1 wrap-break-word text-title3 text-fg">{concept.title}</h2>

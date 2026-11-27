@@ -2,16 +2,13 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/cn';
-import { useAppStore, type Route } from '@/store/app';
+import { useAppStore } from '@/store/app';
+import { useNotebooksStore } from '@/store/notebooks';
 import { CommandPalette } from './CommandPalette';
-import { Sidebar } from './Sidebar';
-import { Toolbar } from './Toolbar';
 import { ToolbarSlotProvider } from './ToolbarSlot';
+import { TopBar } from './TopBar';
 
-/** Screens made of cards sit on the grouped background; the rest on plain content. */
-const GROUPED_ROUTES: readonly Route[] = ['today', 'settings'];
-
-/** Global shortcuts: Ctrl/Cmd+K palette, Ctrl/Cmd+\ sidebar, Ctrl/Cmd+, Settings. */
+/** Global shortcuts: Ctrl/Cmd+K palette, Ctrl/Cmd+, Settings. */
 function useShellShortcuts() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -20,9 +17,6 @@ function useShellShortcuts() {
       if (event.key.toLowerCase() === 'k') {
         event.preventDefault();
         state.setPaletteOpen(!state.paletteOpen);
-      } else if (event.key === '\\') {
-        event.preventDefault();
-        state.toggleSidebar();
       } else if (event.key === ',') {
         event.preventDefault();
         state.openSettings();
@@ -33,11 +27,15 @@ function useShellShortcuts() {
   }, []);
 }
 
-/** Desktop shell: floating glass sidebar and a solid content pane under a floating toolbar. */
+/**
+ * Desktop shell: a top bar over one solid pane. An open notebook brings its own header and
+ * floating panels, so it gets neither the bar nor the pane.
+ */
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   useShellShortcuts();
   const route = useAppStore((s) => s.route);
+  const inNotebook = useNotebooksStore((s) => s.openId !== null) && route === 'notebooks';
   const [slot, setSlot] = useState<HTMLElement | null>(null);
 
   return (
@@ -53,21 +51,24 @@ export function AppShell({ children }: { children: ReactNode }) {
         >
           {t('shell.skip')}
         </a>
-        <div className="flex h-full gap-(--shell-gap) p-(--shell-gap) text-fg">
-          <Sidebar />
-          <div
+        <div className="flex h-full flex-col text-fg">
+          {!inNotebook && <TopBar slotRef={setSlot} />}
+          <main
+            id="main"
+            key={route}
+            tabIndex={-1}
             className={cn(
-              'relative min-w-0 flex-1 overflow-hidden rounded-card border-[0.5px] border-border-subtle bg-(--pane-bg) shadow-pane',
-              GROUPED_ROUTES.includes(route)
+              'relative min-h-0 flex-1 outline-none',
+              inNotebook
+                ? ''
+                : 'mx-(--shell-gap) mb-(--shell-gap) overflow-hidden rounded-card border-[0.5px] border-border-subtle bg-(--pane-bg) shadow-pane',
+              route === 'settings'
                 ? '[--pane-bg:var(--bg-grouped)]'
                 : '[--pane-bg:var(--bg-panel)]',
             )}
           >
-            <Toolbar slotRef={setSlot} />
-            <main id="main" key={route} tabIndex={-1} className="absolute inset-0 outline-none">
-              {children}
-            </main>
-          </div>
+            {children}
+          </main>
         </div>
         <CommandPalette />
       </ToolbarSlotProvider>
