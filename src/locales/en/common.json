@@ -726,7 +726,8 @@
       "indexingCount": "Indexing {{done}}/{{total}}",
       "label": "Search notebooks",
       "placeholder": "Search notebooks",
-      "clear": "Clear search"
+      "clear": "Clear search",
+      "empty": "No notebooks match “{{query}}”"
     },
     "item": {
       "sources": "Sources",
@@ -804,6 +805,9 @@
       "discardQuestion": "Discard your changes?",
       "keepEditing": "Keep editing",
       "discard": "Discard"
+    },
+    "recent": {
+      "title": "Recent chats"
     }
   },
   "shell": {
