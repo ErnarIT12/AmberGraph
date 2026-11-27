@@ -316,3 +316,15 @@ test('closing a sheet or the palette returns focus to what opened it', async ({ 
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(composer).toBeFocused();
 });
+
+test('in a narrow window Studio is reached through the Chat | Studio switch', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await openNotebook(page);
+  await expect(studio(page)).toBeHidden();
+  const panes = page.getByRole('radiogroup', { name: 'Chat or Studio' });
+  await panes.getByRole('radio', { name: 'Studio' }).click();
+  await expect(studio(page).getByRole('button', { name: /^Quiz/ })).toBeVisible();
+  await generate(page, 'Quiz', 'New quiz');
+  // The new item opens in place of the chat.
+  await expect(studio(page)).toBeHidden();
+});

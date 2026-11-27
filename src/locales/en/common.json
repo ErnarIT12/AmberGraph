@@ -777,6 +777,7 @@
         "ask": "Ask the tutor about today",
         "askText": "Help me with today's part of my study plan: {{focus}}. Tasks: {{tasks}}"
       }
-    }
+    },
+    "panes": "Chat or Studio"
   }
 }
