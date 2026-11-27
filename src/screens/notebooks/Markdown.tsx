@@ -24,6 +24,8 @@ function renderInline(nodes: Inline[], sources: Source[]): ReactNode[] {
             {node.text}
           </code>
         );
+      case 'math':
+        return <code key={index}>{node.text}</code>;
       case 'cite':
         return (
           <Fragment key={index}>
@@ -91,6 +93,10 @@ export function Markdown({
                 <code>{block.text}</code>
               </pre>
             );
+          case 'math':
+            return <pre key={index}>{block.text}</pre>;
+          case 'table':
+            return null;
           case 'list': {
             const List = block.ordered ? 'ol' : 'ul';
             return (
