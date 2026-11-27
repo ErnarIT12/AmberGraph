@@ -1,19 +1,140 @@
 import './logo.css';
 import { useSvgIds } from './useSvgIds';
+import { useThemeStore } from '../../store/theme';
+
+export type LogoVariant = 'mark' | 'icon';
 
 interface LogoProps {
-  /** Rendered width and height in px. Use 64 to 160 for the full logo. */
+  /** Rendered width and height in px. Mark: 20 to 32 (default 24). Icon: 64 to 160 (default 112). */
   size?: number;
+  /** "mark" is the minimal outline for headers; "icon" is the full app icon. */
+  variant?: LogoVariant;
   className?: string;
 }
 
-/**
- * The full animated Amber logo (assets/brand/amber-logo-animated.svg).
- * About pane only.
- * Animations are scoped under .amber-logo and switched off by prefers-reduced-motion.
- */
-export function Logo({ size = 112, className }: LogoProps) {
+/** Gradient stops per face of the icon: [top-left, mid-left, top-middle, right-top, bottom-right, front]. */
+const FACES = [
+  { name: 'tl', points: '84,60 126,48 98,76 62,82', box: [62, 50, 126, 82] },
+  { name: 'ml', points: '62,82 98,76 101,108 50,114', box: [50, 80, 104, 114] },
+  { name: 'tm', points: '126,48 176,72 175,110 149,129 101,108 98,76', box: [100, 50, 176, 128] },
+  { name: 'rt', points: '176,72 194,146 175,110', box: [175, 72, 194, 146] },
+  { name: 'br', points: '175,110 194,146 166,178 149,129', box: [149, 112, 190, 178] },
+  { name: 'fr', points: '50,114 101,108 149,129 166,178 108,192 64,162', box: [60, 110, 160, 192] },
+] as const;
+
+type Stops = readonly (readonly [number, string])[];
+
+const LIGHT_STOPS: Record<string, Stops> = {
+  tl: [
+    [0, '#FEF9C3'],
+    [100, '#FDE68A'],
+  ],
+  ml: [
+    [0, '#FDE68A'],
+    [100, '#FCD34D'],
+  ],
+  tm: [
+    [0, '#FEF3C7'],
+    [55, '#FDE047'],
+    [100, '#FBBF24'],
+  ],
+  rt: [
+    [0, '#F59E0B'],
+    [100, '#D97706'],
+  ],
+  br: [
+    [0, '#FBBF24'],
+    [100, '#EAB308'],
+  ],
+  fr: [
+    [0, '#FCD34D'],
+    [55, '#F59E0B'],
+    [100, '#D97706'],
+  ],
+};
+
+const DARK_STOPS: Record<string, Stops> = {
+  tl: [
+    [0, '#FEF3C7'],
+    [100, '#FCD34D'],
+  ],
+  ml: [
+    [0, '#FDE68A'],
+    [100, '#F59E0B'],
+  ],
+  tm: [
+    [0, '#FEF08A'],
+    [100, '#F59E0B'],
+  ],
+  rt: [
+    [0, '#D97706'],
+    [100, '#92400E'],
+  ],
+  br: [
+    [0, '#F59E0B'],
+    [100, '#B45309'],
+  ],
+  fr: [
+    [0, '#FBBF24'],
+    [100, '#B45309'],
+  ],
+};
+
+/** Edges inside the polyhedron, shared by mark and icon. */
+const INNER_EDGES: readonly (readonly [number, number, number, number])[] = [
+  [126, 48, 98, 76],
+  [62, 82, 98, 76],
+  [98, 76, 101, 108],
+  [50, 114, 101, 108],
+  [101, 108, 149, 129],
+  [176, 72, 175, 110],
+  [175, 110, 149, 129],
+  [175, 110, 194, 146],
+  [149, 129, 166, 178],
+];
+
+const ICON_OUTLINE = '126,48 176,72 194,146 166,178 108,192 64,162 50,114 62,82 84,60';
+
+function Mark({ size, className }: { size: number; className?: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 240 240"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label="Amber"
+      className={className ? `amber-mark ${className}` : 'amber-mark'}
+    >
+      <polygon className="amber-mark-face" points="126,40 182,68 180,112 152,132 98,108 94,72" />
+      <polygon className="amber-mark-face-soft" points="80,54 126,40 94,72 56,78" />
+      <g className="amber-mark-ink" strokeWidth={size < 48 ? 7 : 5.5} strokeLinecap="round">
+        <line x1="126" y1="40" x2="94" y2="72" />
+        <line x1="56" y1="78" x2="94" y2="72" />
+        <line x1="94" y1="72" x2="98" y2="108" />
+        <line x1="42" y1="116" x2="98" y2="108" />
+        <line x1="98" y1="108" x2="152" y2="132" />
+        <line x1="182" y1="68" x2="180" y2="112" />
+        <line x1="180" y1="112" x2="152" y2="132" />
+        <line x1="180" y1="112" x2="202" y2="152" />
+        <line x1="152" y1="132" x2="170" y2="188" />
+      </g>
+      <polygon
+        className="amber-mark-outline"
+        points="126,40 182,68 202,152 170,188 106,204 58,170 42,116 56,78 80,54"
+        strokeWidth={size < 48 ? 10 : 8.5}
+        strokeLinejoin="round"
+      />
+      <circle className="amber-mark-node" cx="98" cy="108" r={size < 48 ? 9 : 7.5} />
+      <circle className="amber-mark-node" cx="152" cy="132" r={size < 48 ? 9 : 7.5} />
+    </svg>
+  );
+}
+
+function Icon({ size, className, dark }: { size: number; className?: string; dark: boolean }) {
   const { id, url } = useSvgIds('amb');
+  const stops = dark ? DARK_STOPS : LIGHT_STOPS;
   return (
     <svg
       width={size}
@@ -27,327 +148,98 @@ export function Logo({ size = 112, className }: LogoProps) {
     >
       <defs>
         <linearGradient
-          id={id('Rim')}
-          x1="18"
-          y1="10"
-          x2="222"
-          y2="230"
+          id={id('bg')}
+          x1="20"
+          y1="12"
+          x2="220"
+          y2="228"
           gradientUnits="userSpaceOnUse"
         >
-          <stop offset="0%" stopColor="#ff9e00" stopOpacity="0.65" />
-          <stop offset="34%" stopColor="#525866" stopOpacity="0.35" />
-          <stop offset="72%" stopColor="#181a20" stopOpacity="0.92" />
-          <stop offset="100%" stopColor="#272930" stopOpacity="0.7" />
+          <stop offset="0%" stopColor={dark ? '#1E2026' : '#FFFFFF'} />
+          <stop offset="100%" stopColor={dark ? '#131418' : '#F6F2E7'} />
         </linearGradient>
-        <radialGradient id={id('Tile')} cx="46%" cy="32%" r="76%">
-          <stop offset="0%" stopColor="#1c1d22" />
-          <stop offset="55%" stopColor="#121317" />
-          <stop offset="100%" stopColor="#090a0c" />
-        </radialGradient>
-        <radialGradient id={id('Subsurface')} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#ffd166" stopOpacity="1" />
-          <stop offset="36%" stopColor="#ff7b00" stopOpacity="0.92" />
-          <stop offset="72%" stopColor="#d00000" stopOpacity="0.45" />
-          <stop offset="100%" stopColor="#d00000" stopOpacity="0" />
-        </radialGradient>
-        <radialGradient id={id('Halo')} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#ff7b00" stopOpacity="0.3" />
-          <stop offset="58%" stopColor="#d00000" stopOpacity="0.08" />
-          <stop offset="100%" stopColor="#090a0c" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient
-          id={id('Apex')}
-          x1="82"
-          y1="34"
-          x2="146"
-          y2="92"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#ffd166" stopOpacity="0.95" />
-          <stop offset="55%" stopColor="#9ca3af" stopOpacity="0.86" />
-          <stop offset="100%" stopColor="#4b5563" stopOpacity="0.72" />
-        </linearGradient>
-        <linearGradient
-          id={id('RightTop')}
-          x1="122"
-          y1="34"
-          x2="182"
-          y2="118"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#9ca3af" stopOpacity="0.85" />
-          <stop offset="100%" stopColor="#272930" stopOpacity="0.82" />
-        </linearGradient>
-        <linearGradient
-          id={id('LeftFlank')}
-          x1="58"
-          y1="62"
-          x2="106"
-          y2="144"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#9ca3af" stopOpacity="0.88" />
-          <stop offset="55%" stopColor="#4b5563" stopOpacity="0.74" />
-          <stop offset="100%" stopColor="#18191e" stopOpacity="0.88" />
-        </linearGradient>
-        <linearGradient
-          id={id('Heart')}
-          x1="94"
-          y1="74"
-          x2="148"
-          y2="158"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#ffd166" stopOpacity="0.45" />
-          <stop offset="48%" stopColor="#4b5563" stopOpacity="0.34" />
-          <stop offset="100%" stopColor="#18191e" stopOpacity="0.72" />
-        </linearGradient>
-        <linearGradient
-          id={id('RightFlank')}
-          x1="142"
-          y1="92"
-          x2="182"
-          y2="176"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#4b5563" stopOpacity="0.78" />
-          <stop offset="100%" stopColor="#0d0e11" stopOpacity="0.94" />
-        </linearGradient>
-        <linearGradient
-          id={id('BotLeft')}
-          x1="76"
-          y1="138"
-          x2="116"
-          y2="204"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#272930" stopOpacity="0.82" />
-          <stop offset="100%" stopColor="#0d0e11" stopOpacity="0.96" />
-        </linearGradient>
-        <linearGradient
-          id={id('BotRight')}
-          x1="116"
-          y1="146"
-          x2="158"
-          y2="204"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#18191e" stopOpacity="0.9" />
-          <stop offset="100%" stopColor="#0d0e11" stopOpacity="0.98" />
-        </linearGradient>
-        <linearGradient id={id('SweepGrad')} x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0" />
-          <stop offset="50%" stopColor="#ffd166" stopOpacity="0.62" />
-          <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
-        </linearGradient>
-        <clipPath id={id('Squircle')}>
-          <rect x="10" y="10" width="220" height="220" rx="48" />
-        </clipPath>
-        <clipPath id={id('GemClip')}>
-          <polygon points="122,34 166,64 182,118 158,176 116,204 76,174 58,116 82,62" />
-        </clipPath>
-        <filter id={id('Shadow')} x="-25%" y="-20%" width="150%" height="155%">
-          <feDropShadow dx="0" dy="12" stdDeviation="9" floodColor="#050507" floodOpacity="0.82" />
-        </filter>
-        <filter id={id('Blur')} x="-50%" y="-50%" width="200%" height="200%">
-          <feGaussianBlur stdDeviation="8.5" />
-        </filter>
-        <filter id={id('Glow')} x="-45%" y="-45%" width="190%" height="190%">
-          <feGaussianBlur stdDeviation="2.6" result="blur" />
-          <feMerge>
-            <feMergeNode in="blur" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
+        {FACES.map(({ name, box }) => (
+          <linearGradient
+            key={name}
+            id={id(name)}
+            x1={box[0]}
+            y1={box[1]}
+            x2={box[2]}
+            y2={box[3]}
+            gradientUnits="userSpaceOnUse"
+          >
+            {stops[name].map(([offset, color]) => (
+              <stop key={offset} offset={`${offset}%`} stopColor={color} />
+            ))}
+          </linearGradient>
+        ))}
       </defs>
-
       <rect
-        x="5"
-        y="5"
-        width="230"
-        height="230"
+        x="8"
+        y="8"
+        width="224"
+        height="224"
         rx="52"
-        fill="#141519"
-        stroke={url('Rim')}
+        fill={url('bg')}
+        stroke={dark ? '#343842' : '#E7E5DC'}
         strokeWidth="2"
       />
-      <g clipPath={url('Squircle')}>
-        <rect x="10" y="10" width="220" height="220" fill={url('Tile')} />
-        <circle cx="120" cy="122" r="96" fill={url('Halo')} />
-        <g className="amb-astrolabe">
-          <circle
-            cx="120"
-            cy="122"
-            r="88"
-            stroke="#ff9e00"
-            strokeOpacity="0.16"
-            strokeWidth="0.9"
-            strokeDasharray="36 22 6 22"
+      <g className="amber-logo-float">
+        {FACES.map(({ name, points }) => (
+          <polygon key={name} points={points} fill={url(name)} />
+        ))}
+        {!dark && (
+          <polygon
+            className="amber-logo-sheen"
+            points="126,48 176,72 175,110 149,129 101,108 98,76"
+            fill="#FFFFFF"
           />
-          <circle
-            cx="120"
-            cy="122"
-            r="74"
-            stroke="#4b5563"
-            strokeOpacity="0.14"
-            strokeWidth="0.8"
-            strokeDasharray="14 28"
-          />
-          <circle cx="120" cy="34" r="2" fill="#ffd166" fillOpacity="0.8" />
-          <circle cx="120" cy="210" r="1.6" fill="#9ca3af" fillOpacity="0.6" />
+        )}
+        <g
+          stroke={dark ? '#FEF3C7' : '#B45309'}
+          strokeOpacity={dark ? 0.45 : 0.35}
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        >
+          {INNER_EDGES.map(([x1, y1, x2, y2]) => (
+            <line key={`${x1}-${y1}-${x2}-${y2}`} x1={x1} y1={y1} x2={x2} y2={y2} />
+          ))}
         </g>
-        <g filter={url('Shadow')}>
-          <polygon
-            points="122,34 166,64 182,118 158,176 116,204 76,174 58,116 82,62"
-            fill="#0d0e11"
-            fillOpacity="0.92"
-          />
-          <circle
-            className="amb-core-glow"
-            cx="118"
-            cy="122"
-            r="44"
-            fill={url('Subsurface')}
-            filter={url('Blur')}
-          />
-          <ellipse
-            className="amb-core-glow"
-            cx="116"
-            cy="116"
-            rx="18"
-            ry="22"
-            fill="#ffd166"
-            fillOpacity="0.72"
-          />
-          <g
-            stroke="#ff9e00"
-            strokeOpacity="0.3"
-            strokeWidth="1.15"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            fill="none"
-          >
-            <path d="M 116 168 L 116 134 L 98 114 L 104 82" />
-            <path d="M 116 146 L 138 124 L 134 94" />
-            <path d="M 98 114 L 82 122" />
-            <path d="M 138 124 L 154 116" />
-          </g>
-          <g strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" fill="none">
-            <path className="amb-n1" d="M 116 168 L 116 134 L 98 114 L 104 82" />
-            <path className="amb-n2" d="M 116 146 L 138 124 L 134 94" />
-          </g>
-          <circle className="amb-bubble amb-b1" cx="104" cy="81" r="2.2" />
-          <circle className="amb-bubble amb-b2" cx="134" cy="93" r="1.9" />
-          <circle className="amb-bubble amb-b3" cx="98" cy="114" r="2.1" />
-          <circle className="amb-bubble amb-b4" cx="138" cy="124" r="1.8" />
-          <circle className="amb-bubble amb-b2" cx="112" cy="148" r="1.3" />
-          <g strokeLinejoin="round">
-            <polygon
-              points="122,34 142,76 106,86 82,62"
-              fill={url('Apex')}
-              stroke="#ffb703"
-              strokeOpacity="0.55"
-              strokeWidth="0.85"
-            />
-            <polygon
-              points="122,34 166,64 182,118 148,106 142,76"
-              fill={url('RightTop')}
-              stroke="#9ca3af"
-              strokeOpacity="0.4"
-              strokeWidth="0.85"
-            />
-            <polygon
-              points="82,62 106,86 92,136 76,174 58,116"
-              fill={url('LeftFlank')}
-              stroke="#ffb703"
-              strokeOpacity="0.48"
-              strokeWidth="0.85"
-            />
-            <polygon
-              points="106,86 142,76 148,106 138,152 114,162 92,136"
-              fill={url('Heart')}
-              stroke="#ffb703"
-              strokeOpacity="0.45"
-              strokeWidth="0.9"
-            />
-            <polygon
-              points="148,106 182,118 158,176 138,152"
-              fill={url('RightFlank')}
-              stroke="#4b5563"
-              strokeOpacity="0.32"
-              strokeWidth="0.85"
-            />
-            <polygon
-              points="76,174 92,136 114,162 116,204"
-              fill={url('BotLeft')}
-              stroke="#9ca3af"
-              strokeOpacity="0.34"
-              strokeWidth="0.85"
-            />
-            <polygon
-              points="114,162 138,152 158,176 116,204"
-              fill={url('BotRight')}
-              stroke="#4b5563"
-              strokeOpacity="0.28"
-              strokeWidth="0.85"
-            />
-          </g>
-          <polygon
-            className="amb-shimmer"
-            points="122,34 142,76 106,86 82,62"
-            fill="#ffd166"
-            opacity="0.08"
-          />
-          <polygon
-            className="amb-shimmer amb-s1"
-            points="106,86 142,76 148,106 138,152 114,162 92,136"
-            fill="#ffd166"
-            opacity="0.08"
-          />
-          <polygon
-            className="amb-shimmer amb-s2"
-            points="148,106 182,118 158,176 138,152"
-            fill="#9ca3af"
-            opacity="0.08"
-          />
-          <g stroke="#ffb703" strokeLinecap="round">
-            <line x1="122" y1="34" x2="106" y2="86" strokeWidth="1.35" strokeOpacity="0.85" />
-            <line x1="122" y1="34" x2="142" y2="76" strokeWidth="1.15" strokeOpacity="0.7" />
-            <line x1="82" y1="62" x2="106" y2="86" strokeWidth="1.2" strokeOpacity="0.78" />
-            <line x1="106" y1="86" x2="92" y2="136" strokeWidth="1.05" strokeOpacity="0.65" />
-            <line x1="142" y1="76" x2="148" y2="106" strokeWidth="0.95" strokeOpacity="0.55" />
-          </g>
-          <g clipPath={url('GemClip')}>
-            <rect
-              className="amb-sweep-beam"
-              x="25"
-              y="20"
-              width="48"
-              height="200"
-              fill={url('SweepGrad')}
-            />
-          </g>
-          <polygon
-            points="122,34 166,64 182,118 158,176 116,204 76,174 58,116 82,62"
-            fill="none"
-            stroke="#ffb703"
-            strokeOpacity="0.58"
-            strokeWidth="1.1"
-            strokeLinejoin="round"
-          />
-          <circle cx="122" cy="35" r="2.8" fill="#ffd166" filter={url('Glow')} />
-        </g>
-        <rect
-          x="10.5"
-          y="10.5"
-          width="219"
-          height="219"
-          rx="47.5"
-          stroke="#ffffff"
-          strokeOpacity="0.11"
-          strokeWidth="1"
+        <polygon
+          points={ICON_OUTLINE}
+          fill="none"
+          stroke={dark ? '#FEF08A' : '#92400E'}
+          strokeOpacity={dark ? 0.55 : 0.48}
+          strokeWidth={dark ? 2 : 2.4}
+          strokeLinejoin="round"
         />
+        {[
+          [101, 108],
+          [149, 129],
+        ].map(([cx, cy]) => (
+          <circle
+            key={cx}
+            className="amber-logo-node"
+            cx={cx}
+            cy={cy}
+            r="3.4"
+            fill={dark ? '#FFFBEB' : '#FFFFFF'}
+            stroke={dark ? 'none' : '#D97706'}
+            strokeWidth="1.4"
+          />
+        ))}
       </g>
     </svg>
   );
+}
+
+/**
+ * The Amber logo. "mark" (default) is the minimal outline for headers, drawn with theme tokens;
+ * "icon" is the full app icon, light or dark by the current theme, with a gentle breathing
+ * animation that prefers-reduced-motion turns off (see logo.css).
+ */
+export function Logo({ size, variant = 'mark', className }: LogoProps) {
+  const dark = useThemeStore((s) => s.resolved) === 'dark';
+  if (variant === 'icon') return <Icon size={size ?? 112} className={className} dark={dark} />;
+  return <Mark size={size ?? 24} className={className} />;
 }
