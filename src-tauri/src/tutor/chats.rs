@@ -351,12 +351,16 @@ pub fn list_recent(vault: &Path, limit: u32) -> Result<Vec<RecentChat>> {
         return Err(TutorError::InvalidInput.into());
     }
     let mut recent = Vec::new();
-    for nb in notebook::load_all(vault)? {
-        for chat in list(vault, nb.id)? {
+    for entry in notebook::read_all(vault)? {
+        // A notebook whose chats cannot be read is skipped, not fatal.
+        let Ok(chats) = read_all(&entry.dir) else {
+            continue;
+        };
+        for chat in chats {
             recent.push(RecentChat {
-                notebook_id: nb.id,
-                notebook_title: nb.title.clone(),
-                chat,
+                notebook_id: entry.notebook.id,
+                notebook_title: entry.notebook.title.clone(),
+                chat: chat.chat.summary,
             });
         }
     }

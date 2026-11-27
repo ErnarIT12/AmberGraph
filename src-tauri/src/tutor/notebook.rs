@@ -120,14 +120,14 @@ fn parse(dir: &Path, text: &str) -> Option<Entry> {
                 .map(|c| c.trim().to_owned())
                 .filter(|c| is_timestamp(c))
                 .unwrap_or_else(|| born_at(&dir.join(FILE))),
-            updated: updated_at(dir),
+            updated: String::new(),
         },
         header: map,
         dir: dir.to_owned(),
     })
 }
 
-fn read_all(vault: &Path) -> Result<Vec<Entry>> {
+pub(super) fn read_all(vault: &Path) -> Result<Vec<Entry>> {
     let mut dirs = Vec::new();
     match fs::read_dir(vault_dir(vault, DIR)?) {
         Ok(root) => {
@@ -166,7 +166,13 @@ fn read_all(vault: &Path) -> Result<Vec<Entry>> {
 
 /// All notebooks in the vault, by folder name.
 pub fn load_all(vault: &Path) -> Result<Vec<Notebook>> {
-    Ok(read_all(vault)?.into_iter().map(|e| e.notebook).collect())
+    Ok(read_all(vault)?
+        .into_iter()
+        .map(|mut e| {
+            e.notebook.updated = updated_at(&e.dir);
+            e.notebook
+        })
+        .collect())
 }
 
 pub(super) fn find(vault: &Path, id: Uuid) -> Result<Entry> {
