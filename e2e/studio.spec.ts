@@ -328,3 +328,10 @@ test('in a narrow window Studio is reached through the Chat | Studio switch', as
   // The new item opens in place of the chat.
   await expect(studio(page)).toBeHidden();
 });
+
+test('Back to chat puts focus on the item that was open', async ({ page }) => {
+  await openNotebook(page);
+  await generate(page, 'Quiz', 'New quiz');
+  await back(page);
+  await expect(studio(page).locator('[data-item-id]').first()).toBeFocused();
+});

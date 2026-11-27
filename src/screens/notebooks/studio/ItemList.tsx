@@ -24,6 +24,7 @@ export function ItemList() {
             >
               <button
                 type="button"
+                data-item-id={item.id}
                 aria-current={openId === item.id ? 'true' : undefined}
                 onClick={() => void useStudioStore.getState().open(item.id)}
                 className="focus-ring flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-control px-2 py-1 text-left"
