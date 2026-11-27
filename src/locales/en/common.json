@@ -61,7 +61,7 @@
   },
   "import": {
     "action": "Import…",
-    "drop": "Drop PDF, Word, PowerPoint, Markdown or text files here",
+    "drop": "Drop documents, books, tables or code here: PDF, Word, EPUB, Markdown, CSV, Excel and more",
     "browser": "Import works in the desktop app",
     "importing": "Importing…",
     "summary": {
