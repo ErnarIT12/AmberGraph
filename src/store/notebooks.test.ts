@@ -53,8 +53,9 @@ function fakeBackend(
   const calls: Array<{ cmd: string; args: Record<string, unknown> | undefined }> = [];
   let emit: (event: TutorEvent) => void = () => undefined;
   let settle: (summary: ChatSummary | Error) => void = () => undefined;
-  let index = 0;
   let notebook = NOTEBOOK;
+  const emitters: Array<(event: TutorEvent) => void> = [];
+  const settlers: Array<(summary: ChatSummary | Error) => void> = [];
   mockIPC((cmd, rawArgs) => {
     const args = rawArgs as Record<string, unknown> | undefined;
     calls.push({ cmd, args });
@@ -85,9 +86,12 @@ function fakeBackend(
         const channel = args?.onEvent as Channel<TutorEvent>;
         const internals = (window as unknown as { __TAURI_INTERNALS__: Internals })
           .__TAURI_INTERNALS__;
-        emit = (message) => internals.runCallback(channel.id, { message, index: index++ });
+        let own = 0;
+        emit = (message) => internals.runCallback(channel.id, { message, index: own++ });
+        emitters.push(emit);
         return new Promise((resolve, reject) => {
           settle = (result) => (result instanceof Error ? reject(result.message) : resolve(result));
+          settlers.push(settle);
         });
       }
       default:
@@ -99,6 +103,9 @@ function fakeBackend(
     callsTo: (cmd: string) => calls.filter((c) => c.cmd === cmd),
     emit: (event: TutorEvent) => emit(event),
     settle: (summary: ChatSummary | Error) => settle(summary),
+    /** The n-th `tutor_send` of the test. */
+    emitAt: (n: number, event: TutorEvent) => emitters[n]?.(event),
+    settleAt: (n: number, summary: ChatSummary | Error) => settlers[n]?.(summary),
   };
 }
 
@@ -137,12 +144,14 @@ describe('notebooks store', () => {
     useNotebooksStore.getState().newChat();
     expect(useNotebooksStore.getState().mode).toBe('reference');
     useNotebooksStore.getState().setMode('tutor');
-    void useNotebooksStore.getState().send('Why?');
+    const sending = useNotebooksStore.getState().send('Why?');
     await tick();
     expect(backend.callsTo('tutor_send')[0]?.args).toMatchObject({
       mode: 'tutor',
       sourceIds: null,
     });
+    backend.settle(NEW);
+    await sending;
   });
 
   it('serialises quick source toggles so the newest list always wins', async () => {
@@ -397,6 +406,105 @@ describe('notebooks store', () => {
     await sending;
     expect(backend.callsTo('list_recent_chats').length).toBeGreaterThan(0);
     expect(useNotebooksStore.getState().turns).toEqual(chat('c-old', 'Limits?').turns);
+  });
+
+  it('replies left behind never touch each other, nor the chat on screen', async () => {
+    const backend = fakeBackend({
+      'c-old': chat('c-old', 'Limits?'),
+      'c-new': chat('c-new', 'x'),
+    });
+    const store = useNotebooksStore;
+    await store.getState().open('nb');
+    const a = store.getState().send('A');
+    await tick();
+    backend.emitAt(0, { type: 'delta', text: 'a1' });
+    await store.getState().switchChat('c-old');
+    const b = store.getState().send('B');
+    await tick();
+    backend.emitAt(1, { type: 'delta', text: 'b1' });
+    store.getState().newChat();
+
+    await store.getState().switchChat('c-new');
+    expect(store.getState().live?.text).toBe('a1');
+    store.getState().newChat();
+    backend.emitAt(1, { type: 'delta', text: 'b2' });
+    backend.emitAt(0, { type: 'delta', text: 'a2' });
+    expect(store.getState().live).toBeNull();
+    expect(store.getState().turns).toEqual([]);
+
+    await store.getState().switchChat('c-old');
+    expect(store.getState().live?.text).toBe('b1b2');
+    await store.getState().switchChat('c-new');
+    expect(store.getState().live?.text).toBe('a1a2');
+
+    backend.emitAt(0, { type: 'done', stop_reason: 'end_turn' });
+    backend.settleAt(0, NEW);
+    backend.settleAt(1, OLD);
+    await Promise.all([a, b]);
+  });
+
+  it('a reply in a brand-new chat is picked up again when the notebook is reopened', async () => {
+    const backend = fakeBackend();
+    const store = useNotebooksStore;
+    await store.getState().open('nb');
+    store.getState().newChat();
+    const sending = store.getState().send('Q');
+    await tick();
+    backend.emit({ type: 'delta', text: 'Part' });
+    store.getState().close();
+    await store.getState().open('nb');
+    let s = store.getState();
+    expect(s.chatId).toBeNull();
+    expect(s.sending).toBe(true);
+    expect(s.live?.text).toBe('Part');
+    // Sending again into a chat that is still answering is not possible; Stop is.
+    await store.getState().send('again');
+    expect(backend.callsTo('tutor_send')).toHaveLength(1);
+
+    backend.emit({ type: 'delta', text: 'ial' });
+    backend.emit({ type: 'done', stop_reason: 'end_turn' });
+    backend.settle(NEW);
+    await sending;
+    s = store.getState();
+    expect(s.turns.filter((t) => t.role === 'tutor').map((t) => t.text)).toEqual(['Partial']);
+    expect(s.chatId).toBe(NEW.id);
+    expect(s.sending).toBe(false);
+  });
+
+  it('a new chat that ends while away appears in the list and shows its saved answer', async () => {
+    const backend = fakeBackend({ [NEW.id]: chat(NEW.id, 'saved') });
+    const store = useNotebooksStore;
+    await store.getState().open('nb');
+    store.getState().newChat();
+    const sending = store.getState().send('Q');
+    await tick();
+    backend.emit({ type: 'delta', text: 'Part' });
+    store.getState().close();
+    await store.getState().open('nb');
+    store.getState().newChat();
+    const lists = backend.callsTo('list_chats').length;
+    backend.emit({ type: 'done', stop_reason: 'end_turn' });
+    backend.settle(NEW);
+    await sending;
+    await tick();
+    expect(backend.callsTo('list_chats').length).toBeGreaterThan(lists);
+    expect(store.getState().chatId).toBe(NEW.id);
+    expect(store.getState().turns).toEqual(chat(NEW.id, 'saved').turns);
+  });
+
+  it('deleting a chat cancels its reply that is still streaming away', async () => {
+    const backend = fakeBackend({ 'c-old': chat('c-old', 'Limits?') });
+    const store = useNotebooksStore;
+    await store.getState().open('nb');
+    await store.getState().switchChat('c-old');
+    const sending = store.getState().send('Hi');
+    await tick();
+    backend.emit({ type: 'delta', text: 'Part' });
+    store.getState().newChat();
+    await store.getState().removeChat('c-old');
+    expect(backend.callsTo('cancel_chat')).toHaveLength(1);
+    backend.settle(new Error('cancelled'));
+    await sending;
   });
 
   it('the last chat chosen wins when loads finish out of order', async () => {
