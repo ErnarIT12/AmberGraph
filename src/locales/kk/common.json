@@ -146,7 +146,15 @@
       "txt": "Қарапайым мәтін",
       "docx": "Word құжаты",
       "pptx": "PowerPoint презентациясы",
-      "web": "Веб-бет"
+      "web": "Веб-бет",
+      "text": "Қойылған мәтін",
+      "html": "HTML беті",
+      "epub": "Электрондық кітап",
+      "odt": "OpenDocument құжаты",
+      "odp": "OpenDocument презентациясы",
+      "rtf": "RTF мәтіні",
+      "table": "Кесте",
+      "code": "Бастапқы код"
     },
     "view": {
       "label": "Көрініс",
@@ -620,7 +628,15 @@
         "txt": "TXT",
         "docx": "DOCX",
         "pptx": "PPTX",
-        "web": "WEB"
+        "web": "WEB",
+        "text": "МӘТІН",
+        "html": "HTML",
+        "epub": "EPUB",
+        "odt": "ODT",
+        "odp": "ODP",
+        "rtf": "RTF",
+        "table": "КЕСТЕ",
+        "code": "КОД"
       },
       "add": "Дереккөздерді қосу",
       "sheetDescription": "Осы дәптердің тьюторы нені оқи алатынын таңдаңыз.",

@@ -146,7 +146,15 @@
       "txt": "Plain text",
       "docx": "Word document",
       "pptx": "PowerPoint presentation",
-      "web": "Web page"
+      "web": "Web page",
+      "text": "Pasted text",
+      "html": "HTML page",
+      "epub": "E-book",
+      "odt": "OpenDocument text",
+      "odp": "OpenDocument presentation",
+      "rtf": "Rich text",
+      "table": "Spreadsheet",
+      "code": "Source code"
     },
     "view": {
       "label": "View",
@@ -620,7 +628,15 @@
         "txt": "TXT",
         "docx": "DOCX",
         "pptx": "PPTX",
-        "web": "WEB"
+        "web": "WEB",
+        "text": "TEXT",
+        "html": "HTML",
+        "epub": "EPUB",
+        "odt": "ODT",
+        "odp": "ODP",
+        "rtf": "RTF",
+        "table": "TABLE",
+        "code": "CODE"
       },
       "add": "Add sources",
       "sheetDescription": "Choose what this notebook’s tutor can read.",

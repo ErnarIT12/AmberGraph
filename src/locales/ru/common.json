@@ -154,7 +154,15 @@
       "txt": "Простой текст",
       "docx": "Документ Word",
       "pptx": "Презентация PowerPoint",
-      "web": "Веб-страница"
+      "web": "Веб-страница",
+      "text": "Вставленный текст",
+      "html": "HTML-страница",
+      "epub": "Электронная книга",
+      "odt": "Документ OpenDocument",
+      "odp": "Презентация OpenDocument",
+      "rtf": "Текст RTF",
+      "table": "Таблица",
+      "code": "Исходный код"
     },
     "view": {
       "label": "Вид",
@@ -660,7 +668,15 @@
         "txt": "TXT",
         "docx": "DOCX",
         "pptx": "PPTX",
-        "web": "WEB"
+        "web": "WEB",
+        "text": "ТЕКСТ",
+        "html": "HTML",
+        "epub": "EPUB",
+        "odt": "ODT",
+        "odp": "ODP",
+        "rtf": "RTF",
+        "table": "ТАБЛ.",
+        "code": "КОД"
       },
       "add": "Добавить источники",
       "sheetDescription": "Выберите, что сможет читать репетитор этого блокнота.",

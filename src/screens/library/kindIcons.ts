@@ -1,9 +1,14 @@
 import {
+  BookOpen,
+  ClipboardPaste,
+  Code,
   File,
+  FileCode,
   FileText,
   FileType,
   Globe,
   Presentation,
+  Table,
   Type,
   type LucideProps,
 } from 'lucide-react';
@@ -17,4 +22,12 @@ export const KIND_ICONS: Record<LibraryDocument['kind'], ComponentType<LucidePro
   docx: FileType,
   pptx: Presentation,
   web: Globe,
+  text: ClipboardPaste,
+  html: FileCode,
+  epub: BookOpen,
+  odt: FileType,
+  odp: Presentation,
+  rtf: FileType,
+  table: Table,
+  code: Code,
 };

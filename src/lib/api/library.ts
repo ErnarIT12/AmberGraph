@@ -26,7 +26,21 @@ export interface LibraryDocument {
   id: string;
   title: string;
   path: string;
-  kind: 'md' | 'txt' | 'pdf' | 'docx' | 'pptx' | 'web';
+  kind:
+    | 'md'
+    | 'txt'
+    | 'pdf'
+    | 'docx'
+    | 'pptx'
+    | 'web'
+    | 'text'
+    | 'html'
+    | 'epub'
+    | 'odt'
+    | 'odp'
+    | 'rtf'
+    | 'table'
+    | 'code';
 }
 
 export type ImportResult = { path: string } & (
