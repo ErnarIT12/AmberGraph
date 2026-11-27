@@ -93,3 +93,28 @@ fn only_listed_extensions_import() {
     let (_temp, lib, outcome) = import_file("a.md", b"# Hi");
     assert!(note_of(&lib, &outcome).contains("kind: md"));
 }
+
+#[test]
+fn html_files_become_markdown_with_their_title() {
+    let page = "<html><head><title>Клетка</title></head><body><nav>menu</nav>\
+        <article><h1>Ядро</h1><p>Хранит ДНК.</p></article><script>x()</script></body></html>";
+    for name in ["a.html", "b.htm"] {
+        let (_temp, lib, outcome) = import_file(name, page.as_bytes());
+        let note = note_of(&lib, &outcome);
+        assert!(note.contains("title: Клетка") && note.contains("kind: html"));
+        assert!(note.ends_with("# Ядро\n\nХранит ДНК."), "{note}");
+    }
+    // A legacy charset named in <meta> is honoured; no title falls back to the file stem.
+    let (bytes, _, _) = encoding_rs::WINDOWS_1251
+        .encode("<meta charset=\"windows-1251\"><body><p>Привет</p></body>");
+    let (_temp, lib, outcome) = import_file("урок.html", &bytes);
+    let note = note_of(&lib, &outcome);
+    assert!(
+        note.contains("title: урок") && note.ends_with("Привет"),
+        "{note}"
+    );
+    assert_eq!(
+        failure("e.html", b"<body><nav>x</nav></body>"),
+        Error::NoText
+    );
+}

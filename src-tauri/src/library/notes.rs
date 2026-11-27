@@ -14,6 +14,9 @@ pub(super) const KINDS: [&str; 14] = [
     "table", "code",
 ];
 
+/// A converted file: its own title, if any, and its Markdown.
+type Extracted = (Option<String>, String);
+
 #[derive(Debug, Deserialize, Serialize)]
 pub(super) struct Metadata {
     pub id: Uuid,
@@ -112,29 +115,7 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
         return Ok(outcome);
     }
 
-    let mut title = None;
-    let text = if kind == "pdf" {
-        // Isolate parser failures to this batch item.
-        std::panic::catch_unwind(|| pdf_text(&bytes)).map_err(|_| Error::InvalidPdf)??
-    } else if kind == "docx" || kind == "pptx" {
-        let extract = if kind == "docx" {
-            docx::extract
-        } else {
-            pptx::extract
-        };
-        let (found, text) =
-            std::panic::catch_unwind(|| extract(&bytes)).map_err(|_| Error::InvalidDocument)??;
-        title = found;
-        text
-    } else if matches!(kind.as_str(), "md" | "txt") {
-        let text = String::from_utf8(bytes).map_err(|_| Error::InvalidText)?;
-        if text.contains('\0') {
-            return Err(Error::InvalidText);
-        }
-        text
-    } else {
-        return Err(Error::UnsupportedFormat);
-    };
+    let (title, text) = convert(&kind, bytes)?;
     let title = match title {
         Some(title) => title,
         None => path
@@ -154,6 +135,38 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
         origin,
         &text,
     )
+}
+
+/// The title (if the file has one) and Markdown of a file with extension `ext`.
+fn convert(ext: &str, bytes: Vec<u8>) -> Result<Extracted> {
+    // Isolate parser failures to this batch item.
+    let isolated = |f: fn(&[u8]) -> Result<Extracted>, error: Error| {
+        std::panic::catch_unwind(|| f(&bytes)).map_err(|_| error)?
+    };
+    let (title, text) = match ext {
+        "pdf" => (
+            None,
+            isolated(|b| pdf_text(b).map(|t| (None, t)), Error::InvalidPdf)?.1,
+        ),
+        "docx" => isolated(docx::extract, Error::InvalidDocument)?,
+        "pptx" => isolated(pptx::extract, Error::InvalidDocument)?,
+        "html" | "htm" => isolated(html_file, Error::InvalidDocument)?,
+        _ => {
+            let text = String::from_utf8(bytes).map_err(|_| Error::InvalidText)?;
+            (None, text)
+        }
+    };
+    if text.contains('\0') {
+        return Err(Error::InvalidText);
+    }
+    if !matches!(ext, "md" | "txt") && text.trim().is_empty() {
+        return Err(Error::NoText);
+    }
+    Ok((title, text))
+}
+
+fn html_file(bytes: &[u8]) -> Result<Extracted> {
+    Ok(html::to_markdown(&web::decode_bytes(bytes, None)))
 }
 
 fn existing(db: &Connection, hash: &str) -> Result<Option<Outcome>> {

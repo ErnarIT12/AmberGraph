@@ -200,7 +200,12 @@ pub(super) async fn fetch(raw: &str, public_only: bool) -> Result<Page> {
 
 /// Text of a page in the charset its header or `<meta>` names, UTF-8 when none does.
 pub(super) fn decode(page: &Page) -> String {
-    let head = &page.bytes[..page.bytes.len().min(2048)];
+    decode_bytes(&page.bytes, page.charset.as_deref())
+}
+
+/// Like `decode`, for bytes with an optional charset from outside the document.
+pub(super) fn decode_bytes(bytes: &[u8], charset: Option<&str>) -> String {
+    let head = &bytes[..bytes.len().min(2048)];
     let meta = String::from_utf8_lossy(head).to_ascii_lowercase();
     let sniffed = meta.split_once("charset=").map(|(_, rest)| {
         rest.trim_start_matches(['"', '\''])
@@ -209,13 +214,12 @@ pub(super) fn decode(page: &Page) -> String {
             .unwrap_or("")
             .to_owned()
     });
-    let encoding = page
-        .charset
-        .clone()
+    let encoding = charset
+        .map(str::to_owned)
         .or(sniffed)
         .and_then(|label| encoding_rs::Encoding::for_label(label.as_bytes()))
         .unwrap_or(encoding_rs::UTF_8);
-    encoding.decode(&page.bytes).0.into_owned()
+    encoding.decode(bytes).0.into_owned()
 }
 
 #[cfg(test)]
