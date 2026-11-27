@@ -62,7 +62,7 @@ export function NoteText({
                     if (!opened) window.open(url, '_blank', 'noopener,noreferrer');
                   });
                 }}
-                className="inline-flex items-center gap-1 rounded-thumb font-sans text-callout text-accent-text underline-offset-2 hover:underline"
+                className="focus-ring inline-flex items-center gap-1 rounded-thumb font-sans text-callout text-accent-text underline-offset-2 hover:underline"
               >
                 <Play size={12} strokeWidth={1.8} aria-hidden="true" />
                 {t('library.note.openAtTime', { time: part.label })}
