@@ -2,9 +2,7 @@ import { AppShell } from '@/components/shell/AppShell';
 import { Graph } from '@/screens/Graph';
 import { Library } from '@/screens/Library';
 import { Notebooks } from '@/screens/Notebooks';
-import { Review } from '@/screens/Review';
 import { Settings } from '@/screens/Settings';
-import { Today } from '@/screens/Today';
 import { useAppStore } from '@/store/app';
 
 function Screen() {
@@ -12,12 +10,8 @@ function Screen() {
   switch (route) {
     case 'notebooks':
       return <Notebooks />;
-    case 'today':
-      return <Today />;
     case 'library':
       return <Library />;
-    case 'review':
-      return <Review />;
     case 'graph':
       return <Graph />;
     case 'settings':

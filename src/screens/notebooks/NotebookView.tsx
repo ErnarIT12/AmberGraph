@@ -1,31 +1,34 @@
-import { ChevronLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ToolbarActions } from '@/components/shell/ToolbarSlot';
-import { ToolbarButton } from '@/components/shell/ToolbarButton';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { cn } from '@/lib/cn';
 import type { Notebook } from '@/lib/api/notebooks';
-import { useNotebooksStore } from '@/store/notebooks';
+import { useSessionStore } from '@/store/session';
 import { useStudioStore } from '@/store/studio';
 import { ChatPane } from './ChatPane';
-import { GoalBar } from './GoalBar';
+import { NotebookHeader } from './NotebookHeader';
 import { NotesView } from './NotesView';
 import { SourcesPane } from './SourcesPane';
 import { StudioPane } from './StudioPane';
+import { ReviewSession } from '../review/ReviewSession';
+import { focusToggle, Panel, Rail } from './Panel';
 import { ItemView } from './studio/ItemView';
 
 /**
- * One notebook: title and goal on top, then Sources, Chat and Studio side by side. Studio
- * moves behind a Chat | Studio switch when the window is narrow so the chat keeps its room.
+ * One notebook: a thin header, then Sources, Chat and Studio as floating panels. Studio moves
+ * behind a Chat | Studio switch when the window is narrow so the chat keeps its room; on wide
+ * windows Sources and Studio fold into slim rails.
  */
 export function NotebookView({ notebook }: { notebook: Notebook }) {
   const { t } = useTranslation();
-  const close = useNotebooksStore((s) => s.close);
   const notesOpen = useStudioStore((s) => s.notesOpen);
-  const itemOpen = useStudioStore((s) => s.item !== null) || notesOpen;
+  const reviewOpen = useSessionStore((s) => s.scope !== null);
+  const studioItem = useStudioStore((s) => s.item !== null) || notesOpen;
+  const itemOpen = studioItem || reviewOpen;
   const sheetOpen = useStudioStore((s) => s.sheet !== null);
-  // Below 860px Studio shares the main column with the chat; this picks which one shows.
+  const [sourcesOpen, setSourcesOpen] = useState(true);
+  const [studioOpen, setStudioOpen] = useState(true);
+  // On narrow windows Studio shares the main column with the chat; this picks which one shows.
   const [pane, setPane] = useState<'chat' | 'studio'>('chat');
   const studioMain = pane === 'studio';
   // An item that opens (a new one is generated, or one is picked) shows in the chat's place.
@@ -38,58 +41,104 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
   const [sheetWasOpen, setSheetWasOpen] = useState(sheetOpen);
   if (sheetOpen !== sheetWasOpen) {
     setSheetWasOpen(sheetOpen);
-    if (sheetOpen) setPane('studio');
+    if (sheetOpen) {
+      setPane('studio');
+      setStudioOpen(true);
+    }
   }
   const notebookId = notebook.id;
   useEffect(() => {
     void useStudioStore.getState().enter(notebookId);
     return () => useStudioStore.getState().leave();
   }, [notebookId]);
+  // A Studio item replaces the session. (Opening or closing a notebook ends it, in the store.)
+  useEffect(() => {
+    if (studioItem) useSessionStore.getState().close();
+  }, [studioItem]);
   return (
-    <div className="flex h-full flex-col pt-(--toolbar-h)">
-      <ToolbarActions>
-        <ToolbarButton
-          onClick={close}
-          icon={<ChevronLeft size={14} strokeWidth={1.8} aria-hidden="true" />}
-        >
-          {t('notebooks.back')}
-        </ToolbarButton>
-      </ToolbarActions>
-      <header className="shrink-0 px-(--gutter) pb-2 pt-2">
-        <h1 className="truncate text-title2 text-fg">{notebook.title}</h1>
-      </header>
-      <GoalBar notebook={notebook} />
-      <div className="@container flex min-h-0 flex-1 flex-col border-t-[0.5px] border-border-subtle">
-        <div className="flex shrink-0 justify-center border-b-[0.5px] border-border-subtle py-2 @min-[860px]:hidden">
+    <div className="flex h-full flex-col">
+      <NotebookHeader notebook={notebook} />
+      <div className="@container flex min-h-0 flex-1 flex-col gap-(--shell-gap) px-(--shell-gap) pb-(--shell-gap)">
+        <div className="flex shrink-0 justify-center @min-[1040px]:hidden">
           <SegmentedControl
             label={t('notebooks.panes')}
             value={pane}
-            onChange={setPane}
+            onChange={(value) => {
+              setPane(value);
+              if (value === 'studio') setStudioOpen(true);
+            }}
             options={[
               { value: 'chat', label: t('notebooks.chat.label') },
               { value: 'studio', label: t('notebooks.studio.title') },
             ]}
           />
         </div>
-        <div className="flex min-h-0 flex-1">
-          <div className="w-60 shrink-0 border-r-[0.5px] border-border-subtle">
-            <SourcesPane notebook={notebook} />
-          </div>
-          <div className={cn('min-w-0 flex-1 @min-[860px]:block', studioMain && 'hidden')}>
-            {notesOpen ? <NotesView notebook={notebook} /> : itemOpen && <ItemView />}
+        <div className="flex min-h-0 flex-1 gap-(--shell-gap)">
+          <Panel className={cn('shrink-0', sourcesOpen ? 'w-75' : 'w-12')}>
+            {sourcesOpen ? (
+              <SourcesPane
+                notebook={notebook}
+                onCollapse={() => {
+                  setSourcesOpen(false);
+                  focusToggle('sources');
+                }}
+              />
+            ) : (
+              <Rail
+                panel="sources"
+                side="left"
+                label={t('notebooks.sources.expand')}
+                onExpand={() => {
+                  setSourcesOpen(true);
+                  focusToggle('sources');
+                }}
+              >
+                {t('notebooks.sources.title')}
+              </Rail>
+            )}
+          </Panel>
+          <Panel className={cn('flex-1 @min-[1040px]:block', studioMain && 'hidden')}>
+            {reviewOpen ? (
+              <ReviewSession />
+            ) : notesOpen ? (
+              <NotesView notebook={notebook} />
+            ) : (
+              studioItem && <ItemView />
+            )}
             {/* Kept mounted behind an open item, so the draft message stays. */}
             <div className={itemOpen ? 'hidden' : 'h-full'}>
               <ChatPane notebook={notebook} />
             </div>
-          </div>
-          <div
+          </Panel>
+          <Panel
             className={cn(
-              'min-w-0 border-l-[0.5px] border-border-subtle @min-[860px]:block @min-[860px]:w-65 @min-[860px]:flex-none',
+              '@min-[1040px]:block @min-[1040px]:flex-none',
+              studioOpen ? '@min-[1040px]:w-80' : '@min-[1040px]:w-12',
               studioMain ? 'block flex-1' : 'hidden',
             )}
           >
-            <StudioPane notebook={notebook} />
-          </div>
+            {studioOpen ? (
+              <StudioPane
+                notebook={notebook}
+                onCollapse={() => {
+                  setStudioOpen(false);
+                  focusToggle('studio');
+                }}
+              />
+            ) : (
+              <Rail
+                panel="studio"
+                side="right"
+                label={t('notebooks.studio.expand')}
+                onExpand={() => {
+                  setStudioOpen(true);
+                  focusToggle('studio');
+                }}
+              >
+                {t('notebooks.studio.title')}
+              </Rail>
+            )}
+          </Panel>
         </div>
       </div>
     </div>

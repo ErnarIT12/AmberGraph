@@ -1,5 +1,5 @@
 //! Tests for chat files.
-use super::chats::{append, delete, list, load, Mode, Role, Source, Turn};
+use super::chats::{append, delete, list, list_recent, load, Mode, Role, Source, Turn};
 use super::notebook::create;
 use super::{Error, TutorError};
 use std::{fs, path::Path};
@@ -279,4 +279,42 @@ fn the_mode_is_stored_updated_and_defaults_to_tutor() {
         load(tmp.path(), nb, &first.id).unwrap().summary.mode,
         Mode::Tutor
     );
+}
+
+#[test]
+fn recent_chats_span_notebooks_newest_first_and_respect_the_limit() {
+    let tmp = TempDir::new().unwrap();
+    let a = create(tmp.path(), "Math").unwrap().id;
+    let b = create(tmp.path(), "Physics").unwrap().id;
+    for (nb, text) in [(a, "one"), (b, "two"), (a, "three")] {
+        append(
+            tmp.path(),
+            nb,
+            None,
+            vec![turn(Role::User, text)],
+            Mode::Tutor,
+        )
+        .unwrap();
+    }
+    let all = list_recent(tmp.path(), 50).unwrap();
+    assert_eq!(all.len(), 3);
+    assert!(all
+        .windows(2)
+        .all(|w| w[0].chat.created >= w[1].chat.created));
+    assert!(all
+        .iter()
+        .any(|r| r.notebook_title == "Physics" && r.notebook_id == b));
+    assert_eq!(list_recent(tmp.path(), 2).unwrap().len(), 2);
+    assert_eq!(list_recent(tmp.path(), 1).unwrap().len(), 1);
+}
+
+#[test]
+fn recent_chats_reject_a_limit_outside_one_to_fifty() {
+    let (tmp, _) = setup();
+    for limit in [0, 51] {
+        assert_eq!(
+            list_recent(tmp.path(), limit),
+            Err(TutorError::InvalidInput.into())
+        );
+    }
 }

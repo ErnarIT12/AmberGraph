@@ -41,7 +41,7 @@ export function Settings() {
     <div className="flex h-full">
       <nav
         aria-label={t('settings.nav')}
-        className="w-(--settings-list-w) shrink-0 overflow-y-auto border-r-[0.5px] border-border-subtle bg-panel px-3 pt-(--toolbar-h)"
+        className="w-(--settings-list-w) shrink-0 overflow-y-auto border-r-[0.5px] border-border-subtle bg-panel px-3 pt-4"
       >
         <ul className="flex flex-col gap-0.5 pt-2">
           {CATEGORIES.map(({ id, icon, tone }) => {

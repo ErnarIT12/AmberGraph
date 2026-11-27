@@ -1,8 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { callsTo, emitNative, installFakeTauri, type FakeOptions } from './fakeTauri';
-
-const nav = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name });
+import { nav } from './nav';
 
 async function start(page: Page, options?: FakeOptions, url = '/') {
   await installFakeTauri(page, options);
@@ -84,7 +82,7 @@ test('search shows highlighted snippets and a hit opens the reader at the citati
   await expect(article.locator('mark')).toBeInViewport();
   await expect(article).toHaveCSS('white-space', 'pre-wrap');
 
-  await nav(page, 'Library').click();
+  await page.getByRole('button', { name: 'Back to Library' }).click();
   await expect(page.getByRole('article')).toHaveCount(0);
   await expect(page.getByRole('searchbox', { name: 'Search library' })).toHaveValue('derivative');
   await hit.click();
@@ -144,15 +142,6 @@ test('skipped notes show a banner with a disclosure of paths and reasons', async
   ).toBeVisible();
 });
 
-test('Today imports for real and links to the Library', async ({ page }) => {
-  await start(page);
-  await page.getByRole('main').getByRole('button', { name: 'Import…' }).click();
-  await expect(page.getByRole('status')).toContainText('2 imported');
-  await page.getByRole('button', { name: 'Open Library' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Library');
-  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(2);
-});
-
 test('Settings shows the library folder and changes it', async ({ page }) => {
   await start(page);
   await page.keyboard.press('Control+,');
@@ -173,10 +162,8 @@ test('the library strings follow the language', async ({ page }) => {
   await page.getByRole('radio', { name: 'Қазақша' }).click();
   await expect(page.getByText('Кітапхана қалтасы')).toBeVisible();
 
-  await page
-    .getByRole('navigation', { name: 'Негізгі навигация' })
-    .getByRole('button', { name: 'Кітапхана' })
-    .click();
+  await page.locator('header').getByRole('button', { name: 'Артқа', exact: true }).click();
+  await page.locator('header').getByRole('button', { name: 'Кітапхана', exact: true }).click();
   await expect(page.getByText('1 файл өткізілді')).toBeVisible();
   await expect(page.getByRole('searchbox', { name: 'Кітапханадан іздеу' })).toBeVisible();
 });

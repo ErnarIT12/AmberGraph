@@ -1,8 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { callsTo, installFakeTauri, type FakeOptions } from './fakeTauri';
-
-const nav = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name });
+import { toNotebooks } from './nav';
 
 const CALC = { title: 'Calculus', sources: ['calc', 'lec'], goal: 'End-term' };
 
@@ -14,11 +12,8 @@ async function openNotebook(page: Page, options: FakeOptions = {}) {
 }
 
 async function goToNotebook(page: Page) {
-  await nav(page, 'Notebooks').click();
-  await page
-    .getByRole('main')
-    .getByRole('button', { name: /Calculus/ })
-    .click();
+  await toNotebooks(page);
+  await page.getByRole('main').getByRole('heading', { level: 2, name: 'Calculus' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Calculus' })).toBeVisible();
 }
 
@@ -185,9 +180,11 @@ test('cards flip, move and are marked; two are kept and become concepts', async 
   await page.getByRole('button', { name: 'Previous card' }).click();
   await expect(page.getByText('Kept in reviews')).toBeVisible();
 
-  // The two cards are concepts now: Review has them waiting as new.
-  await nav(page, 'Review').click();
-  await expect(page.getByText('2 new')).toBeVisible();
+  // The two cards are concepts now: the Review tile opens a session with them waiting as new.
+  await studio(page)
+    .getByRole('button', { name: /^Review/ })
+    .click();
+  await expect(page.getByRole('heading', { name: '2 new' })).toBeVisible();
 });
 
 test('mind map branches fold by keyboard and the outline shows everything', async ({ page }) => {

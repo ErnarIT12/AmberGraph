@@ -18,6 +18,10 @@ export interface Notebook {
   /** Body of `notebook.md`. */
   notes: string;
   path: string;
+  /** ISO UTC timestamp. */
+  created: string;
+  /** ISO UTC timestamp of the newest change in the notebook's folder. */
+  updated: string;
 }
 
 export interface NotebookPatch {
@@ -39,6 +43,13 @@ export interface ChatSummary {
   mode: ChatMode;
   /** ISO UTC timestamp. */
   created: string;
+}
+
+/** A chat with the notebook it belongs to. */
+export interface RecentChat {
+  notebook_id: string;
+  notebook_title: string;
+  chat: ChatSummary;
 }
 
 /** A passage the tutor cites as `[n]`; offsets are UTF-16 units in the full text of the note. */
@@ -112,6 +123,9 @@ export const createNotebook = (title: string) => call<Notebook>('create_notebook
 export const updateNotebook = (id: string, patch: NotebookPatch) =>
   call<Notebook>('update_notebook', { id, patch });
 export const listChats = (notebookId: string) => call<ChatSummary[]>('list_chats', { notebookId });
+/** The newest chats across all notebooks, newest first; `limit` is 1 to 50. */
+export const listRecentChats = (limit: number) =>
+  call<RecentChat[]>('list_recent_chats', { limit });
 export const loadChat = (notebookId: string, chatId: string) =>
   call<Chat>('load_chat', { notebookId, chatId });
 export const deleteChat = (notebookId: string, chatId: string) =>

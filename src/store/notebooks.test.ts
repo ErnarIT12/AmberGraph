@@ -17,6 +17,8 @@ const NOTEBOOK: Notebook = {
   preferences: ['short sessions', 'examples first'],
   notes: '',
   path: 'Notebooks/Calculus',
+  created: '2026-11-01T10:00:00Z',
+  updated: '2026-11-02T10:00:00Z',
 };
 const SOURCE: Source = {
   n: 1,
@@ -66,6 +68,11 @@ function fakeBackend(
         return notebook;
       case 'list_chats':
         return [OLD, NEW];
+      case 'list_recent_chats':
+        return [
+          { notebook_id: 'nb', notebook_title: 'Calculus', chat: NEW },
+          { notebook_id: 'nb', notebook_title: 'Calculus', chat: OLD },
+        ];
       case 'load_chat': {
         const id = args?.chatId as string;
         return (loadDelays[id] ?? Promise.resolve()).then(() => chats[id]);
@@ -200,6 +207,26 @@ describe('notebooks store', () => {
     expect(s.chatId).toBe('c-new');
     expect(s.turns[0]?.text).toBe('What is a derivative?');
     expect(backend.callsTo('load_chat')[0]?.args).toEqual({ notebookId: 'nb', chatId: 'c-new' });
+  });
+
+  it('loads the six newest chats for the home screen', async () => {
+    const backend = fakeBackend();
+    await useNotebooksStore.getState().loadRecent();
+    expect(backend.callsTo('list_recent_chats')[0]?.args).toEqual({ limit: 6 });
+    expect(useNotebooksStore.getState().recent.map((r) => r.chat.id)).toEqual(['c-new', 'c-old']);
+  });
+
+  it('openChat opens the notebook with the chosen chat, not the newest', async () => {
+    const backend = fakeBackend({ 'c-old': chat('c-old', 'What is a limit?') });
+    await useNotebooksStore.getState().openChat('nb', 'c-old');
+    const s = useNotebooksStore.getState();
+    expect(s.openId).toBe('nb');
+    expect(s.chatId).toBe('c-old');
+    expect(s.turns[0]?.text).toBe('What is a limit?');
+    expect(backend.callsTo('load_chat').at(-1)?.args).toEqual({
+      notebookId: 'nb',
+      chatId: 'c-old',
+    });
   });
 
   it('streams a reply, commits it on done and learns the new chat id', async () => {

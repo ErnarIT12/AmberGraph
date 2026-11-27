@@ -7,7 +7,6 @@ import {
   type Intervals,
   type Rating,
 } from '@/lib/api/session';
-import { isDemo } from '@/lib/demo';
 import { isTauri } from '@/lib/tauri';
 import {
   buildConnect,
@@ -24,7 +23,6 @@ import {
   unlockedNew,
 } from '@/lib/session';
 import { isConnected, useAiStore } from './ai';
-import { useAppStore } from './app';
 import { useConceptsStore } from './concepts';
 import { useLibraryStore } from './library';
 
@@ -54,6 +52,11 @@ export const currentModel = () =>
 export type PlainEvent = 'idk' | 'compare' | 'retry' | 'source';
 
 interface SessionState {
+  /**
+   * Ids of the concepts the session is limited to (a notebook's); null while no session screen
+   * is open. Set, with `status` idle, it is the start screen.
+   */
+  scope: string[] | null;
   /** The first load of concepts and memory has finished (immediately outside Tauri). */
   loaded: boolean;
   status: 'idle' | 'running' | 'summary';
@@ -75,6 +78,10 @@ interface SessionState {
   before: string[];
   summary: Summary | null;
   refresh: () => Promise<void>;
+  /** Opens the start screen for these concepts. */
+  open: (scope: string[]) => void;
+  /** Leaves the session screen, whatever state it is in. */
+  close: () => void;
   /** Builds the queue from fresh memory and begins. Resolves false when nothing is waiting. */
   start: () => Promise<boolean>;
   setAnswer: (answer: string) => void;
@@ -92,6 +99,8 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 /** Bumped whenever the concept changes or the session ends: answers of old requests are dropped. */
 let token = 0;
+/** Bumped when the session screen opens or closes: a start that began before it is void. */
+let screen = 0;
 let refreshing: Promise<void> | null = null;
 
 export const useSessionStore = create<SessionState>((set, get) => {
@@ -136,8 +145,9 @@ export const useSessionStore = create<SessionState>((set, get) => {
 
   const finish = () => {
     token += 1;
-    const { concepts, memory } = useConceptsStore.getState();
-    const { results, before } = get();
+    const { concepts: all, memory } = useConceptsStore.getState();
+    const { results, before, scope } = get();
+    const concepts = scope ? all.filter((c) => scope.includes(c.id)) : all;
     set({
       status: 'summary',
       summary: buildSummary({ results, concepts, memory, before, now: nowSeconds() }),
@@ -145,6 +155,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
   };
 
   return {
+    scope: null,
     loaded: !isTauri(),
     status: 'idle',
     starting: false,
@@ -161,7 +172,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     before: [],
     summary: null,
 
-    // The sidebar and Today both ask at app start: they share one load.
+    // The notebook's Review tile and the session screen both ask: they share one load.
     refresh: () => {
       refreshing ??= (async () => {
         try {
@@ -175,15 +186,32 @@ export const useSessionStore = create<SessionState>((set, get) => {
       return refreshing;
     },
 
+    open: (scope) => {
+      token += 1;
+      screen += 1;
+      set({ scope, status: 'idle', summary: null });
+    },
+
+    close: () => {
+      token += 1;
+      screen += 1;
+      set({ scope: null, status: 'idle', summary: null, starting: false });
+    },
+
     start: async () => {
       if (get().starting || get().status === 'running') return false;
       set({ starting: true });
+      const mine = screen;
       try {
         const ai = useAiStore.getState();
         if (!ai.loaded) await ai.load();
         if (!useLibraryStore.getState().loaded) void useLibraryStore.getState().load();
         await get().refresh();
-        const { concepts, memory } = useConceptsStore.getState();
+        // Closed while loading: nothing to start.
+        if (mine !== screen) return false;
+        const { concepts: all, memory } = useConceptsStore.getState();
+        const { scope } = get();
+        const concepts = scope ? all.filter((c) => scope.includes(c.id)) : all;
         const queue = buildQueue(concepts, memory, nowSeconds());
         if (queue.items.length === 0) return false;
         set({ items: queue.items, results: [], summary: null, status: 'running' });
@@ -191,7 +219,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
         set({ before: unlockedNew(concepts, memory).map((c) => c.id) });
         return true;
       } finally {
-        set({ starting: false });
+        if (mine === screen) set({ starting: false });
       }
     },
 
@@ -249,7 +277,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
       if (mine !== token) return;
       const results = [...s.results, { id, kind, rating }];
       set({ results });
-      // Fresh memory moves the sidebar badge, and the summary reads it.
+      // The summary reads fresh memory.
       await useConceptsStore.getState().loadMemory();
       if (mine !== token) return;
       if (s.index + 1 < s.items.length) set(begin(s.index + 1));
@@ -266,23 +294,4 @@ export const useSessionStore = create<SessionState>((set, get) => {
       }
     },
   };
-});
-
-/** Sidebar badge: how many concepts are due, from the same queue the session uses. */
-function syncBadge() {
-  if (isDemo()) return;
-  const { concepts, memory } = useConceptsStore.getState();
-  useAppStore.setState({ dueCount: buildQueue(concepts, memory, nowSeconds()).due });
-}
-
-useConceptsStore.subscribe((state, previous) => {
-  if (state.concepts !== previous.concepts || state.memory !== previous.memory) syncBadge();
-});
-
-// A finished session's summary is not kept once the user leaves Review.
-useAppStore.subscribe((state, previous) => {
-  if (state.route !== previous.route && previous.route === 'review') {
-    if (useSessionStore.getState().status === 'summary')
-      useSessionStore.setState({ status: 'idle' });
-  }
 });

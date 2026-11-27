@@ -8,6 +8,7 @@ import {
   fading,
   formatInterval,
   initialStep,
+  inSources,
   nextDue,
   stepOf,
   step,
@@ -30,6 +31,24 @@ const mem = (id: string, r: number | null, due: number | null, reviews = 1): Mem
   [id]: { id, retrievability: r, due, reviews },
 });
 const merge = (...parts: Memory[]): Memory => Object.assign({}, ...parts);
+
+describe('inSources', () => {
+  const anchored = (id: string, ...notes: string[]) => ({
+    ...c(id),
+    sources: notes.map((note) => ({ note })),
+  });
+  it('keeps the concepts anchored in at least one of the sources', () => {
+    const all = [
+      anchored('a', 'n1'),
+      anchored('b', 'n2', 'n1'),
+      anchored('c', 'n3'),
+      anchored('d'),
+    ];
+    expect(inSources(all, ['n1']).map((x) => x.id)).toEqual(['a', 'b']);
+    expect(inSources(all, ['n3', 'n2']).map((x) => x.id)).toEqual(['b', 'c']);
+    expect(inSources(all, [])).toEqual([]);
+  });
+});
 
 describe('buildQueue', () => {
   it('puts due concepts first, most forgotten first, then unlocked new ones', () => {

@@ -8,49 +8,49 @@
   color-scheme: light;
 
   /* Surfaces */
-  --bg-app: #f5f5f7; /* window */
+  --bg-app: #f7f7f5; /* window */
   --bg-panel: #ffffff; /* content pane */
-  --bg-grouped: #f2f2f7; /* behind grouped cards (Today, Settings detail) */
+  --bg-grouped: #f7f7f5; /* behind grouped cards (Settings detail) */
   --bg-elevated: #ffffff; /* group surface, cards, popovers */
-  --bg-hover: rgb(0 0 0 / 0.05);
-  --bg-active: rgb(0 0 0 / 0.08); /* selected row, pressed */
-  --bg-control: rgb(0 0 0 / 0.06); /* segmented track, kbd */
+  --bg-hover: rgb(24 24 27 / 0.05);
+  --bg-active: rgb(24 24 27 / 0.08); /* selected row, pressed */
+  --bg-control: rgb(24 24 27 / 0.06); /* segmented track, kbd */
 
-  --border-subtle: rgb(0 0 0 / 0.09); /* separators */
-  --border: rgb(0 0 0 / 0.13); /* controls */
-  --border-strong: rgb(0 0 0 / 0.22);
+  --border-subtle: #efefea; /* separators */
+  --border: #e9e9e4; /* controls */
+  --border-strong: #d2d2cb;
 
-  --fg: #1d1d1f;
-  --fg-muted: rgb(60 60 67 / 0.74); /* supporting lines, 4.5:1 on every light surface */
-  --fg-faint: rgb(60 60 67 / 0.42); /* placeholders, chevrons, decoration */
+  --fg: #18181b;
+  --fg-muted: #6b6b73; /* 4.5:1 on every light surface */ /* supporting lines, 4.5:1 on every light surface */
+  --fg-faint: #8e8e96; /* placeholders and decorative icons only, 3:1; never meaningful text */
 
   /* Buttons (bordered style): solid in light, translucent in dark */
   --btn-bg: #ffffff;
-  --btn-bg-hover: #f6f6f8;
-  --btn-bg-active: #ebebef;
+  --btn-bg-hover: #f7f7f5;
+  --btn-bg-active: #efefea;
 
   /* Settings icon tiles: solid, white glyph */
-  --tile-neutral: #8e8e93;
-  --tile-ink: #3a3d45;
+  --tile-neutral: #8a8a92;
+  --tile-ink: #3f3f46;
   --tile-fg: #ffffff;
 
-  /* The fill stays bright; text on it uses --accent-fg. */
-  --accent: #ffb000;
-  --accent-hover: #ffbb26;
-  --accent-strong: #f29a00;
-  --accent-fg: #1d1d1f;
-  --accent-text: #a35a00;
-  --accent-icon: #e69500;
-  --accent-soft: rgb(255 176 0 / 0.16);
-  --accent-ring: rgb(255 176 0 / 0.5);
-  --glow: #ffb000;
+  /* Yellow is for fills, borders and icons. Text in accent colour uses --accent-text. */
+  --accent: #eab308;
+  --accent-hover: #f59e0b;
+  --accent-strong: #ca8a04;
+  --accent-fg: #18181b;
+  --accent-text: #b45309;
+  --accent-icon: #ca8a04;
+  --accent-soft: #fef9e7;
+  --accent-ring: #a16207;
+  --glow: #eab308;
 
-  --danger: #d92d33;
-  --success: #1f9d63;
+  --danger: #c8252b;
+  --success: #15803d;
 
-  /* Liquid glass: navigation layer only (sidebar, toolbar, popovers, palette). */
-  --glass-bg: rgb(250 250 252 / 0.72);
-  --glass-border: rgb(255 255 255 / 0.55);
+  /* Glass: navigation layer only (top-bar items, popovers, palette). Neutral, no tint. */
+  --glass-bg: rgb(255 255 255 / 0.78);
+  --glass-border: rgb(233 233 228 / 0.9);
   --glass-shadow: 0 8px 30px rgb(0 0 0 / 0.08), inset 0 0.5px 0 rgb(255 255 255 / 0.7);
   --scrim: rgb(0 0 0 / 0.14);
 
@@ -61,82 +61,79 @@
   --elev-prominent: inset 0 0.5px 0 rgb(255 255 255 / 0.45), 0 1px 1px rgb(0 0 0 / 0.14);
   --glass-chip-shadow: 0 1px 3px rgb(0 0 0 / 0.1), inset 0 0.5px 0 rgb(255 255 255 / 0.7);
 
-  /* Stand-in for the desktop until native vibrancy exists. */
-  --wallpaper:
-    radial-gradient(900px 640px at 6% 4%, rgb(255 184 64 / 0.4), transparent 65%),
-    radial-gradient(1000px 760px at 96% 98%, rgb(140 156 186 / 0.42), transparent 62%), #ececef;
+  /* Window backdrop behind the glass: flat canvas. */
+  --wallpaper: #f7f7f5;
 }
 
 [data-theme='dark'] {
   color-scheme: dark;
 
-  --bg-app: #1c1c1e;
-  --bg-panel: #1e1e20;
-  --bg-grouped: #161618;
-  --bg-elevated: #2a2a2d;
+  --bg-app: #131416;
+  --bg-panel: #1c1e22;
+  --bg-grouped: #131416;
+  --bg-elevated: #23262b;
   --bg-hover: rgb(255 255 255 / 0.06);
   --bg-active: rgb(255 255 255 / 0.1);
   --bg-control: rgb(255 255 255 / 0.08);
 
-  --border-subtle: rgb(255 255 255 / 0.09);
-  --border: rgb(255 255 255 / 0.14);
-  --border-strong: rgb(255 255 255 / 0.24);
+  --border-subtle: #22252a;
+  --border: #2a2d34;
+  --border-strong: #3d414a;
 
-  --fg: #f5f5f7;
-  --fg-muted: rgb(235 235 245 / 0.66);
-  --fg-faint: rgb(235 235 245 / 0.38);
+  --fg: #f4f4f5;
+  --fg-muted: #a1a1aa;
+  --fg-faint: #71717a;
 
-  --btn-bg: rgb(255 255 255 / 0.1);
-  --btn-bg-hover: rgb(255 255 255 / 0.15);
-  --btn-bg-active: rgb(255 255 255 / 0.2);
+  --btn-bg: #2c2f36;
+  --btn-bg-hover: #343841;
+  --btn-bg-active: #3c404a;
 
-  --tile-neutral: #636366;
-  --tile-ink: #4a4d57;
+  --tile-neutral: #52525b;
+  --tile-ink: #3f3f46;
   --tile-fg: #ffffff;
 
-  --accent: #ffb000;
-  --accent-hover: #ffbb26;
-  --accent-strong: #f29a00;
-  --accent-fg: #1d1d1f;
-  --accent-text: #ffc234;
-  --accent-icon: #ffb000;
-  --accent-soft: rgb(255 176 0 / 0.16);
-  --accent-ring: rgb(255 176 0 / 0.5);
-  --glow: #ffd166;
+  /* Accent is used sparingly in dark: primary fill, progress, focus. */
+  --accent: #eab308;
+  --accent-hover: #f59e0b;
+  --accent-strong: #ca8a04;
+  --accent-fg: #18181b;
+  --accent-text: #eab308;
+  --accent-icon: #eab308;
+  --accent-soft: rgb(234 179 8 / 0.14);
+  --accent-ring: #eab308;
+  --glow: #facc15;
 
-  --danger: #f2555a;
+  --danger: #f55f64;
   --success: #4cc38a;
 
-  --glass-bg: rgb(38 38 41 / 0.62);
+  --glass-bg: rgb(28 30 34 / 0.72);
   --glass-border: rgb(255 255 255 / 0.08);
-  --glass-shadow: 0 8px 30px rgb(0 0 0 / 0.35), inset 0 0.5px 0 rgb(255 255 255 / 0.1);
-  --scrim: rgb(0 0 0 / 0.4);
+  --glass-shadow: 0 8px 30px rgb(0 0 0 / 0.35), inset 0 0.5px 0 rgb(255 255 255 / 0.08);
+  --scrim: rgb(0 0 0 / 0.5);
 
   --elev-card: 0 0.5px 1px rgb(0 0 0 / 0.3);
   --elev-pane: 0 2px 16px rgb(0 0 0 / 0.3);
   --elev-thumb: 0 0.5px 1px rgb(0 0 0 / 0.4), 0 1px 3px rgb(0 0 0 / 0.3);
   --elev-button: 0 1px 1px rgb(0 0 0 / 0.35);
   --elev-prominent: inset 0 0.5px 0 rgb(255 255 255 / 0.45), 0 1px 1px rgb(0 0 0 / 0.35);
-  --glass-chip-shadow: 0 1px 3px rgb(0 0 0 / 0.35), inset 0 0.5px 0 rgb(255 255 255 / 0.1);
+  --glass-chip-shadow: 0 1px 3px rgb(0 0 0 / 0.35), inset 0 0.5px 0 rgb(255 255 255 / 0.08);
 
-  --wallpaper:
-    radial-gradient(900px 640px at 6% 4%, rgb(255 176 0 / 0.13), transparent 65%),
-    radial-gradient(1000px 760px at 96% 98%, rgb(96 112 150 / 0.2), transparent 62%), #141416;
+  --wallpaper: #131416;
 }
 
 /* Memory scale: FSRS retrievability R. Same in both themes. */
 :root {
-  --mem-strong: #ffd166; /* R >= 0.9, drawn with a glow */
-  --mem-good: #ffb703; /* 0.7 - 0.9 */
-  --mem-fading: #c98a1a; /* 0.5 - 0.7 */
-  --mem-weak: #7a6340; /* < 0.5 */
-  --mem-new: #3a3d45; /* not studied (obsidian) */
+  --mem-strong: #facc15; /* R >= 0.9, drawn with a glow */
+  --mem-good: #eab308; /* 0.7 - 0.9 */
+  --mem-fading: #ca8a04; /* 0.5 - 0.7 */
+  --mem-weak: #8a8a92; /* < 0.5 */
+  --mem-new: #3f3f46; /* not studied (obsidian) */
 
   /* Shape: concentric corners */
   --r-thumb: 6px; /* segmented thumb, key caps */
-  --r-control: 8px; /* buttons, fields, sidebar rows, tiles */
+  --r-control: 10px; /* buttons, fields, rows, tiles */
   --r-card: 12px; /* content pane, groups, cards */
-  --r-panel: 16px; /* floating sidebar */
+  --r-panel: 16px; /* floating panels: notebook panels, chat composer */
   --r-dialog: 20px; /* palette and sheets */
 
   /* Fonts. System first; Inter is the bundled fallback (Linux, Kazakh glyphs).
@@ -148,13 +145,12 @@
   --font-code: 'JetBrains Mono Variable', ui-monospace, monospace;
 
   /* Layout: 4pt base, 8pt rhythm */
-  --shell-gap: 8px;
-  --sidebar-w: 240px;
+  --shell-gap: 12px;
   --settings-list-w: 232px;
   --toolbar-h: 52px;
   --gutter: 32px; /* left and right edge of every page */
-  --row-h: 44px; /* form and list rows */
-  --content-w: 760px; /* Today, Review */
+  --row-h: 48px; /* form and list rows */
+  --content-w: 760px; /* session content */
   --wide-w: 960px; /* Library */
   --form-w: 640px; /* Settings detail */
 }

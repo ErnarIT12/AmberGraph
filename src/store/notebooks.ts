@@ -5,6 +5,7 @@ import {
   deleteChat,
   listChats,
   listNotebooks,
+  listRecentChats,
   loadChat,
   notebookErrorKey,
   tutorSend,
@@ -13,6 +14,7 @@ import {
   type ChatSummary,
   type Notebook,
   type NotebookPatch,
+  type RecentChat,
   type Source,
   type Turn,
   type TutorEvent,
@@ -21,6 +23,7 @@ import { isTauri } from '@/lib/tauri';
 import { appendNote } from '@/screens/notebooks/noteEntry';
 import { noneSelected } from '@/screens/notebooks/selection';
 import { useAppStore } from './app';
+import { useSessionStore } from './session';
 
 /** The tutor's answer while it streams. */
 export interface LiveReply {
@@ -45,6 +48,9 @@ function commit(turns: Turn[], live: LiveReply | null): Turn[] {
 /** Newest first. */
 const byNewest = (a: ChatSummary, b: ChatSummary) => b.created.localeCompare(a.created);
 
+/** Chats the home screen lists. */
+const RECENT_LIMIT = 6;
+
 let requestCount = 0;
 const newRequestId = () => `tutor-${Date.now().toString(36)}-${++requestCount}`;
 
@@ -58,6 +64,10 @@ interface NotebooksState {
   unavailable: boolean;
   /** The new-notebook sheet is open. */
   creating: boolean;
+  /** What the home search field filters notebooks by. */
+  query: string;
+  /** The newest chats across notebooks, for the home screen. */
+  recent: RecentChat[];
   openId: string | null;
   chats: ChatSummary[];
   /** Null is a chat that does not exist yet: the next message creates it. */
@@ -73,7 +83,9 @@ interface NotebooksState {
   mode: ChatMode;
   setMode: (mode: ChatMode) => void;
   setCreating: (creating: boolean) => void;
+  setQuery: (query: string) => void;
   load: () => Promise<void>;
+  loadRecent: () => Promise<void>;
   create: (title: string, goal?: string, examDate?: string | null) => Promise<Notebook | null>;
   /** Switches sources on or off at once; reverts and returns an i18n key if it fails. */
   setExcluded: (id: string, excluded: string[]) => Promise<string | null>;
@@ -82,6 +94,8 @@ interface NotebooksState {
   /** Resolves with an i18n error key, or null on success. */
   update: (id: string, patch: NotebookPatch) => Promise<string | null>;
   open: (id: string) => Promise<void>;
+  /** Opens a notebook with one of its chats showing. */
+  openChat: (notebookId: string, chatId: string) => Promise<void>;
   close: () => void;
   newChat: () => void;
   switchChat: (chatId: string) => Promise<void>;
@@ -131,6 +145,8 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     error: null,
     unavailable: false,
     creating: false,
+    query: '',
+    recent: [],
     openId: null,
     chats: [],
     chatId: null,
@@ -145,6 +161,8 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
 
     setCreating: (creating) => set({ creating, unavailable: false }),
 
+    setQuery: (query) => set({ query }),
+
     load: async () => {
       try {
         set({ notebooks: (await listNotebooks()) ?? [], error: null });
@@ -152,6 +170,14 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
         set({ error: notebookErrorKey(error) });
       } finally {
         set({ loaded: true });
+      }
+    },
+
+    loadRecent: async () => {
+      try {
+        set({ recent: (await listRecentChats(RECENT_LIMIT)) ?? [] });
+      } catch {
+        set({ recent: [] });
       }
     },
 
@@ -223,6 +249,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
 
     open: async (id) => {
       abandonReply();
+      useSessionStore.getState().close();
       const seq = ++loadSeq;
       set({ openId: id, chats: [], chatId: null, turns: [], chatLoading: true });
       try {
@@ -236,8 +263,14 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
       }
     },
 
+    openChat: async (notebookId, chatId) => {
+      await get().open(notebookId);
+      if (get().openId === notebookId) await get().switchChat(chatId);
+    },
+
     close: () => {
       abandonReply();
+      useSessionStore.getState().close();
       loadSeq += 1;
       set({ openId: null, chats: [], chatId: null, turns: [], chatLoading: false });
     },

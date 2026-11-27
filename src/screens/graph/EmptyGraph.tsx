@@ -3,8 +3,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { useAppStore } from '@/store/app';
 
-const CARD =
-  'flex h-full items-center justify-center bg-panel p-(--gutter) pt-[calc(var(--toolbar-h)+2rem)]';
+const CARD = 'flex h-full items-center justify-center bg-panel p-(--gutter)';
 
 /** The concepts could not be read and there is nothing earlier to show. */
 export function LoadFailed({ onRetry }: { onRetry: () => void }) {

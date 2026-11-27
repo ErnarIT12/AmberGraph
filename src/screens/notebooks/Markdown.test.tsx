@@ -33,7 +33,7 @@ beforeEach(() => {
 afterEach(() => {
   resetTauri();
   useLibraryStore.setState({ note: null });
-  useAppStore.setState({ route: 'today' });
+  useAppStore.setState({ route: 'notebooks' });
 });
 
 describe('Markdown', () => {
@@ -75,7 +75,7 @@ describe('Markdown', () => {
         <Markdown reading text={'## Slope\n\nThe tangent [2].'} sources={SOURCES} />
       </TooltipProvider>,
     );
-    expect(container.firstElementChild).toHaveClass('font-serif', 'text-reading');
+    expect(container.firstElementChild).toHaveClass('font-serif', 'text-chat');
     expect(screen.getByRole('button', { name: 'Source 2: Calculus notes' })).toBeInTheDocument();
   });
 

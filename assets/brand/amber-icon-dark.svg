@@ -1,0 +1,26 @@
+<svg width="240" height="240" viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="pBgD" x1="20" y1="12" x2="220" y2="228" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#1E2026"/><stop offset="100%" stop-color="#131418"/></linearGradient>
+    <linearGradient id="d1" x1="62" y1="50" x2="126" y2="82" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FEF3C7"/><stop offset="100%" stop-color="#FCD34D"/></linearGradient>
+    <linearGradient id="d2" x1="50" y1="80" x2="104" y2="114" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FDE68A"/><stop offset="100%" stop-color="#F59E0B"/></linearGradient>
+    <linearGradient id="d3" x1="100" y1="50" x2="176" y2="128" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FEF08A"/><stop offset="100%" stop-color="#F59E0B"/></linearGradient>
+    <linearGradient id="d4" x1="175" y1="72" x2="194" y2="146" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#D97706"/><stop offset="100%" stop-color="#92400E"/></linearGradient>
+    <linearGradient id="d5" x1="149" y1="112" x2="190" y2="178" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#F59E0B"/><stop offset="100%" stop-color="#B45309"/></linearGradient>
+    <linearGradient id="d6" x1="60" y1="110" x2="160" y2="192" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FBBF24"/><stop offset="100%" stop-color="#B45309"/></linearGradient>
+  </defs>
+  <rect x="8" y="8" width="224" height="224" rx="52" fill="url(#pBgD)" stroke="#343842" stroke-width="2"/>
+  <polygon points="84,60 126,48 98,76 62,82" fill="url(#d1)"/>
+  <polygon points="62,82 98,76 101,108 50,114" fill="url(#d2)"/>
+  <polygon points="126,48 176,72 175,110 149,129 101,108 98,76" fill="url(#d3)"/>
+  <polygon points="176,72 194,146 175,110" fill="url(#d4)"/>
+  <polygon points="175,110 194,146 166,178 149,129" fill="url(#d5)"/>
+  <polygon points="50,114 101,108 149,129 166,178 108,192 64,162" fill="url(#d6)"/>
+  <g stroke="#FEF3C7" stroke-opacity=".45" stroke-width="1.5" stroke-linecap="round">
+    <line x1="126" y1="48" x2="98" y2="76"/><line x1="62" y1="82" x2="98" y2="76"/><line x1="98" y1="76" x2="101" y2="108"/>
+    <line x1="50" y1="114" x2="101" y2="108"/><line x1="101" y1="108" x2="149" y2="129"/><line x1="176" y1="72" x2="175" y2="110"/>
+    <line x1="175" y1="110" x2="149" y2="129"/><line x1="175" y1="110" x2="194" y2="146"/><line x1="149" y1="129" x2="166" y2="178"/>
+  </g>
+  <polygon points="126,48 176,72 194,146 166,178 108,192 64,162 50,114 62,82 84,60" fill="none" stroke="#FEF08A" stroke-opacity=".55" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="101" cy="108" r="3.4" fill="#FFFBEB"/>
+  <circle cx="149" cy="129" r="3.4" fill="#FFFBEB"/>
+</svg>

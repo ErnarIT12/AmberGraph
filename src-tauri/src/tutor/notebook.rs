@@ -32,6 +32,48 @@ pub(super) struct Entry {
     pub dir: PathBuf,
 }
 
+/// `YYYY-MM-DDTHH:MM:SSZ`.
+fn is_timestamp(text: &str) -> bool {
+    text.len() == 20
+        && text.ends_with('Z')
+        && text.as_bytes()[10] == b'T'
+        && calendar::is_date(&text[..10])
+}
+
+fn secs(time: std::time::SystemTime) -> u64 {
+    time.duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// When a file was created, or last changed where the system does not say.
+fn born_at(file: &Path) -> String {
+    let when = fs::metadata(file)
+        .ok()
+        .and_then(|m| m.created().or_else(|_| m.modified()).ok())
+        .map_or(0, secs);
+    calendar::timestamp(when)
+}
+
+/// The newest change in a notebook: `notebook.md` and the files directly in `chats` and
+/// `studio`. Reads metadata of this folder only.
+fn updated_at(dir: &Path) -> String {
+    let modified = |p: &Path| {
+        fs::metadata(p)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .map_or(0, secs)
+    };
+    let mut newest = modified(&dir.join(FILE));
+    for sub in [CHATS, "studio"] {
+        if let Ok(files) = fs::read_dir(dir.join(sub)) {
+            for file in files.flatten() {
+                newest = newest.max(modified(&file.path()));
+            }
+        }
+    }
+    calendar::timestamp(newest)
+}
+
 fn parse(dir: &Path, text: &str) -> Option<Entry> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let (header, body) = split_frontmatter(text)?;
@@ -72,13 +114,20 @@ fn parse(dir: &Path, text: &str) -> Option<Entry> {
             preferences: strings(map.get("preferences")),
             notes: body.replace("\r\n", "\n").trim().to_owned(),
             path: format!("{DIR}/{}", dir.file_name()?.to_str()?),
+            created: map
+                .get("created")
+                .and_then(string)
+                .map(|c| c.trim().to_owned())
+                .filter(|c| is_timestamp(c))
+                .unwrap_or_else(|| born_at(&dir.join(FILE))),
+            updated: String::new(),
         },
         header: map,
         dir: dir.to_owned(),
     })
 }
 
-fn read_all(vault: &Path) -> Result<Vec<Entry>> {
+pub(super) fn read_all(vault: &Path) -> Result<Vec<Entry>> {
     let mut dirs = Vec::new();
     match fs::read_dir(vault_dir(vault, DIR)?) {
         Ok(root) => {
@@ -117,7 +166,13 @@ fn read_all(vault: &Path) -> Result<Vec<Entry>> {
 
 /// All notebooks in the vault, by folder name.
 pub fn load_all(vault: &Path) -> Result<Vec<Notebook>> {
-    Ok(read_all(vault)?.into_iter().map(|e| e.notebook).collect())
+    Ok(read_all(vault)?
+        .into_iter()
+        .map(|mut e| {
+            e.notebook.updated = updated_at(&e.dir);
+            e.notebook
+        })
+        .collect())
 }
 
 pub(super) fn find(vault: &Path, id: Uuid) -> Result<Entry> {
@@ -134,6 +189,7 @@ fn render(mut header: Mapping, nb: &Notebook) -> Result<String> {
     let list = |items: Vec<String>| Value::Sequence(items.into_iter().map(Value::String).collect());
     header.insert(key("id"), Value::String(nb.id.to_string()));
     header.insert(key("title"), Value::String(nb.title.clone()));
+    header.insert(key("created"), Value::String(nb.created.clone()));
     header.insert(key("goal"), Value::String(nb.goal.clone()));
     header.insert(
         key("exam_date"),
@@ -294,6 +350,8 @@ pub fn create(vault: &Path, title: &str) -> Result<Notebook> {
         preferences: vec![],
         notes: String::new(),
         path: String::new(),
+        created: calendar::timestamp(calendar::now()),
+        updated: String::new(),
     };
     apply(
         &mut nb,
@@ -313,6 +371,7 @@ pub fn create(vault: &Path, title: &str) -> Result<Notebook> {
     fs::create_dir(&dir)?;
     nb.path = format!("{DIR}/{stem}");
     write_atomic(&dir.join(FILE), &render(Mapping::new(), &nb)?)?;
+    nb.updated = updated_at(&dir);
     Ok(nb)
 }
 
@@ -326,6 +385,7 @@ pub fn update(vault: &Path, id: Uuid, patch: NotebookPatch) -> Result<Notebook> 
     let old_title = notebook.title.clone();
     apply(&mut notebook, patch)?;
     write_atomic(&dir.join(FILE), &render(header, &notebook)?)?;
+    notebook.updated = updated_at(&dir);
     if notebook.title != old_title {
         let root = dir.parent().ok_or(crate::library::Error::InvalidPath)?;
         let stem = unique_stem(

@@ -7,7 +7,7 @@ import { useAppStore } from '@/store/app';
 afterEach(() => {
   act(() => {
     useAppStore.getState().setLanguage('en');
-    useAppStore.getState().navigate('today');
+    useAppStore.getState().navigate('notebooks');
     useAppStore.setState({ settingsSection: 'general' });
   });
 });
@@ -33,20 +33,14 @@ describe('language switching', () => {
     expect(document.documentElement.lang).toBe('kk');
   });
 
-  it('localises the Today date line', () => {
+  it('localises the home title and the top bar', () => {
     render(<App />);
     act(() => useAppStore.getState().setLanguage('ru'));
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Сегодня');
-    expect(screen.getByText(/\d/, { selector: 'p' })).toBeVisible();
-  });
-
-  it('shows the Review due badge only when cards are due', () => {
-    render(<App />);
-    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    expect(within(nav).getByRole('button', { name: 'Review' })).toBeInTheDocument();
-    act(() => useAppStore.setState({ dueCount: 12 }));
-    expect(within(nav).getByRole('button', { name: 'Review: 12 cards due' })).toBeInTheDocument();
-    expect(within(nav).getByText('12')).toBeInTheDocument();
-    act(() => useAppStore.setState({ dueCount: 0 }));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Блокноты');
+    expect(
+      within(screen.getByRole('banner')).getByRole('button', { name: 'Новый блокнот' }),
+    ).toBeVisible();
+    act(() => useAppStore.getState().setLanguage('kk'));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Дәптерлер');
   });
 });

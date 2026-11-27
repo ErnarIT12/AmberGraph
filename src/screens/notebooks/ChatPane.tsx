@@ -54,7 +54,7 @@ export function ChatPane({ notebook }: { notebook: Notebook }) {
 
   return (
     <section aria-label={t('notebooks.chat.label')} className="flex h-full min-w-0 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b-[0.5px] border-border-subtle px-4">
+      <div className="flex h-12 shrink-0 items-center gap-2 px-4">
         <Select
           className="min-w-0 max-w-xs flex-1"
           aria-label={t('notebooks.chat.list')}

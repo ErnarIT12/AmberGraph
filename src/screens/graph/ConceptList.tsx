@@ -44,7 +44,7 @@ export function ConceptList({
         : t('graph.list.step', { n: layer + 1 });
 
   return (
-    <div className="absolute inset-0 overflow-y-auto pt-(--toolbar-h)">
+    <div className="absolute inset-0 overflow-y-auto">
       <div
         className={cn(
           'flex max-w-(--content-w) flex-col gap-8 pb-8 pl-(--gutter) pt-6',

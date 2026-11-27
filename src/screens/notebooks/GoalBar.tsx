@@ -74,7 +74,7 @@ export function GoalBar({ notebook }: { notebook: Notebook }) {
   const prefs = notebook.preferences;
 
   return (
-    <div className="px-(--gutter) pb-3">
+    <div className="pl-14">
       <div className="flex min-h-7 flex-wrap items-center gap-x-5 gap-y-1">
         <Editable
           value={notebook.goal}
@@ -83,7 +83,7 @@ export function GoalBar({ notebook }: { notebook: Notebook }) {
           className="max-w-xl"
         >
           <Target {...ICON} className="shrink-0" />
-          <span className={cn('truncate', !notebook.goal && 'text-fg-faint')}>
+          <span className={cn('truncate', !notebook.goal && 'text-fg-muted')}>
             {notebook.goal || t('notebooks.goal.add')}
           </span>
         </Editable>
@@ -95,7 +95,7 @@ export function GoalBar({ notebook }: { notebook: Notebook }) {
             onCommit={(date) => void save({ exam_date: date || null })}
           >
             <CalendarClock {...ICON} className="shrink-0" />
-            <span className={cn('whitespace-nowrap', !notebook.exam_date && 'text-fg-faint')}>
+            <span className={cn('whitespace-nowrap', !notebook.exam_date && 'text-fg-muted')}>
               {notebook.exam_date
                 ? t('notebooks.exam.label', { when: examText(t, notebook.exam_date) })
                 : t('notebooks.goal.addExam')}

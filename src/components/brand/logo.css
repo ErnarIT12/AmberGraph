@@ -1,128 +1,82 @@
-/* Animations of the full Amber logo, ported from assets/brand/amber-logo-animated.svg.
-   Every selector is scoped under .amber-logo so nothing leaks into the app. */
-.amber-logo .amb-core-glow {
-  transform-origin: 120px 124px;
-  animation: amb-breath 5.2s ease-in-out infinite;
+/* Amber logo styling. Mark colours come from design tokens; the icon animates gently.
+   Every selector is scoped to .amber-mark / .amber-logo so nothing leaks into the app. */
+.amber-mark-face {
+  fill: var(--accent);
+  fill-opacity: 0.34;
 }
-.amber-logo .amb-astrolabe {
-  transform-origin: 120px 122px;
-  animation: amb-orbit 26s linear infinite;
+.amber-mark-face-soft {
+  fill: var(--accent-soft);
+  fill-opacity: 0.9;
 }
-.amber-logo .amb-sweep-beam {
-  animation: amb-sweep 6.2s cubic-bezier(0.38, 0.05, 0.22, 1) infinite;
+.amber-mark-ink {
+  stroke: var(--fg);
+  stroke-opacity: 0.55;
 }
-.amber-logo .amb-shimmer {
-  animation: amb-glint 5.2s ease-in-out infinite;
+.amber-mark-outline {
+  stroke: var(--fg);
 }
-.amber-logo .amb-s1 {
-  animation-delay: calc(5.2s * -0.33);
-}
-.amber-logo .amb-s2 {
-  animation-delay: calc(5.2s * -0.66);
-}
-.amber-logo .amb-n1 {
-  stroke: #ff9e00;
-  stroke-dasharray: 8 36;
-  animation: amb-neural 3.6s linear infinite;
-}
-.amber-logo .amb-n2 {
-  stroke: #ff9e00;
-  stroke-dasharray: 5 28;
-  animation: amb-neural 3.6s linear infinite;
-  animation-delay: calc(3.6s * -0.48);
-}
-.amber-logo .amb-bubble {
-  fill: #ffd166;
-  animation: amb-bubble 5.5s ease-in-out infinite;
-}
-.amber-logo .amb-b1 {
-  animation-delay: 0s;
-}
-.amber-logo .amb-b2 {
-  animation-delay: calc(5.5s * -0.3);
-}
-.amber-logo .amb-b3 {
-  animation-delay: calc(5.5s * -0.6);
-}
-.amber-logo .amb-b4 {
-  animation-delay: calc(5.5s * -0.82);
+.amber-mark-node {
+  fill: var(--accent-hover);
+  stroke: var(--bg-panel);
+  stroke-width: 2.5;
 }
 
-@keyframes amb-breath {
+.amber-logo .amber-logo-float {
+  transform-origin: 122px 120px;
+  animation: amber-float 6s ease-in-out infinite;
+}
+.amber-logo .amber-logo-sheen {
+  opacity: 0.14;
+  animation: amber-sheen 5.4s ease-in-out infinite;
+}
+.amber-logo .amber-logo-node {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: amber-node 4.2s ease-in-out infinite;
+}
+
+@keyframes amber-float {
   0%,
   100% {
-    transform: scale(1);
-    opacity: 0.82;
+    transform: translateY(0);
   }
   50% {
-    transform: scale(1.1);
+    transform: translateY(-2.5px);
+  }
+}
+@keyframes amber-sheen {
+  0%,
+  100% {
+    opacity: 0.14;
+  }
+  50% {
+    opacity: 0.38;
+  }
+}
+@keyframes amber-node {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  50% {
     opacity: 1;
-  }
-}
-@keyframes amb-orbit {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-@keyframes amb-sweep {
-  0%,
-  20% {
-    transform: translateX(-180px) skewX(-26deg);
-    opacity: 0;
-  }
-  38% {
-    opacity: 0.72;
-  }
-  56% {
-    transform: translateX(190px) skewX(-26deg);
-    opacity: 0;
-  }
-  100% {
-    transform: translateX(190px) skewX(-26deg);
-    opacity: 0;
-  }
-}
-@keyframes amb-glint {
-  0%,
-  100% {
-    opacity: 0.08;
-  }
-  50% {
-    opacity: 0.25;
-  }
-}
-@keyframes amb-neural {
-  from {
-    stroke-dashoffset: 44;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-@keyframes amb-bubble {
-  0%,
-  100% {
-    opacity: 0.35;
-    transform: scale(0.9);
-  }
-  50% {
-    opacity: 0.95;
-    transform: scale(1.22);
+    transform: scale(1.25);
   }
 }
 
-/* Motion off: the logo falls back to its calm resting frame. */
 @media (prefers-reduced-motion: reduce) {
-  .amber-logo * {
-    animation: none !important;
+  .amber-logo .amber-logo-float,
+  .amber-logo .amber-logo-sheen,
+  .amber-logo .amber-logo-node {
+    animation: none;
   }
-  .amber-logo .amb-bubble {
-    opacity: 0.6;
-  }
-  .amber-logo .amb-sweep-beam {
-    opacity: 0;
-  }
+}
+
+[data-theme='dark'] .amber-mark-face {
+  fill-opacity: 0.7;
+}
+[data-theme='dark'] .amber-mark-face-soft {
+  fill: var(--accent);
+  fill-opacity: 0.35;
 }

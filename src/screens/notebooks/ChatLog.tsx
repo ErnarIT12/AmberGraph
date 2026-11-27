@@ -19,7 +19,7 @@ function TurnView({
   const { t } = useTranslation();
   if (turn.role === 'user') {
     return (
-      <div className="ml-auto max-w-[80%] whitespace-pre-wrap break-words rounded-card bg-control px-3.5 py-2 text-body text-fg">
+      <div className="ml-auto max-w-[80%] whitespace-pre-wrap break-words rounded-card bg-control px-3.5 py-2 text-chat text-fg">
         <span className="sr-only">{t('notebooks.chat.you')}: </span>
         {turn.text}
       </div>

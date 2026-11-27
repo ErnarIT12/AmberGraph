@@ -236,6 +236,8 @@ fn notebook_serialises_with_snake_case_fields() {
         "preferences",
         "notes",
         "path",
+        "created",
+        "updated",
     ] {
         assert!(json.get(field).is_some(), "{field}");
     }
@@ -285,4 +287,40 @@ fn excluded_sources_validate_and_follow_sources() {
     )
     .unwrap();
     assert!(saved.excluded_sources.is_empty());
+}
+
+#[test]
+fn created_is_kept_in_the_file_and_updated_follows_the_newest_file() {
+    let tmp = TempDir::new().unwrap();
+    let nb = create(tmp.path(), "Law").unwrap();
+    assert_eq!(nb.created.len(), 20);
+    assert!(nb.updated >= nb.created);
+    assert!(file(tmp.path(), "Law").contains(&format!("created: {}", nb.created)));
+
+    // An older notebook without `created` falls back to the file's age and gets it on rewrite.
+    let path = tmp.path().join("Notebooks/Law/notebook.md");
+    let text = fs::read_to_string(&path).unwrap();
+    let stripped: String = text
+        .lines()
+        .filter(|l| !l.starts_with("created:"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&path, stripped + "\n").unwrap();
+    let old = &load_all(tmp.path()).unwrap()[0];
+    assert_eq!(old.created.len(), 20);
+
+    // A chat file newer than notebook.md moves `updated`.
+    let chats = tmp.path().join("Notebooks/Law/chats");
+    fs::create_dir_all(&chats).unwrap();
+    let chat = chats.join("c.md");
+    fs::write(&chat, "x").unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+    fs::File::options()
+        .write(true)
+        .open(&chat)
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+    let again = &load_all(tmp.path()).unwrap()[0];
+    assert!(again.updated > old.updated);
 }

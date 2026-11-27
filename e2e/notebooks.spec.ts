@@ -1,13 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { callsTo, installFakeTauri, releaseModel, type FakeOptions } from './fakeTauri';
-
-const nav = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name });
+import { back, nav, toNotebooks } from './nav';
 
 async function start(page: Page, options?: FakeOptions) {
   await installFakeTauri(page, options);
   await page.goto('/');
-  await nav(page, 'Notebooks').click();
+  await toNotebooks(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Notebooks' })).toBeVisible();
 }
 
@@ -69,10 +67,7 @@ const CALC = { title: 'Calculus', sources: ['calc'] };
 /** Opens the first notebook from the home grid. */
 async function openNotebook(page: Page, options: FakeOptions) {
   await start(page, { seeded: true, ...options });
-  await page
-    .getByRole('main')
-    .getByRole('button', { name: /Calculus/ })
-    .click();
+  await page.getByRole('main').getByRole('heading', { level: 2, name: 'Calculus' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Calculus' })).toBeVisible();
 }
 
@@ -103,11 +98,8 @@ test('sources are added from the library and from an import', async ({ page }) =
 test('importing files in the sheet adds them to the library, checked', async ({ page }) => {
   await installFakeTauri(page, { notebooks: { seed: [{ title: 'Calculus' }] } });
   await page.goto('/');
-  await nav(page, 'Notebooks').click();
-  await page
-    .getByRole('main')
-    .getByRole('button', { name: /Calculus/ })
-    .click();
+  await toNotebooks(page);
+  await page.getByRole('main').getByRole('heading', { level: 2, name: 'Calculus' }).click();
   await page.getByRole('button', { name: 'Add sources' }).click();
   const sheet = page.getByRole('dialog', { name: 'Add sources' });
   await expect(sheet.getByText('Your library is empty')).toBeVisible();
@@ -124,11 +116,8 @@ test('importing files in the sheet adds them to the library, checked', async ({ 
 test('a link added in the sheet joins the library and the notebook, checked', async ({ page }) => {
   await installFakeTauri(page, { notebooks: { seed: [{ title: 'Calculus' }] } });
   await page.goto('/');
-  await nav(page, 'Notebooks').click();
-  await page
-    .getByRole('main')
-    .getByRole('button', { name: /Calculus/ })
-    .click();
+  await toNotebooks(page);
+  await page.getByRole('main').getByRole('heading', { level: 2, name: 'Calculus' }).click();
   await page.getByRole('button', { name: 'Add sources' }).click();
   const sheet = page.getByRole('dialog', { name: 'Add sources' });
 
@@ -148,11 +137,8 @@ test('pasted text added in the sheet joins the library and the notebook, checked
 }) => {
   await installFakeTauri(page, { notebooks: { seed: [{ title: 'Calculus' }] } });
   await page.goto('/');
-  await nav(page, 'Notebooks').click();
-  await page
-    .getByRole('main')
-    .getByRole('button', { name: /Calculus/ })
-    .click();
+  await toNotebooks(page);
+  await page.getByRole('main').getByRole('heading', { level: 2, name: 'Calculus' }).click();
   await page.getByRole('button', { name: 'Add sources' }).click();
   const sheet = page.getByRole('dialog', { name: 'Add sources' });
 
@@ -210,8 +196,8 @@ test('a question streams an answer with citation chips that open the passage', a
     { notebookId: 'nb-1', chatId: null, message: 'What is a derivative?' },
   ]);
 
-  // Coming back through the sidebar, the conversation is still there.
-  await nav(page, 'Notebooks').click();
+  // Coming back from the Library, the conversation is still there.
+  await back(page).click();
   await expect(log(page)).toContainText('What is a derivative?');
 });
 
@@ -400,10 +386,83 @@ test('the Studio column offers five generators and Back returns to the notebooks
   await expect(page.getByRole('heading', { level: 1, name: 'Notebooks' })).toBeVisible();
 });
 
-test('choosing Notebooks in the sidebar inside a notebook returns to the list', async ({
+test('Go to Notebooks in the palette inside a notebook returns to the list', async ({ page }) => {
+  await openNotebook(page, { notebooks: { seed: [CALC] } });
+  await page.keyboard.press('Control+k');
+  await page.getByRole('option', { name: 'Go to Notebooks' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Notebooks' })).toBeVisible();
+});
+
+test('Sources and Studio fold into slim rails and come back', async ({ page }) => {
+  await openNotebook(page, { notebooks: { seed: [CALC] } });
+  const sources = page.getByRole('region', { name: 'Sources' });
+  const studio = page.getByRole('region', { name: 'Studio' });
+  const chat = page.getByRole('region', { name: 'Chat' });
+  await expect(sources).toBeVisible();
+  const before = (await chat.boundingBox())!;
+
+  await page.getByRole('button', { name: 'Collapse sources' }).click();
+  await expect(sources).toHaveCount(0);
+  await page.getByRole('button', { name: 'Collapse Studio' }).click();
+  await expect(studio).toHaveCount(0);
+  const wide = (await chat.boundingBox())!;
+  expect(wide.width).toBeGreaterThan(before.width + 200);
+
+  await page.getByRole('button', { name: 'Show sources' }).click();
+  await page.getByRole('button', { name: 'Show Studio' }).click();
+  await expect(sources.getByRole('checkbox', { name: /Calculus notes/ })).toBeVisible();
+  await expect(studio.getByRole('button', { name: 'Quiz' })).toBeVisible();
+});
+
+test('Studio is a two-column tile grid: six generators and Review', async ({ page }) => {
+  await openNotebook(page, { notebooks: { seed: [CALC] } });
+  const tiles = page.getByRole('region', { name: 'Studio' }).getByRole('list').first();
+  await expect(tiles.getByRole('button')).toHaveCount(7);
+  const names = await tiles.getByRole('button').allTextContents();
+  expect(names).toEqual([
+    'Quiz',
+    'Flashcards',
+    'Mind map',
+    'Study plan',
+    'Theory notes',
+    'Notes',
+    expect.stringMatching(/^Review \(\d+\)$/),
+  ]);
+  const first = (await tiles.getByRole('button').nth(0).boundingBox())!;
+  const second = (await tiles.getByRole('button').nth(1).boundingBox())!;
+  expect(second.y).toBeCloseTo(first.y, 0);
+  expect(second.x).toBeGreaterThan(first.x + first.width - 1);
+});
+
+test('the top-bar search is gone inside a notebook; Graph and Settings are in its header', async ({
   page,
 }) => {
   await openNotebook(page, { notebooks: { seed: [CALC] } });
-  await nav(page, 'Notebooks').click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Notebooks' })).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Search notebooks' })).toHaveCount(0);
+  await expect(page.getByRole('complementary')).toHaveCount(0);
+  await nav(page, 'Graph').click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/memory graph|Graph/i);
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Calculus' })).toBeVisible();
+});
+
+test('Paste text… in the Sources panel opens the dialog and the text joins the notebook', async ({
+  page,
+}) => {
+  await openNotebook(page, { notebooks: { seed: [{ title: 'Calculus' }] } });
+  const sources = page.getByRole('region', { name: 'Sources' });
+  await sources.getByRole('button', { name: 'Paste text…' }).click();
+  const paste = page.getByRole('dialog', { name: 'Paste text' });
+  await expect(paste).toBeVisible();
+  await paste.getByRole('textbox', { name: 'Title' }).fill('My notes');
+  await paste.getByRole('textbox', { name: 'Text' }).fill('Limits first.');
+  await paste.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(paste).toBeHidden();
+  await expect(sources.getByRole('checkbox', { name: /My notes/ })).toBeChecked();
+  const updates = await callsTo(page, 'update_notebook');
+  expect(updates).toHaveLength(1);
+  expect(updates[0]).toMatchObject({
+    id: 'nb-1',
+    patch: { sources: [expect.stringMatching(/^text-/)] },
+  });
 });

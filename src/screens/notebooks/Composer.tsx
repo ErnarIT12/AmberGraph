@@ -38,27 +38,13 @@ export function Composer({ notebook, ref }: { notebook: Notebook; ref?: Ref<Comp
   };
 
   return (
-    <div className="border-t-[0.5px] border-border-subtle px-4 pb-3 pt-3">
+    <div className="px-4 pb-4 pt-2">
       {sendError && (
         <p role="alert" className="mb-2 text-callout text-danger">
           {t(sendError)}
         </p>
       )}
-      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <SegmentedControl<ChatMode>
-          label={t('notebooks.chat.mode.label')}
-          value={mode}
-          onChange={(value) => useNotebooksStore.getState().setMode(value)}
-          options={[
-            { value: 'tutor', label: t('notebooks.chat.mode.tutor') },
-            { value: 'reference', label: t('notebooks.chat.mode.reference') },
-          ]}
-        />
-        <p className="min-w-0 flex-1 text-footnote text-fg-muted">
-          {t(`notebooks.chat.mode.${mode}Hint`)}
-        </p>
-      </div>
-      <div className="focus-ring-within flex items-end gap-2 rounded-card border-[0.5px] border-border bg-btn p-2 shadow-button">
+      <div className="focus-ring-within rounded-panel border-[0.5px] border-border bg-elevated p-3 shadow-pane">
         <textarea
           ref={field}
           data-composer
@@ -76,29 +62,41 @@ export function Composer({ notebook, ref }: { notebook: Notebook; ref?: Ref<Comp
               submit();
             }
           }}
-          className="max-h-40 min-h-7 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1 text-body text-fg outline-none placeholder:text-fg-faint"
+          className="block max-h-40 min-h-7 w-full resize-none bg-transparent px-1.5 py-1 text-chat text-fg outline-none placeholder:text-fg-faint"
         />
-        {sending ? (
-          <Button
-            icon={<Square size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" />}
-            onClick={() => useNotebooksStore.getState().stop()}
-          >
-            {t('notebooks.chat.stop')}
-          </Button>
-        ) : (
-          <Button
-            variant="prominent"
-            disabled={!text.trim() || blocked}
-            icon={<ArrowUp size={16} strokeWidth={2} aria-hidden="true" />}
-            onClick={submit}
-          >
-            {t('notebooks.chat.send')}
-          </Button>
-        )}
+        <div className="mt-2 flex items-center justify-between gap-3">
+          <SegmentedControl<ChatMode>
+            label={t('notebooks.chat.mode.label')}
+            value={mode}
+            onChange={(value) => useNotebooksStore.getState().setMode(value)}
+            options={[
+              { value: 'tutor', label: t('notebooks.chat.mode.tutor') },
+              { value: 'reference', label: t('notebooks.chat.mode.reference') },
+            ]}
+          />
+          {sending ? (
+            <Button
+              icon={<Square size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" />}
+              onClick={() => useNotebooksStore.getState().stop()}
+            >
+              {t('notebooks.chat.stop')}
+            </Button>
+          ) : (
+            <Button
+              variant="prominent"
+              disabled={!text.trim() || blocked}
+              icon={<ArrowUp size={16} strokeWidth={2} aria-hidden="true" />}
+              onClick={submit}
+            >
+              {t('notebooks.chat.send')}
+            </Button>
+          )}
+        </div>
       </div>
-      <div className="mt-2 min-h-4">
+      <div className="mt-2 flex min-h-4 flex-col gap-1 px-1">
+        <p className="text-footnote text-fg-muted">{t(`notebooks.chat.mode.${mode}Hint`)}</p>
         {blocked && (
-          <p className="mb-1 text-footnote text-fg-muted">{t('notebooks.chat.selectSources')}</p>
+          <p className="text-footnote text-fg-muted">{t('notebooks.chat.selectSources')}</p>
         )}
         <ModelNote />
       </div>

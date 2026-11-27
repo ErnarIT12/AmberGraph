@@ -337,6 +337,43 @@ pub fn delete(vault: &Path, notebook: Uuid, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// A chat with the notebook it belongs to.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RecentChat {
+    pub notebook_id: Uuid,
+    pub notebook_title: String,
+    pub chat: ChatSummary,
+}
+
+/// The newest chats across all notebooks, newest first; `limit` is 1 to 50.
+pub fn list_recent(vault: &Path, limit: u32) -> Result<Vec<RecentChat>> {
+    if !(1..=50).contains(&limit) {
+        return Err(TutorError::InvalidInput.into());
+    }
+    let mut recent = Vec::new();
+    for entry in notebook::read_all(vault)? {
+        // A notebook whose chats cannot be read is skipped, not fatal.
+        let Ok(chats) = read_all(&entry.dir) else {
+            continue;
+        };
+        for chat in chats {
+            recent.push(RecentChat {
+                notebook_id: entry.notebook.id,
+                notebook_title: entry.notebook.title.clone(),
+                chat: chat.chat.summary,
+            });
+        }
+    }
+    recent.sort_by(|a, b| {
+        b.chat
+            .created
+            .cmp(&a.chat.created)
+            .then_with(|| a.chat.id.cmp(&b.chat.id))
+    });
+    recent.truncate(limit as usize);
+    Ok(recent)
+}
+
 // ---------------------------------------------------------------- writing
 
 /// Adds turns to a chat, or starts one when `id` is `None`, and writes the file atomically.
@@ -403,6 +440,14 @@ use super::notebook::vault_of;
 pub async fn list_chats(app: tauri::AppHandle, notebook_id: Uuid) -> Result<Vec<ChatSummary>> {
     crate::library::blocking(app, move |lib| {
         Ok(vault_of(lib).and_then(|v| list(&v, notebook_id)))
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn list_recent_chats(app: tauri::AppHandle, limit: u32) -> Result<Vec<RecentChat>> {
+    crate::library::blocking(app, move |lib| {
+        Ok(vault_of(lib).and_then(|v| list_recent(&v, limit)))
     })
     .await?
 }

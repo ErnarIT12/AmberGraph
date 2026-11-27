@@ -222,16 +222,18 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         name: claudeNames[model] ?? model,
         recommended: id === 'anthropic',
       }));
+    const defaultBase = (id: string) =>
+      id === 'lmstudio' ? 'http://localhost:1234/v1' : 'http://localhost:11434/v1';
     const aiInfo = ([id, name, kind]: (typeof aiProviders)[number]) => ({
       id,
       name,
       kind,
       protocol: id === 'anthropic' ? 'anthropic' : 'openai_compatible',
-      default_base_url: 'http://localhost:11434/v1',
+      default_base_url: defaultBase(id),
       key_url: `https://keys.example/${id}`,
       key_required: kind === 'api_key',
       has_key: kind === 'api_key' && aiConnected.has(id),
-      base_url: aiBases[id] ?? 'http://localhost:11434/v1',
+      base_url: aiBases[id] ?? defaultBase(id),
       enabled: aiConnected.has(id),
     });
     const aiStream = async (args: Record<string, unknown>) => {
@@ -670,6 +672,8 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       preferences: string[];
       notes: string;
       path: string;
+      created: string;
+      updated: string;
     }
     const notebooks: FakeNotebook[] = [];
     const chatsOf: Record<string, FakeChat[]> = {};
@@ -706,6 +710,8 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         preferences: seed.preferences ?? [],
         notes: '',
         path: `Notebooks/${seed.title}`,
+        created: `2026-11-0${index + 1}T09:00:00Z`,
+        updated: `2026-11-1${index + 1}T09:00:00Z`,
       });
       chatsOf[id] = (seed.chats ?? []).map((chat, i) => ({
         id: chatIdOf(index, i),
@@ -1258,6 +1264,8 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
             preferences: [],
             notes: '',
             path: `Notebooks/${args.title}`,
+            created: new Date().toISOString(),
+            updated: new Date().toISOString(),
           };
           notebooks.push(nb);
           return { ...nb };
@@ -1265,7 +1273,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         case 'update_notebook': {
           const nb = notebooks.find((n) => n.id === args.id);
           if (!nb) throw 'not_found';
-          Object.assign(nb, args.patch);
+          Object.assign(nb, args.patch, { updated: new Date().toISOString() });
           return { ...nb };
         }
         case 'list_chats':
@@ -1275,6 +1283,17 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
             created,
             mode,
           }));
+        case 'list_recent_chats': {
+          const recent = notebooks.flatMap((nb) =>
+            (chatsOf[nb.id] ?? []).map(({ id, title, created, mode }) => ({
+              notebook_id: nb.id,
+              notebook_title: nb.title,
+              chat: { id, title, created, mode },
+            })),
+          );
+          recent.sort((a, b) => b.chat.created.localeCompare(a.chat.created));
+          return recent.slice(0, args.limit as number);
+        }
         case 'load_chat': {
           const chat = chatsOf[args.notebookId as string]?.find((c) => c.id === args.chatId);
           if (!chat) throw 'not_found';
@@ -1342,7 +1361,8 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         case 'cancel_embeddings':
           return null;
         case 'list_concepts':
-          return concepts;
+          // A fresh array, like real IPC: the store compares lists by reference.
+          return [...concepts];
         case 'check_explanation':
           return checkAnswer(args.answer as string, args.hints as string[]);
         case 'preview_review':

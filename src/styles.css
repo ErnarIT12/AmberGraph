@@ -22,6 +22,8 @@
   --text-callout--line-height: 18px;
   --text-body: 14px;
   --text-body--line-height: 20px;
+  --text-chat: 15px;
+  --text-chat--line-height: 1.65;
   --text-headline: 14px;
   --text-headline--line-height: 20px;
   --text-headline--font-weight: 600;
@@ -154,6 +156,16 @@
   * {
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
+  }
+
+  /* Native checkboxes and radios: accent in light, neutral in dark. */
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--accent-strong);
+  }
+  [data-theme='dark'] input[type='checkbox'],
+  [data-theme='dark'] input[type='radio'] {
+    accent-color: var(--fg-muted);
   }
 
   ::selection {

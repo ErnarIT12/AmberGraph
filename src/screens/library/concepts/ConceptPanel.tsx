@@ -70,7 +70,7 @@ export function ConceptPanel() {
       aria-labelledby={headingId}
       className="flex h-full w-90 shrink-0 flex-col border-l-[0.5px] border-border-subtle bg-panel"
     >
-      <header className="px-4 pb-3 pt-(--toolbar-h)">
+      <header className="px-4 pb-3 pt-4">
         <div className="flex items-baseline gap-2">
           <h2
             id={headingId}
