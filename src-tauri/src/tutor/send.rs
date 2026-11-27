@@ -67,6 +67,7 @@ pub(super) fn prepare(
     notebook_id: Uuid,
     chat_id: Option<&str>,
     message: &str,
+    source_ids: Option<&[Uuid]>,
 ) -> Result<Prepared> {
     let message = message.trim();
     if message.is_empty() || message.chars().count() > MAX_MESSAGE {
@@ -84,15 +85,11 @@ pub(super) fn prepare(
         head(message, QUERY_MESSAGE),
         previous.map_or("", |t| head(&t.text, QUERY_PREVIOUS))
     );
-    let cited = if notebook.sources.is_empty() {
+    let sources = notebook::active_sources(&notebook, source_ids)?;
+    let cited = if sources.is_empty() {
         vec![]
     } else {
-        prompt::cite(hybrid::retrieve(
-            lib,
-            &query,
-            Some(&notebook.sources),
-            LIMIT,
-        )?)
+        prompt::cite(hybrid::retrieve(lib, &query, Some(&sources), LIMIT)?)
     };
     let messages = prompt::messages(&calendar::today(), &notebook, &cited, &history, message);
     Ok(Prepared {
@@ -223,12 +220,14 @@ pub(super) fn finish(lib: &Library, prepared: Prepared, outcome: Outcome) -> Res
 /// the answer. Returns the saved chat; a stop before the first word saves nothing and
 /// rejects with `cancelled`.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // flat IPC arguments
 pub async fn tutor_send(
     app: tauri::AppHandle,
     ai: State<'_, Arc<Engine>>,
     notebook_id: Uuid,
     chat_id: Option<String>,
     message: String,
+    source_ids: Option<Vec<Uuid>>,
     request_id: String,
     on_event: Channel<TutorEvent>,
 ) -> Result<ChatSummary> {
@@ -236,7 +235,13 @@ pub async fn tutor_send(
         return Err(TutorError::InvalidInput.into());
     }
     let prepared = crate::library::blocking(app.clone(), move |lib| {
-        Ok(prepare(lib, notebook_id, chat_id.as_deref(), &message))
+        Ok(prepare(
+            lib,
+            notebook_id,
+            chat_id.as_deref(),
+            &message,
+            source_ids.as_deref(),
+        ))
     })
     .await??;
     send(

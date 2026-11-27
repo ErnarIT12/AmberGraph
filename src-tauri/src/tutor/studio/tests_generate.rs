@@ -116,7 +116,26 @@ impl World {
         topic: Option<&str>,
         count: Option<u32>,
     ) -> crate::tutor::Result<StudioItem> {
-        let prepared = prepare(&self.lib, notebook, kind, topic, count, &self.today)?;
+        self.generate_from(notebook, kind, topic, count, None).await
+    }
+
+    pub async fn generate_from(
+        &self,
+        notebook: Uuid,
+        kind: Kind,
+        topic: Option<&str>,
+        count: Option<u32>,
+        source_ids: Option<&[Uuid]>,
+    ) -> crate::tutor::Result<StudioItem> {
+        let prepared = prepare(
+            &self.lib,
+            notebook,
+            kind,
+            topic,
+            count,
+            &self.today,
+            source_ids,
+        )?;
         let data = run(&self.engine, &prepared, "r1").await?;
         finish(&self.lib, prepared, data)
     }
@@ -472,4 +491,41 @@ async fn cancelling_stops_the_model_and_saves_nothing() {
     let (result, ()) = tokio::join!(w.generate(w.calc, Kind::Quiz, None, None), stop);
     assert_eq!(result.unwrap_err(), Error::Tutor(TutorError::Cancelled));
     assert_eq!(w.studio_files("Calculus"), 0);
+}
+
+#[tokio::test]
+async fn source_ids_choose_the_passages_and_must_belong_to_the_notebook() {
+    let w = world(|_| answer_json(&quiz_answer()), true).await;
+    let patch = NotebookPatch {
+        sources: Some(vec![w.calc_doc, w.history_doc]),
+        excluded_sources: Some(vec![w.calc_doc]),
+        ..Default::default()
+    };
+    update(&w.vault, w.calc, patch).unwrap();
+    // Excluded by default: the calculus note is not used.
+    let none = w
+        .generate(w.calc, Kind::Quiz, Some("derivative"), None)
+        .await;
+    assert_eq!(none.unwrap_err(), Error::Tutor(TutorError::NoPassages));
+    // An explicit choice overrides the exclusion.
+    let item = w
+        .generate_from(
+            w.calc,
+            Kind::Quiz,
+            Some("derivative"),
+            None,
+            Some(&[w.calc_doc]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(item.sources[0].document_id, w.calc_doc);
+    // Empty choice: no passages. Foreign id: invalid input.
+    let empty = w
+        .generate_from(w.calc, Kind::Quiz, None, None, Some(&[]))
+        .await;
+    assert_eq!(empty.unwrap_err(), Error::Tutor(TutorError::NoPassages));
+    let foreign = w
+        .generate_from(w.calc, Kind::Quiz, None, None, Some(&[Uuid::new_v4()]))
+        .await;
+    assert_eq!(foreign.unwrap_err(), Error::Tutor(TutorError::InvalidInput));
 }

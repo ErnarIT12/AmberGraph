@@ -47,6 +47,7 @@ struct World {
     /// Has no sources.
     bare: Uuid,
     calc_doc: Uuid,
+    history_doc: Uuid,
 }
 
 async fn world(reply: Reply, default_model: bool) -> World {
@@ -87,6 +88,7 @@ async fn world(reply: Reply, default_model: bool) -> World {
         calc: calc.id,
         bare: bare.id,
         calc_doc: doc("calculus"),
+        history_doc: doc("history"),
     }
 }
 
@@ -98,8 +100,20 @@ impl World {
         message: &str,
         request_id: &str,
     ) -> (super::Result<ChatSummary>, Vec<TutorEvent>) {
+        self.say_with(notebook, chat, message, request_id, None)
+            .await
+    }
+
+    async fn say_with(
+        &self,
+        notebook: Uuid,
+        chat: Option<&str>,
+        message: &str,
+        request_id: &str,
+        source_ids: Option<&[Uuid]>,
+    ) -> (super::Result<ChatSummary>, Vec<TutorEvent>) {
         let events = Mutex::new(Vec::new());
-        let prepared = match prepare(&self.lib, notebook, chat, message) {
+        let prepared = match prepare(&self.lib, notebook, chat, message, source_ids) {
             Ok(prepared) => prepared,
             Err(e) => return (Err(e), vec![]),
         };
@@ -427,4 +441,33 @@ fn events_have_the_documented_shape() {
         }),
         serde_json::json!({"type": "done", "stop_reason": "max_tokens"})
     );
+}
+
+#[tokio::test]
+async fn source_ids_narrow_the_search_and_must_belong_to_the_notebook() {
+    let w = world(streaming(&ANSWER), true).await;
+    let both = NotebookPatch {
+        sources: Some(vec![w.calc_doc, w.history_doc]),
+        excluded_sources: Some(vec![w.history_doc]),
+        ..Default::default()
+    };
+    update(&w.vault, w.calc, both).unwrap();
+    let silk = "Tell me about the Silk Road";
+    // Default: the excluded source is skipped.
+    let (_, events) = w.say(w.calc, None, silk, "r1").await;
+    assert!(matches!(&events[0], TutorEvent::Sources { items }
+        if items.iter().all(|s| s.document_id != w.history_doc)));
+    // Chosen explicitly, it is searched.
+    let (_, events) = w
+        .say_with(w.calc, None, silk, "r2", Some(&[w.history_doc]))
+        .await;
+    assert!(matches!(&events[0], TutorEvent::Sources { items } if items.len() == 1));
+    // An empty choice searches nothing.
+    let (_, events) = w.say_with(w.calc, None, silk, "r3", Some(&[])).await;
+    assert_eq!(events[0], TutorEvent::Sources { items: vec![] });
+    // A document outside the notebook is refused.
+    let (result, _) = w
+        .say_with(w.calc, None, silk, "r4", Some(&[Uuid::new_v4()]))
+        .await;
+    assert_eq!(result.unwrap_err(), Error::Tutor(TutorError::InvalidInput));
 }

@@ -247,6 +247,29 @@ fn apply(nb: &mut Notebook, patch: NotebookPatch) -> Result<()> {
     Ok(())
 }
 
+/// The sources a request may search: `chosen` (which must belong to the notebook), or the
+/// notebook's sources without the excluded ones.
+pub(super) fn active_sources(nb: &Notebook, chosen: Option<&[Uuid]>) -> Result<Vec<Uuid>> {
+    match chosen {
+        None => Ok(nb
+            .sources
+            .iter()
+            .filter(|id| !nb.excluded_sources.contains(id))
+            .copied()
+            .collect()),
+        Some(ids) if ids.iter().all(|id| nb.sources.contains(id)) => {
+            let mut out: Vec<Uuid> = Vec::new();
+            for id in ids {
+                if !out.contains(id) {
+                    out.push(*id);
+                }
+            }
+            Ok(out)
+        }
+        Some(_) => invalid(),
+    }
+}
+
 /// Lower-cased names in `root`, except `skip`, for numbering colliding folders.
 fn taken_names(root: &Path, skip: Option<&Path>) -> Result<HashSet<String>> {
     let mut taken = HashSet::new();

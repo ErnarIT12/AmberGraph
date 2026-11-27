@@ -145,11 +145,16 @@ fn opening(lib: &Library, id: Uuid) -> Option<Found> {
 
 /// With a topic: the best passages for it. Without: the best for the goal and for the
 /// sources' titles, mixed; the openings of the sources if those find nothing.
-fn passages(lib: &Library, nb: &Notebook, topic: Option<&str>) -> Result<Vec<Cited>> {
-    if nb.sources.is_empty() {
+fn passages(
+    lib: &Library,
+    nb: &Notebook,
+    sources: &[Uuid],
+    topic: Option<&str>,
+) -> Result<Vec<Cited>> {
+    if sources.is_empty() {
         return Ok(vec![]);
     }
-    let docs = Some(nb.sources.as_slice());
+    let docs = Some(sources);
     if let Some(topic) = topic {
         return Ok(prompt::cite(hybrid::retrieve(
             lib,
@@ -158,8 +163,7 @@ fn passages(lib: &Library, nb: &Notebook, topic: Option<&str>) -> Result<Vec<Cit
             LIMIT,
         )?));
     }
-    let titles: Vec<String> = nb
-        .sources
+    let titles: Vec<String> = sources
         .iter()
         .take(MAX_TITLES)
         .filter_map(|id| lib.note_path(*id).ok().flatten())
@@ -174,7 +178,7 @@ fn passages(lib: &Library, nb: &Notebook, topic: Option<&str>) -> Result<Vec<Cit
         return Ok(cited);
     }
     Ok(prompt::number(
-        nb.sources
+        sources
             .iter()
             .take(LIMIT)
             .filter_map(|id| opening(lib, *id)),
@@ -256,6 +260,7 @@ pub fn prepare(
     topic: Option<&str>,
     count: Option<u32>,
     today: &str,
+    source_ids: Option<&[Uuid]>,
 ) -> Result<Prepared> {
     let topic = topic.map(one_line).filter(|t| !t.is_empty());
     let too_long = topic
@@ -275,7 +280,8 @@ pub fn prepare(
         .and_then(calendar::day_number)
         .filter(|day| *day >= first_day)
         .unwrap_or(first_day + DEFAULT_DAYS - 1);
-    let cited = passages(lib, &nb, topic.as_deref())?;
+    let sources = notebook::active_sources(&nb, source_ids)?;
+    let cited = passages(lib, &nb, &sources, topic.as_deref())?;
     if cited.is_empty() {
         return Err(TutorError::NoPassages.into());
     }
@@ -357,6 +363,7 @@ pub fn finish(lib: &Library, prepared: Prepared, data: Data) -> Result<StudioIte
 /// Generates an item from the notebook's sources with the default model and saves it in the
 /// notebook's studio. `cancel_chat(requestId)` stops the model (`cancelled`, nothing saved).
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // flat IPC arguments
 pub async fn studio_generate(
     app: tauri::AppHandle,
     ai: State<'_, Arc<Engine>>,
@@ -364,6 +371,7 @@ pub async fn studio_generate(
     kind: Kind,
     topic: Option<String>,
     count: Option<u32>,
+    source_ids: Option<Vec<Uuid>>,
     request_id: String,
 ) -> Result<StudioItem> {
     if request_id.is_empty() || request_id.len() > 128 {
@@ -378,6 +386,7 @@ pub async fn studio_generate(
             topic.as_deref(),
             count,
             &today,
+            source_ids.as_deref(),
         ))
     })
     .await??;
