@@ -41,6 +41,7 @@ export function Composer({ ref }: { ref?: Ref<ComposerHandle> }) {
       <div className="focus-ring-within flex items-end gap-2 rounded-card border-[0.5px] border-border bg-btn p-2 shadow-button">
         <textarea
           ref={field}
+          data-composer
           rows={1}
           value={text}
           aria-label={t('notebooks.chat.placeholder')}

@@ -26,9 +26,12 @@ interface Rect extends Box {
   y: number;
 }
 
+/** A small graph fills the canvas but is not blown up past this. */
+export const MAX_FIT = 1.5;
+
 /** How many px one graph unit takes when the view box is fitted into the box (at zoom 1). */
 export function fitScale(viewBox: Rect, box: Box): number {
-  return Math.min(box.width / viewBox.width, box.height / viewBox.height);
+  return Math.min(MAX_FIT, box.width / viewBox.width, box.height / viewBox.height);
 }
 
 /** Where a graph point lands in the box, in px from its top-left, before zoom and pan. */

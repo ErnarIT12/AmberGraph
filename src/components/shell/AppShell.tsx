@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { TooltipProvider } from '@/components/ui/Tooltip';
+import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/cn';
 import { useAppStore, type Route } from '@/store/app';
 import { CommandPalette } from './CommandPalette';
@@ -34,6 +35,7 @@ function useShellShortcuts() {
 
 /** Desktop shell: floating glass sidebar and a solid content pane under a floating toolbar. */
 export function AppShell({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
   useShellShortcuts();
   const route = useAppStore((s) => s.route);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -41,6 +43,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <TooltipProvider>
       <ToolbarSlotProvider value={slot}>
+        <a
+          href="#main"
+          onClick={(event) => {
+            event.preventDefault();
+            document.getElementById('main')?.focus();
+          }}
+          className="focus-ring glass-chip fixed left-4 top-2 z-50 -translate-y-16 rounded-full px-4 py-1.5 text-callout text-fg focus:translate-y-0"
+        >
+          {t('shell.skip')}
+        </a>
         <div className="flex h-full gap-(--shell-gap) p-(--shell-gap) text-fg">
           <Sidebar />
           <div
@@ -51,10 +63,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                 : '[--pane-bg:var(--bg-panel)]',
             )}
           >
-            <main key={route} className="absolute inset-0">
+            <Toolbar slotRef={setSlot} />
+            <main id="main" key={route} tabIndex={-1} className="absolute inset-0 outline-none">
               {children}
             </main>
-            <Toolbar slotRef={setSlot} />
           </div>
         </div>
         <CommandPalette />

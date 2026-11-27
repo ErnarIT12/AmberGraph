@@ -215,3 +215,12 @@ for (const lang of ['ru', 'kk'] as const) {
     }
   });
 }
+
+test('a skip link is the first Tab stop and moves focus to the content', async ({ page }) => {
+  await page.keyboard.press('Tab');
+  const skip = page.getByRole('link', { name: 'Skip to content' });
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeInViewport();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+});

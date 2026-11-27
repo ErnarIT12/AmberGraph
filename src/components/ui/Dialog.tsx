@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { cn } from '@/lib/cn';
 
@@ -16,7 +16,16 @@ interface DialogContentProps {
   className?: string;
 }
 
-export function DialogContent({
+export function DialogContent(props: DialogContentProps) {
+  return (
+    <DialogPrimitive.Portal>
+      <DialogBody {...props} />
+    </DialogPrimitive.Portal>
+  );
+}
+
+/** Mounts only while open, so the first render sees the element that opened the dialog. */
+function DialogBody({
   title,
   description,
   showTitle = false,
@@ -24,10 +33,23 @@ export function DialogContent({
   children,
   className,
 }: DialogContentProps) {
+  // Without a DialogTrigger Radix cannot restore focus, so remember the opener ourselves.
+  const [opener] = useState(() => document.activeElement);
   return (
-    <DialogPrimitive.Portal>
+    <>
       <DialogPrimitive.Overlay className="fixed inset-0 z-40 animate-fade-in bg-scrim" />
       <DialogPrimitive.Content
+        onCloseAutoFocus={(event) => {
+          const visible =
+            opener instanceof HTMLElement &&
+            opener !== document.body &&
+            opener.isConnected &&
+            opener.getClientRects().length > 0;
+          if (visible) {
+            event.preventDefault();
+            opener.focus();
+          }
+        }}
         {...(description ? {} : { 'aria-describedby': undefined })}
         className={cn(
           'glass fixed left-1/2 top-[14%] z-50 -translate-x-1/2 animate-pop-in overflow-hidden rounded-dialog',
@@ -45,6 +67,6 @@ export function DialogContent({
         ) : null}
         {children}
       </DialogPrimitive.Content>
-    </DialogPrimitive.Portal>
+    </>
   );
 }

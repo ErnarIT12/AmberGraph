@@ -10,6 +10,15 @@ import { PlanView } from './PlanView';
 import { QuizPlayer } from './QuizPlayer';
 import { TheoryView } from './TheoryView';
 
+/** After Back: the item's row in the Studio list, or the composer when that is not on screen. */
+function focusAfterBack(itemId: string) {
+  requestAnimationFrame(() => {
+    const row = document.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(itemId)}"]`);
+    const target = row?.offsetParent ? row : document.querySelector<HTMLElement>('[data-composer]');
+    target?.focus();
+  });
+}
+
 /** A studio item in place of the chat; Back returns to the chat, which keeps its state. */
 export function ItemView() {
   const { t } = useTranslation();
@@ -34,7 +43,10 @@ export function ItemView() {
         <Button
           size="sm"
           icon={<ChevronLeft size={14} strokeWidth={1.8} aria-hidden="true" />}
-          onClick={() => useStudioStore.getState().close()}
+          onClick={() => {
+            useStudioStore.getState().close();
+            focusAfterBack(item.id);
+          }}
         >
           {t('notebooks.studio.back')}
         </Button>

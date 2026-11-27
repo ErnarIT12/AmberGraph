@@ -24,6 +24,7 @@ export function ItemList() {
             >
               <button
                 type="button"
+                data-item-id={item.id}
                 aria-current={openId === item.id ? 'true' : undefined}
                 onClick={() => void useStudioStore.getState().open(item.id)}
                 className="focus-ring flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-control px-2 py-1 text-left"
@@ -36,8 +37,11 @@ export function ItemList() {
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-callout text-fg">{item.title}</span>
-                  <span className="block text-footnote text-fg-muted">
-                    {formatShortDate(new Date(item.created), i18n.language)}
+                  <span className="block truncate text-footnote text-fg-muted">
+                    {t('notebooks.studio.meta', {
+                      kind: t(`notebooks.studio.${item.kind}`),
+                      date: formatShortDate(new Date(item.created), i18n.language),
+                    })}
                   </span>
                 </span>
               </button>

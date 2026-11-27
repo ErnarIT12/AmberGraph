@@ -693,7 +693,8 @@
       "stop": "Stop",
       "made": "Made in this notebook",
       "delete": "Delete {{title}}",
-      "back": "Back to chat"
+      "back": "Back to chat",
+      "meta": "{{kind}} · {{date}}"
     },
     "error": {
       "unknown": "Something went wrong.",
@@ -777,6 +778,10 @@
         "ask": "Ask the tutor about today",
         "askText": "Help me with today's part of my study plan: {{focus}}. Tasks: {{tasks}}"
       }
-    }
+    },
+    "panes": "Chat or Studio"
+  },
+  "shell": {
+    "skip": "Skip to content"
   }
 }
