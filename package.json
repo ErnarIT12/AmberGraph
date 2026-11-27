@@ -14,8 +14,9 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:e2e": "playwright test --trace off",
-    "check": "pnpm check:case && pnpm typecheck && pnpm lint && pnpm test",
+    "check": "pnpm check:case && pnpm check:contrast && pnpm typecheck && pnpm lint && pnpm test",
     "check:case": "node scripts/check-case.mjs",
+    "check:contrast": "node scripts/check-contrast.mjs",
     "screenshots": "node scripts/screenshots.mjs"
   },
   "dependencies": {
