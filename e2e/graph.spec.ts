@@ -1,8 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { installFakeTauri } from './fakeTauri';
-
-const nav = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name });
+import { nav } from './nav';
 
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Concept details' });
 const node = (page: Page, title: string) =>

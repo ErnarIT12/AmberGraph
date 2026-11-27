@@ -1,10 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { callsTo, installFakeTauri, type FakeOptions } from './fakeTauri';
+import { nav } from './nav';
 
 const KEY = 'sk-test-0123456789abcdef';
-
-const nav = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name });
 
 async function openAiModels(page: Page, ai: FakeOptions['ai'] = {}) {
   await installFakeTauri(page, { ai });
@@ -49,7 +47,6 @@ test('connect an OpenAI key, pick a default model, try it, remove the key', asyn
   await expect(page.getByText('Hello from Amber.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();
 
-  await nav(page, 'Settings').click();
   await page.getByRole('button', { name: 'Privacy' }).click();
   await expect(page.getByText('Sends excerpts to OpenAI')).toBeVisible();
   await page.getByRole('button', { name: 'AI models' }).click();

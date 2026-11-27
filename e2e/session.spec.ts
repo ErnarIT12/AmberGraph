@@ -1,19 +1,32 @@
 import { expect, test, type Page } from '@playwright/test';
 import { callsTo, installFakeTauri, type FakeOptions } from './fakeTauri';
+import { back } from './nav';
 
-const nav = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name });
 const heading = (page: Page, name: string | RegExp) => page.getByRole('heading', { name });
 const answerBox = (page: Page) => page.getByRole('textbox', { name: 'Your explanation' });
 
-async function openToday(page: Page, session: NonNullable<FakeOptions['session']> = {}) {
-  await installFakeTauri(page, { seeded: true, session });
+const CALC = { title: 'Calculus', sources: ['calc'], goal: 'End-term' };
+const review = (page: Page) => page.getByRole('region', { name: 'Review' });
+const studio = (page: Page) => page.getByRole('region', { name: 'Studio' });
+
+/** Opens the Calculus notebook; its Studio has the Review tile. */
+async function openNotebook(page: Page, session: NonNullable<FakeOptions['session']> = {}) {
+  // The notebook commands pick the default model too; keep the session's choice.
+  const model = session.local ? 'local' : session.noModel ? 'none' : undefined;
+  await installFakeTauri(page, { seeded: true, session, notebooks: { seed: [CALC], model } });
   await page.goto('/');
+  await page.getByRole('main').getByRole('heading', { level: 2, name: 'Calculus' }).click();
+  await expect(studio(page).getByRole('button', { name: 'Review (2)' })).toBeEnabled();
+}
+
+async function openReview(page: Page, session?: NonNullable<FakeOptions['session']>) {
+  await openNotebook(page, session);
+  await studio(page).getByRole('button', { name: 'Review (2)' }).click();
   await expect(page.getByRole('button', { name: 'Start session' })).toBeVisible();
 }
 
 async function startSession(page: Page, session?: NonNullable<FakeOptions['session']>) {
-  await openToday(page, session);
+  await openReview(page, session);
   await page.getByRole('button', { name: 'Start session' }).click();
   await expect(page.getByText('Concept 1 of 3')).toBeVisible();
 }
@@ -29,24 +42,38 @@ async function toRetain(page: Page, connect: boolean) {
   await page.getByRole('button', { name: 'Continue' }).click();
   if (connect) {
     await expect(heading(page, /^Which of these/)).toBeFocused();
-    await page.locator('main ul li button').first().click();
+    await review(page).locator('ul li button').first().click();
     await page.getByRole('button', { name: 'Continue' }).click();
   }
   await expect(heading(page, 'How well did you know it?')).toBeVisible();
 }
 
-test('Today shows what waits, who checks the answers and what is fading', async ({ page }) => {
-  await openToday(page);
+test("the Review tile counts the notebook's due concepts; the start screen says who checks", async ({
+  page,
+}) => {
+  await openReview(page);
   await expect(page.getByText('2 to review · 1 new')).toBeVisible();
   await expect(
     page.getByText('Answers are checked by Anthropic · claude-sonnet-5-5'),
   ).toBeVisible();
-  await expect(nav(page, 'Review: 2 cards due')).toBeVisible();
-  const fading = page.getByRole('region', { name: 'Fading soon' });
-  await expect(fading.getByRole('listitem')).toHaveCount(2);
-  await expect(fading.getByRole('listitem').first()).toContainText('Derivative');
-  await expect(fading.getByRole('listitem').first()).toContainText('35% retained');
-  await expect(fading).not.toContainText('Limit');
+  // Nothing of the old top-level destinations is left.
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0);
+});
+
+test('the Review tile ignores concepts of sources switched off, and a notebook without any', async ({
+  page,
+}) => {
+  await installFakeTauri(page, {
+    seeded: true,
+    session: {},
+    notebooks: { seed: [{ ...CALC, excluded: ['calc'] }, { title: 'Empty' }] },
+  });
+  await page.goto('/');
+  await page.getByRole('main').getByRole('heading', { level: 2, name: 'Calculus' }).click();
+  await expect(studio(page).getByRole('button', { name: 'Review (0)' })).toBeDisabled();
+  await page.getByRole('button', { name: 'All notebooks' }).click();
+  await page.getByRole('main').getByRole('heading', { level: 2, name: 'Empty' }).click();
+  await expect(studio(page).getByRole('button', { name: 'Review (0)' })).toBeDisabled();
 });
 
 test('digits typed in the command palette on Retain do not rate', async ({ page }) => {
@@ -65,8 +92,8 @@ test('digits typed in the command palette on Retain do not rate', async ({ page 
   await expect(page.getByText('Concept 1 of 3')).toBeVisible();
 });
 
-test('Today says nothing leaves the device for a local model', async ({ page }) => {
-  await openToday(page, { local: true });
+test('the start screen says nothing leaves the device for a local model', async ({ page }) => {
+  await openReview(page, { local: true });
   await expect(page.getByText('The model runs on this device')).toBeVisible();
 });
 
@@ -96,7 +123,7 @@ test('a correct first answer goes to the source, then Retain suggests Good', asy
   const [review] = await callsTo(page, 'record_review');
   expect(review).toMatchObject({ cardId: 's-deriv', rating: 'good' });
   expect((review as { reviewId: string }).reviewId).toMatch(/^[0-9a-f-]{36}$/);
-  await expect(nav(page, 'Review: 1 card due')).toBeVisible();
+  await expect(studio(page).getByRole('button', { name: 'Review (1)' })).toBeVisible();
 });
 
 test('a partial answer shows a hint above the text area; a retry suggests Hard', async ({
@@ -155,7 +182,7 @@ test('"I don\'t know" can skip the say-it attempt and still suggests Again', asy
   await page.getByRole('button', { name: 'I don’t know' }).click();
   await page.getByRole('button', { name: 'Skip' }).click();
   await expect(heading(page, /^Which of these/)).toBeFocused();
-  await page.locator('main ul li button').first().click();
+  await review(page).locator('ul li button').first().click();
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText('Suggested: Again')).toBeVisible();
   expect(await callsTo(page, 'check_explanation')).toHaveLength(0);
@@ -190,8 +217,8 @@ test('without a model the session is a self-check with no suggestion', async ({ 
   expect(await callsTo(page, 'check_explanation')).toHaveLength(0);
 });
 
-test('Today names self-check when no model is set', async ({ page }) => {
-  await openToday(page, { noModel: true });
+test('the start screen names self-check when no model is set', async ({ page }) => {
+  await openReview(page, { noModel: true });
   await expect(page.getByText('Self-check: no AI model set')).toBeVisible();
 });
 
@@ -212,7 +239,7 @@ test('the connect question marks the answer with text and an icon', async ({ pag
   await check(page, 'rate of change');
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(heading(page, 'Which of these does Derivative build on?')).toBeFocused();
-  const options = page.locator('main ul li');
+  const options = review(page).locator('ul li');
   await expect(options).toHaveCount(4);
   const wrong = options.filter({ hasNotText: /^Limit$/ }).first();
   await wrong.getByRole('button').click();
@@ -229,7 +256,7 @@ test('Open in Library leads to the cited passage', async ({ page }) => {
   await page.getByRole('button', { name: 'Open in Library: Calculus notes' }).click();
   await expect(heading(page, 'Calculus notes')).toBeVisible();
   await expect(page.locator('mark')).toContainText('The derivative measures how fast');
-  await nav(page, 'Review: 2 cards due').click();
+  await back(page).click();
   await expect(heading(page, 'Check against your source')).toBeVisible();
 });
 
@@ -274,7 +301,6 @@ test('the summary names what was unlocked; Continue runs the next session', asyn
   await expect(weakest.getByRole('listitem')).toHaveCount(1);
   await expect(weakest).toContainText('Tangent line');
   await expect(weakest).toContainText('Again');
-  await expect(nav(page, 'Review')).toBeVisible();
 
   await page.getByRole('button', { name: 'Start another session' }).click();
   await expect(page.getByText('Concept 1 of 2')).toBeVisible();
@@ -287,15 +313,28 @@ test('the summary names what was unlocked; Continue runs the next session', asyn
   await expect(page.getByText(/^All caught up\. Next review/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start another session' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Done' }).click();
-  await expect(heading(page, 'Today')).toBeVisible();
+  await expect(review(page)).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Chat' })).toBeVisible();
 });
 
-test('Review shows what is waiting before a session starts', async ({ page }) => {
-  await openToday(page);
-  await nav(page, 'Review: 2 cards due').click();
+test('End session returns to the start screen; Back to notebook returns to the chat', async ({
+  page,
+}) => {
+  await openReview(page);
   await expect(page.getByText('2 to review · 1 new')).toBeVisible();
   await page.getByRole('button', { name: 'Start session' }).click();
   await expect(page.getByText('Concept 1 of 3')).toBeVisible();
   await page.getByRole('button', { name: 'End session' }).click();
   await expect(page.getByRole('button', { name: 'Start session' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to notebook' }).click();
+  await expect(review(page)).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Chat' })).toBeVisible();
+  await expect(studio(page).getByRole('button', { name: 'Review (2)' })).toBeEnabled();
+});
+
+test('leaving the notebook ends the session', async ({ page }) => {
+  await startSession(page);
+  await page.getByRole('button', { name: 'All notebooks' }).click();
+  await page.getByRole('main').getByRole('heading', { level: 2, name: 'Calculus' }).click();
+  await expect(review(page)).toHaveCount(0);
 });

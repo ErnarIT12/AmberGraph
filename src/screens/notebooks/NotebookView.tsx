@@ -51,8 +51,7 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
     void useStudioStore.getState().enter(notebookId);
     return () => useStudioStore.getState().leave();
   }, [notebookId]);
-  // The session belongs to the notebook it was opened from; a Studio item replaces it.
-  useEffect(() => () => useSessionStore.getState().close(), [notebookId]);
+  // A Studio item replaces the session. (Opening or closing a notebook ends it, in the store.)
   useEffect(() => {
     if (studioItem) useSessionStore.getState().close();
   }, [studioItem]);

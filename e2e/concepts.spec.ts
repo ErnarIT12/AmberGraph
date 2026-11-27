@@ -1,8 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { callsTo, installFakeTauri, type FakeOptions } from './fakeTauri';
-
-const nav = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name });
+import { nav } from './nav';
 
 /** Opens the Library and one note in it. */
 async function openNote(
@@ -219,10 +217,7 @@ test('the panel keeps its buttons on one line in Russian', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('amber.language', 'ru'));
   await installFakeTauri(page, { seeded: true, concepts: { hold: true } });
   await page.goto('/');
-  await page
-    .getByRole('navigation', { name: 'Основная навигация' })
-    .getByRole('button', { name: 'Библиотека' })
-    .click();
+  await page.locator('header').getByRole('button', { name: 'Библиотека', exact: true }).click();
   await page
     .getByRole('main')
     .getByRole('button', { name: /Фотосинтез/ })

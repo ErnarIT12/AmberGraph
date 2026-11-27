@@ -23,6 +23,7 @@ import { isTauri } from '@/lib/tauri';
 import { appendNote } from '@/screens/notebooks/noteEntry';
 import { noneSelected } from '@/screens/notebooks/selection';
 import { useAppStore } from './app';
+import { useSessionStore } from './session';
 
 /** The tutor's answer while it streams. */
 export interface LiveReply {
@@ -248,6 +249,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
 
     open: async (id) => {
       abandonReply();
+      useSessionStore.getState().close();
       const seq = ++loadSeq;
       set({ openId: id, chats: [], chatId: null, turns: [], chatLoading: true });
       try {
@@ -268,6 +270,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
 
     close: () => {
       abandonReply();
+      useSessionStore.getState().close();
       loadSeq += 1;
       set({ openId: null, chats: [], chatId: null, turns: [], chatLoading: false });
     },

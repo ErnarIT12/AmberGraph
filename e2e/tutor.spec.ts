@@ -1,8 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { callsTo, installFakeTauri, type FakeOptions } from './fakeTauri';
-
-const nav = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name });
+import { toNotebooks } from './nav';
 
 const CALC = { title: 'Calculus', sources: ['calc', 'lec'], goal: 'End-term' };
 
@@ -13,11 +11,8 @@ async function openNotebook(page: Page, options: FakeOptions = {}) {
 }
 
 async function reopen(page: Page) {
-  await nav(page, 'Notebooks').click();
-  await page
-    .getByRole('main')
-    .getByRole('button', { name: /Calculus/ })
-    .click();
+  await toNotebooks(page);
+  await page.getByRole('main').getByRole('heading', { level: 2, name: 'Calculus' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Calculus' })).toBeVisible();
 }
 

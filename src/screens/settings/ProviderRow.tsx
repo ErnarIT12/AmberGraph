@@ -46,54 +46,56 @@ export function ProviderRow({ display, info, local, check, onAddKey, onCheck }: 
   const control = 'col-start-2 flex min-w-0 items-center gap-2 @min-[36rem]:col-auto';
   return (
     <GroupRow>
-      <div className="@container grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 @min-[36rem]:grid-cols-[auto_minmax(0,1fr)_auto]">
-        <span
-          aria-hidden="true"
-          className="flex size-8 shrink-0 items-center justify-center rounded-control bg-control text-callout font-semibold text-fg-muted"
-        >
-          {display.monogram}
-        </span>
-        <div className="min-w-0">
-          <p className="text-body text-fg">{display.name}</p>
-          <p className="text-callout text-fg-muted">{status}</p>
-          {display.hint && !connected && (
-            <p className="text-callout text-fg-muted">{t(`settings.ai.hint.${display.id}`)}</p>
+      <div className="@container w-full">
+        <div className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 @min-[36rem]:grid-cols-[auto_minmax(0,1fr)_auto]">
+          <span
+            aria-hidden="true"
+            className="flex size-8 shrink-0 items-center justify-center rounded-control bg-control text-callout font-semibold text-fg-muted"
+          >
+            {display.monogram}
+          </span>
+          <div className="min-w-0">
+            <p className="text-body text-fg">{display.name}</p>
+            <p className="text-callout text-fg-muted">{status}</p>
+            {display.hint && !connected && (
+              <p className="text-callout text-fg-muted">{t(`settings.ai.hint.${display.id}`)}</p>
+            )}
+          </div>
+          {local ? (
+            <div className={control}>
+              <TextField
+                aria-label={t('settings.ai.address', { name: display.name })}
+                className="max-w-xs flex-1 @min-[36rem]:w-52 @min-[36rem]:flex-none"
+                value={draft ?? info?.base_url ?? ''}
+                disabled={!info}
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+              <Button
+                disabled={!info || checking}
+                onClick={() => {
+                  onCheck(draft ?? info?.base_url ?? '');
+                  setDraft(null);
+                }}
+              >
+                {t('settings.ai.check')}
+              </Button>
+            </div>
+          ) : (
+            <div className={control}>
+              <Button
+                className="w-40"
+                disabled={!info}
+                aria-label={`${connected ? t('settings.ai.changeKey') : t('settings.ai.addKey')} ${display.name}`}
+                onClick={onAddKey}
+              >
+                {connected ? t('settings.ai.changeKey') : t('settings.ai.addKey')}
+              </Button>
+            </div>
           )}
         </div>
-        {local ? (
-          <div className={control}>
-            <TextField
-              aria-label={t('settings.ai.address', { name: display.name })}
-              className="max-w-xs flex-1 @min-[36rem]:w-52 @min-[36rem]:flex-none"
-              value={draft ?? info?.base_url ?? ''}
-              disabled={!info}
-              inputMode="url"
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => setDraft(event.target.value)}
-            />
-            <Button
-              disabled={!info || checking}
-              onClick={() => {
-                onCheck(draft ?? info?.base_url ?? '');
-                setDraft(null);
-              }}
-            >
-              {t('settings.ai.check')}
-            </Button>
-          </div>
-        ) : (
-          <div className={control}>
-            <Button
-              className="w-40"
-              disabled={!info}
-              aria-label={`${connected ? t('settings.ai.changeKey') : t('settings.ai.addKey')} ${display.name}`}
-              onClick={onAddKey}
-            >
-              {connected ? t('settings.ai.changeKey') : t('settings.ai.addKey')}
-            </Button>
-          </div>
-        )}
       </div>
     </GroupRow>
   );

@@ -1,7 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-
-const nav = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name });
+import { back, nav } from './nav';
 
 async function open(page: Page, url = '/') {
   await page.goto(url);
@@ -13,26 +11,40 @@ async function open(page: Page, url = '/') {
 
 test.beforeEach(async ({ page }) => open(page));
 
-test('sidebar rows navigate through all five screens', async ({ page }) => {
-  const screens: Array<[string, RegExp]> = [
+test('the home top bar has search, New notebook, Library, Graph, Settings and Commands', async ({
+  page,
+}) => {
+  const bar = page.getByRole('banner');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Notebooks');
+  await expect(bar.getByRole('searchbox', { name: 'Search notebooks' })).toBeVisible();
+  for (const name of ['New notebook', 'Library', 'Graph', 'Settings', 'Open command palette']) {
+    await expect(bar.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole('complementary')).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0);
+});
+
+test('Library, Graph and Settings open from the bar and Back returns home', async ({ page }) => {
+  const screens: Array<[Parameters<typeof nav>[1], RegExp]> = [
     ['Library', /^library$/i],
-    ['Review', /all caught up/i],
     ['Graph', /memory graph/i],
     ['Settings', /^general$/i],
-    ['Today', /^today$/i],
   ];
   for (const [name, heading] of screens) {
     await nav(page, name).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
-    await expect(nav(page, name)).toHaveAttribute('aria-current', 'page');
+    await back(page).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Notebooks');
   }
 });
 
-test('the sidebar footer holds Settings only', async ({ page }) => {
-  const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
-  await expect(sidebar).not.toContainText('Local only');
-  await expect(sidebar).not.toContainText('No AI connected');
-  await expect(page.getByRole('contentinfo')).toHaveCount(0);
+test('Settings goes back to the screen it was opened from', async ({ page }) => {
+  await nav(page, 'Library').click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^library$/i);
+  await page.keyboard.press('Control+,');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('General');
+  await back(page).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^library$/i);
 });
 
 test('language switches to Russian and Kazakh from Settings', async ({ page }) => {
@@ -45,7 +57,10 @@ test('language switches to Russian and Kazakh from Settings', async ({ page }) =
   await page.getByRole('radio', { name: 'Қазақша' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Жалпы');
   await expect(page.locator('html')).toHaveAttribute('lang', 'kk');
-  await expect(page.getByRole('complementary', { name: 'Бүйір тақта' })).toContainText('Бүгін');
+  await expect(page.getByRole('button', { name: 'Жаңа дәптер' })).toHaveCount(0);
+  await page.locator('header').getByRole('button', { name: 'Артқа', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Дәптерлер');
+  await expect(page.getByRole('button', { name: 'Жаңа дәптер' }).first()).toBeVisible();
 });
 
 test('appearance follows the system by default and can be set from Settings', async ({ page }) => {
@@ -81,40 +96,19 @@ test('Ctrl+K opens the command palette and runs a command', async ({ page }) => 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/memory graph/i);
 });
 
-test('Ctrl+\\ collapses and restores the sidebar', async ({ page }) => {
-  const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
-  await expect(sidebar).toBeVisible();
-  await page.keyboard.press('Control+\\');
-  await expect(sidebar).toBeHidden();
-  await page.keyboard.press('Control+\\');
-  await expect(sidebar).toBeVisible();
-});
-
 test('Ctrl+, opens Settings', async ({ page }) => {
   await page.keyboard.press('Control+,');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('General');
-  await expect(nav(page, 'Settings')).toHaveAttribute('aria-current', 'page');
+  await expect(back(page)).toBeVisible();
 });
 
-test('dropping a file or pressing Import… shows the inline note outside the desktop app', async ({
-  page,
-}) => {
-  const note = page.getByRole('status').filter({ hasText: 'Import works in the desktop app' });
-  await expect(note).toHaveCount(0);
-  await page.getByRole('button', { name: 'Import…' }).click();
-  await expect(note).toBeVisible();
-
-  await page.reload();
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  const zone = page.getByRole('group', {
-    name: /Drop documents, books, tables or code here/,
-  });
-  await zone.dispatchEvent('drop');
-  await expect(note).toBeVisible();
+test('dropping a file is not accepted on the notebooks home', async ({ page }) => {
+  await expect(page.getByRole('group', { name: /Drop documents/ })).toHaveCount(0);
 });
 
 test('AI models: providers sit in three sections and need the desktop app', async ({ page }) => {
-  await page.getByRole('button', { name: /connect an ai model in settings/i }).click();
+  await nav(page, 'Settings').click();
+  await page.getByRole('button', { name: 'AI models' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('AI models');
   await expect(page.getByText(/Keys are stored in your system keychain/)).toBeVisible();
   for (const name of ['Leading providers', 'More providers', 'On this device']) {
@@ -127,27 +121,14 @@ test('AI models: providers sit in three sections and need the desktop app', asyn
 test.describe('demo data (?demo=1)', () => {
   test.beforeEach(async ({ page }) => open(page, '/?demo=1'));
 
-  test('Today shows the populated state with a Review badge', async ({ page }) => {
-    await expect(page.getByText('12 cards due', { exact: true }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Start review' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Fading soon' })).toBeVisible();
-    await expect(nav(page, 'Review: 12 cards due')).toBeVisible();
-  });
-
-  test('title, groups and lists share one left edge', async ({ page }) => {
+  test('title and list share one left edge', async ({ page }) => {
     const left = async (locator: ReturnType<Page['locator']>) =>
       Math.round((await locator.first().boundingBox())!.x);
-    const title = await left(page.getByRole('heading', { level: 1 }));
-    expect(await left(page.getByText('Due for review').locator('xpath=ancestor::div[2]'))).toBe(
-      title,
-    );
-    expect(await left(page.getByRole('heading', { name: 'Continue learning' }))).toBe(title);
-    expect(await left(page.locator('main').getByRole('list').first())).toBe(title);
-
     await nav(page, 'Library').click();
     await expect(page.getByRole('table')).toBeVisible();
-    expect(await left(page.getByRole('heading', { level: 1 }))).toBe(title);
-    expect(await left(page.getByRole('table'))).toBe(title);
+    expect(await left(page.getByRole('table'))).toBe(
+      await left(page.getByRole('heading', { level: 1 })),
+    );
   });
 
   test('Library switches between list and grid', async ({ page }) => {
@@ -156,18 +137,6 @@ test.describe('demo data (?demo=1)', () => {
     await page.getByRole('radio', { name: 'As grid' }).click();
     await expect(page.getByRole('table')).toHaveCount(0);
     await expect(page.getByRole('listitem').filter({ hasText: 'Deep Learning' })).toBeVisible();
-  });
-
-  test('Review: Show answer unlocks the ratings and keys 1-4 rate', async ({ page }) => {
-    await nav(page, 'Review').click();
-    const again = page.getByRole('button', { name: /^Again/ });
-    await expect(again).toBeDisabled();
-    await page.getByRole('button', { name: /Show answer/ }).click();
-    await expect(again).toBeEnabled();
-    await expect(page.getByText('Card 3 of 12').first()).toBeVisible();
-    await page.keyboard.press('3');
-    await expect(page.getByText('Card 4 of 12').first()).toBeVisible();
-    await expect(again).toBeDisabled();
   });
 
   test('Graph zoom controls scale the canvas', async ({ page }) => {
@@ -180,38 +149,37 @@ test.describe('demo data (?demo=1)', () => {
   });
 });
 
-test('the toolbar shows the page title only after the large title scrolls away', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 420 });
-  await open(page, '/?demo=1');
-  const title = page.getByTestId('toolbar-title');
-  await expect(title).toBeHidden();
-  await page.locator('[data-scroll-root]').evaluate((el) => el.scrollTo(0, el.scrollHeight));
-  await expect(title).toBeVisible();
-  await expect(title).toHaveText('Today');
-  await page.locator('[data-scroll-root]').evaluate((el) => el.scrollTo(0, 0));
-  await expect(title).toBeHidden();
-});
+const WORDS = {
+  ru: { Library: 'Библиотека', Graph: 'Граф', Settings: 'Настройки', Back: 'Назад' },
+  kk: { Library: 'Кітапхана', Graph: 'Граф', Settings: 'Баптаулар', Back: 'Артқа' },
+} as const;
 
 for (const lang of ['ru', 'kk'] as const) {
   test(`buttons never wrap or overflow in ${lang}`, async ({ page }) => {
     await page.addInitScript((l) => localStorage.setItem('amber.language', l), lang);
     await page.goto('/?demo=1');
-    for (let route = 0; route < 6; route++) {
-      await page.locator('aside nav button').nth(route).click();
-      for (let section = 0; section < (route === 5 ? 5 : 1); section++) {
-        if (route === 5) await page.locator('main nav button').nth(section).click();
-        const problems = await page.locator('main button, header button').evaluateAll((buttons) =>
-          buttons
-            .filter((b) => b.getBoundingClientRect().width > 0)
-            .filter(
-              (b) => b.getBoundingClientRect().height > 40 || b.scrollWidth > b.clientWidth + 1,
-            )
-            .map((b) => b.textContent),
-        );
-        expect(problems).toEqual([]);
+    const words = WORDS[lang];
+    const check = async () => {
+      const problems = await page.locator('main button, header button').evaluateAll((buttons) =>
+        buttons
+          .filter((b) => b.getBoundingClientRect().width > 0)
+          .filter((b) => b.getBoundingClientRect().height > 40 || b.scrollWidth > b.clientWidth + 1)
+          .map((b) => b.textContent),
+      );
+      expect(problems).toEqual([]);
+    };
+    const bar = page.locator('header');
+    await check();
+    for (const name of ['Library', 'Graph', 'Settings'] as const) {
+      await bar.getByRole('button', { name: words[name], exact: true }).click();
+      await check();
+      if (name === 'Settings') {
+        for (let section = 0; section < 5; section++) {
+          await page.locator('main nav button').nth(section).click();
+          await check();
+        }
       }
+      await bar.getByRole('button', { name: words.Back, exact: true }).click();
     }
   });
 }
