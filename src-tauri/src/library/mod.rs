@@ -10,6 +10,7 @@ mod index;
 mod model;
 mod notes;
 mod office;
+mod opendoc;
 mod pptx;
 mod scan;
 mod search;
