@@ -6,7 +6,7 @@ use std::io::Read;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
-const MAX_BYTES: u64 = 50 * 1024 * 1024;
+pub(super) const MAX_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_IMPORT_PATHS: usize = 1000;
 /// Note kinds written by an import; other frontmatter is treated as a hand-written note.
 pub(super) const KINDS: [&str; 14] = [
@@ -150,6 +150,7 @@ fn convert(ext: &str, bytes: Vec<u8>) -> Result<Extracted> {
         ),
         "docx" => isolated(docx::extract, Error::InvalidDocument)?,
         "pptx" => isolated(pptx::extract, Error::InvalidDocument)?,
+        "epub" => isolated(epub::extract, Error::InvalidDocument)?,
         "html" | "htm" => isolated(html_file, Error::InvalidDocument)?,
         _ => {
             let text = String::from_utf8(bytes).map_err(|_| Error::InvalidText)?;

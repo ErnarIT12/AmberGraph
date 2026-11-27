@@ -1,5 +1,6 @@
 mod docx;
 mod embed;
+mod epub;
 pub mod formats;
 mod html;
 pub(crate) mod hybrid;
