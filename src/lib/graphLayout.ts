@@ -44,8 +44,8 @@ export interface GraphLayout {
 export const LAYER_GAP = 190;
 export const ROW_GAP = 84;
 const PADDING = 90;
-const MIN_WIDTH = 840;
-const MIN_HEIGHT = 580;
+const MIN_WIDTH = 420;
+const MIN_HEIGHT = 290;
 const SWEEPS = 4;
 
 /** FNV-1a, mapped to -1..1: a stable jitter per id. */
@@ -251,6 +251,6 @@ function boxOf(nodes: LaidNode[], title: { x: number; y: number } | null): ViewB
   const height = Math.max(Math.max(...ys) + PADDING - minY, MIN_HEIGHT);
   const spanX = Math.max(...xs) + PADDING - minX;
   const spanY = Math.max(...ys) + PADDING - minY;
-  // Small graphs keep the natural scale and sit in the middle.
+  // Small graphs sit in the middle; the canvas scales them up to MAX_FIT.
   return { x: minX - (width - spanX) / 2, y: minY - (height - spanY) / 2, width, height };
 }

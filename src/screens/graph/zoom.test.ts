@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   fitScale,
+  MAX_FIT,
   panToPoint,
   screenPoint,
   stepZoom,
@@ -28,8 +29,13 @@ describe('fit, pan and zoom geometry', () => {
   const box = { width: 400, height: 200 };
 
   it('fits the view box and centres what is left over', () => {
-    expect(fitScale(viewBox, box)).toBe(2);
+    expect(fitScale({ ...viewBox, width: 400, height: 200 }, box)).toBe(1);
     expect(fitScale({ x: 0, y: 0, width: 200, height: 200 }, box)).toBe(1);
+  });
+
+  it('scales a small graph up, but not past MAX_FIT', () => {
+    expect(fitScale(viewBox, box)).toBe(MAX_FIT);
+    expect(fitScale({ x: 0, y: 0, width: 300, height: 100 }, box)).toBeCloseTo(4 / 3);
   });
 
   it('needs no pan for the middle of the view at 100%', () => {
