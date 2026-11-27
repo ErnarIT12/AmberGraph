@@ -37,7 +37,7 @@ export function SourcesPane({ notebook }: { notebook: Notebook }) {
         </h2>
         {notebook.sources.length > 0 && (
           <div className="-mt-1 flex items-center justify-between gap-2">
-            <p role="status" className="text-footnote text-fg-muted">
+            <p className="text-footnote text-fg-muted">
               {t('notebooks.sources.selected', {
                 selected: selected.length,
                 total: notebook.sources.length,
