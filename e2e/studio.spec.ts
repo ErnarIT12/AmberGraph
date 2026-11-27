@@ -298,3 +298,21 @@ test('a notebook without sources cannot generate', async ({ page }) => {
   await expect(quiz.getByText('Add sources first')).toBeVisible();
   await expect(quiz.getByRole('button', { name: 'Generate' })).toBeDisabled();
 });
+
+test('closing a sheet or the palette returns focus to what opened it', async ({ page }) => {
+  await openNotebook(page);
+  const tile = studio(page).getByRole('button', { name: /^Quiz/ });
+  await tile.click();
+  await expect(sheet(page, 'New quiz')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet(page, 'New quiz')).toBeHidden();
+  await expect(tile).toBeFocused();
+
+  const composer = page.getByRole('textbox', { name: 'Ask about your sources' });
+  await composer.focus();
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(composer).toBeFocused();
+});
