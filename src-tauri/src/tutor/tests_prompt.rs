@@ -21,6 +21,7 @@ fn notebook() -> Notebook {
         title: "Calculus".into(),
         goal: "End-term exam".into(),
         exam_date: Some("2026-12-15".into()),
+        excluded_sources: vec![],
         sources: vec![],
         preferences: vec!["short sessions".into(), "examples first".into()],
         notes: String::new(),

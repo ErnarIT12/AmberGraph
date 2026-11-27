@@ -245,3 +245,44 @@ fn notebook_serialises_with_snake_case_fields() {
         "has_chats"
     );
 }
+
+#[test]
+fn excluded_sources_validate_and_follow_sources() {
+    let tmp = TempDir::new().unwrap();
+    let vault = tmp.path();
+    let nb = create(vault, "Physics").unwrap();
+    assert!(nb.excluded_sources.is_empty());
+    let (a, b, c) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    update(vault, nb.id, patch(serde_json::json!({"sources": [a, b]}))).unwrap();
+    invalid(update(
+        vault,
+        nb.id,
+        patch(serde_json::json!({"excluded_sources": [c]})),
+    ));
+    let saved = update(
+        vault,
+        nb.id,
+        patch(serde_json::json!({"excluded_sources": [a, a, b]})),
+    )
+    .unwrap();
+    assert_eq!(saved.excluded_sources, [a, b]);
+    assert_eq!(load_all(vault).unwrap(), std::slice::from_ref(&saved));
+    // Dropping a source drops its exclusion.
+    let saved = update(vault, nb.id, patch(serde_json::json!({"sources": [b, c]}))).unwrap();
+    assert_eq!(saved.excluded_sources, [b]);
+    // Sources and exclusions in one patch: checked against the new sources.
+    let saved = update(
+        vault,
+        nb.id,
+        patch(serde_json::json!({"sources": [a], "excluded_sources": [a]})),
+    )
+    .unwrap();
+    assert_eq!(saved.excluded_sources, [a]);
+    let saved = update(
+        vault,
+        nb.id,
+        patch(serde_json::json!({"excluded_sources": []})),
+    )
+    .unwrap();
+    assert!(saved.excluded_sources.is_empty());
+}
