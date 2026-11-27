@@ -27,6 +27,13 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Ernar",
+    "copyright": "© Ernar",
+    "category": "Education",
+    "shortDescription": "Local-first AI learning app",
+    "longDescription": "Amber is a local-first AI learning desktop app: Recall, Explain, Connect, Retain with spaced repetition on a concept graph with source citations.",
+    "license": "AGPL-3.0-only",
+    "licenseFile": "../LICENSE",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
