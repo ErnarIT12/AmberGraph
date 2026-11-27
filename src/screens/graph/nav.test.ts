@@ -44,6 +44,16 @@ describe('nextNode', () => {
     expect(go('a', 'End')).toBe('e');
   });
 
+  it('skips nodes stacked exactly on the current one', () => {
+    const stacked: NavNode[] = [
+      { id: 'a', x: 5, y: 5 },
+      { id: 'twin', x: 5, y: 5 },
+      { id: 'b', x: 50, y: 5 },
+    ];
+    expect(nextNode(stacked, 'a', 'ArrowRight')?.id).toBe('b');
+    expect(nextNode(stacked, 'a', 'ArrowLeft')).toBeNull();
+  });
+
   it('copes with an unknown node or none', () => {
     expect(go('zzz', 'ArrowLeft')).toBeNull();
     expect(nextNode([], 'x', 'Home')).toBeNull();

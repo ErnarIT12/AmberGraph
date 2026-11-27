@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Concept } from '@/lib/api/concepts';
 import type { Notebook } from '@/lib/api/notebooks';
 import { DEFAULT_FORCE } from './forceLayout';
@@ -61,6 +61,9 @@ export function loadSettings(): GraphSettings {
   }
 }
 
+/** How long after the last change the settings are written. */
+const SAVE_DELAY = 250;
+
 function saveSettings(settings: GraphSettings) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
@@ -69,16 +72,36 @@ function saveSettings(settings: GraphSettings) {
   }
 }
 
-/** Settings kept per device in localStorage. */
+/** Settings kept per device in localStorage; written shortly after the last change. */
 export function useGraphSettings() {
   const [settings, setSettings] = useState(loadSettings);
-  const change = useCallback((patch: Partial<GraphSettings>) => {
-    setSettings((current) => {
-      const next = { ...current, ...patch };
-      saveSettings(next);
-      return next;
-    });
+  const latest = useRef(settings);
+  const saved = useRef(settings);
+  const flush = useCallback(() => {
+    if (latest.current === saved.current) return;
+    saved.current = latest.current;
+    saveSettings(saved.current);
   }, []);
+
+  useEffect(() => {
+    latest.current = settings;
+    const timer = setTimeout(flush, SAVE_DELAY);
+    return () => clearTimeout(timer);
+  }, [settings, flush]);
+
+  // Leaving the screen or the page within the delay must not lose the last change.
+  useEffect(() => {
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, [flush]);
+
+  const change = useCallback(
+    (patch: Partial<GraphSettings>) => setSettings((current) => ({ ...current, ...patch })),
+    [],
+  );
   const reset = useCallback(() => change({ ...DEFAULT_SETTINGS, notebookId: null }), [change]);
   return { settings, change, reset };
 }

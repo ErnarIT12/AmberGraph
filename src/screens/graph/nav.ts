@@ -52,11 +52,11 @@ export function nextNode(
   let best: NavNode | null = null;
   let bestScore = Infinity;
   for (const n of nodes) {
-    if (n.id === id) continue;
+    const distance = Math.hypot(n.x - from.x, n.y - from.y);
+    if (n.id === id || distance === 0) continue; // stacked nodes have no direction
     const off = spread(Math.atan2(n.y - from.y, n.x - from.x), DIRECTION[key]);
     if (off > CONE) continue;
-    const score =
-      Math.hypot(n.x - from.x, n.y - from.y) * (1 + off) * (linked.has(n.id) ? LINKED_BIAS : 1);
+    const score = distance * (1 + off) * (linked.has(n.id) ? LINKED_BIAS : 1);
     if (score < bestScore) {
       best = n;
       bestScore = score;

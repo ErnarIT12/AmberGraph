@@ -1,6 +1,14 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Concept } from '@/lib/api/concepts';
-import { DEFAULT_SETTINGS, inNotebook, loadSettings, RANGES, STORAGE_KEY } from './graphSettings';
+import {
+  DEFAULT_SETTINGS,
+  inNotebook,
+  loadSettings,
+  RANGES,
+  STORAGE_KEY,
+  useGraphSettings,
+} from './graphSettings';
 
 const concept = (id: string, ...notes: string[]): Concept => ({
   id,
@@ -38,6 +46,14 @@ describe('loadSettings', () => {
     expect(settings.labels).toBe(true);
   });
 
+  it('falls back to the defaults when storage throws', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+    vi.restoreAllMocks();
+  });
+
   it('ignores garbage', () => {
     localStorage.setItem(STORAGE_KEY, '{nope');
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
@@ -59,5 +75,36 @@ describe('inNotebook', () => {
     expect(ids({ sources: ['n1'], excluded_sources: [] })).toEqual(['a', 'c']);
     expect(ids({ sources: ['n1', 'n2'], excluded_sources: ['n2'] })).toEqual(['a', 'c']);
     expect(ids({ sources: ['n1'], excluded_sources: ['n1'] })).toEqual([]);
+  });
+});
+
+describe('useGraphSettings', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('writes once, after the last change, and not at all without one', () => {
+    const set = vi.spyOn(Storage.prototype, 'setItem');
+    const { result, unmount } = renderHook(() => useGraphSettings());
+    vi.advanceTimersByTime(1000);
+    expect(set).not.toHaveBeenCalled();
+    act(() => result.current.change({ repulsion: 100 }));
+    act(() => result.current.change({ repulsion: 120 }));
+    expect(set).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1000);
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(loadSettings().repulsion).toBe(120);
+    unmount();
+    expect(set).toHaveBeenCalledTimes(1);
+    set.mockRestore();
+  });
+
+  it('flushes a pending change when the screen unmounts', () => {
+    const { result, unmount } = renderHook(() => useGraphSettings());
+    act(() => result.current.change({ labels: false }));
+    unmount();
+    expect(loadSettings().labels).toBe(false);
   });
 });

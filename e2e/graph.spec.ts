@@ -6,12 +6,17 @@ const panel = (page: Page) => page.getByRole('complementary', { name: 'Concept d
 const node = (page: Page, title: string) =>
   page.getByRole('main').getByRole('button', { name: new RegExp(`^${title}: `) });
 
+/** The layout is computed in animation frames; wait until the nodes have their places. */
+const settled = (page: Page) =>
+  expect(page.getByRole('group', { name: /Memory graph with/ })).not.toHaveAttribute('aria-busy');
+
 /** Opens Graph on the scripted calculus concepts. */
 async function openGraph(page: Page) {
   await installFakeTauri(page, { seeded: true, graph: true });
   await page.goto('/');
   await nav(page, 'Graph').click();
   await expect(node(page, 'Derivative')).toBeVisible();
+  await settled(page);
 }
 
 test('without concepts the Graph points to the Library', async ({ page }) => {
@@ -324,6 +329,7 @@ test('settings: filter by notebook, labels, memory colour and forces', async ({ 
   await page.goto('/');
   await nav(page, 'Graph').click();
   await expect(node(page, 'Derivative')).toBeVisible();
+  await settled(page);
   const svg = page.getByRole('group', { name: /Memory graph with/ });
 
   await page.getByRole('button', { name: 'Graph settings' }).click();
@@ -363,6 +369,7 @@ test('settings: filter by notebook, labels, memory colour and forces', async ({ 
   await page.reload();
   await nav(page, 'Graph').click();
   await expect(node(page, 'Derivative')).toBeVisible();
+  await settled(page);
   await expect(svg.locator('text')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Memory strength' })).toBeVisible();
 
