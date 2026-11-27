@@ -48,7 +48,7 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
         let Some(xml) = package.read(&path)? else {
             continue;
         };
-        let table = render(&sheet_rows(&xml, &shared)?);
+        let table = render(&sheet_rows(&xml, &shared)?, 0);
         if !table.is_empty() {
             out.push(format!("## {}\n\n{table}", name.trim()));
         }
