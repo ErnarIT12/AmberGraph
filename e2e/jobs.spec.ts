@@ -12,7 +12,7 @@ const composer = (page: Page) => page.getByRole('textbox', { name: 'Ask about yo
 async function start(page: Page, options: FakeOptions['notebooks'] = {}) {
   await installFakeTauri(page, {
     seeded: true,
-    notebooks: { seed: [CALC, PHYS], studio: { delay: 1200 }, ...options },
+    notebooks: { seed: [CALC, PHYS], studio: { delay: 3000 }, ...options },
   });
   await page.goto('/');
   await toNotebooks(page);
@@ -83,7 +83,7 @@ test('the pill popover opens the notebook of a job, and Stop cancels it', async 
   await make(page, 'Quiz', 'New quiz');
   await toHome(page).click();
   await pill(page).click();
-  await page.getByRole('button', { name: /Creating quiz… Calculus/ }).click();
+  await page.getByRole('button', { name: /Creating quiz…, Calculus/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Calculus' })).toBeVisible();
   await studio(page).getByRole('button', { name: 'Stop' }).click();
   await expect(pill(page)).toBeHidden();
@@ -92,19 +92,28 @@ test('the pill popover opens the notebook of a job, and Stop cancels it', async 
   expect(await callsTo(page, 'cancel_chat')).toHaveLength(1);
 });
 
-test('a tutor reply keeps streaming when you leave the notebook, and is whole when you return', async ({
+test('a reply in a brand-new chat keeps streaming when you leave, and is whole, once, when you return', async ({
   page,
 }) => {
-  await start(page, { seed: [CALC, PHYS], chunkDelay: 500 });
+  await start(page, { seed: [CALC, PHYS], chunkDelay: 700 });
   await open(page, 'Calculus');
   await composer(page).fill('What is a derivative?');
   await composer(page).press('Enter');
   await expect(page.getByText('What is a derivative?')).toBeVisible();
   await toHome(page).click();
   await open(page, 'Calculus');
-  await expect(page.getByRole('log', { name: 'Chat' })).toContainText(
-    'Can you say it in your own words?',
-    { timeout: 6000 },
-  );
+  // Still on its way: the draft chat shows it, with Stop, and cannot be sent into twice.
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+  const log = page.getByRole('log', { name: 'Chat' });
+  await expect(log).toContainText('Can you say it in your own words?', { timeout: 8000 });
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeHidden();
+  await expect(page.getByText('Can you say it in your own words?')).toHaveCount(1);
+  await expect(log.getByText('What is a derivative?')).toHaveCount(1);
+  // The chat is in the switcher now.
+  await expect(page.getByRole('combobox', { name: 'Chats' }).locator('option')).toHaveText([
+    'New chat',
+    'What is a derivative?',
+  ]);
+  expect(await callsTo(page, 'tutor_send')).toHaveLength(1);
   expect(await callsTo(page, 'cancel_chat')).toEqual([]);
 });
