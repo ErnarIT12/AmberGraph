@@ -533,3 +533,13 @@ fn windows_reserved_names_get_a_trailing_underscore() {
         assert!(tmp.path().join("Concepts").join(file).exists());
     }
 }
+
+#[test]
+fn save_rejects_more_than_the_batch_cap() {
+    let tmp = TempDir::new().unwrap();
+    let items: Vec<_> = (0..501)
+        .map(|i| item(&format!("T{i}"), "q", 0, 1))
+        .collect();
+    let err = save(tmp.path(), Uuid::new_v4(), NOTE_PATH, &items).unwrap_err();
+    assert_eq!(err, ConceptError::InvalidInput.into());
+}

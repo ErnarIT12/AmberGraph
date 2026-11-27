@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
+const MAX_IMPORT_PATHS: usize = 1000;
 /// Note kinds written by an import; other frontmatter is treated as a hand-written note.
 pub(super) const KINDS: [&str; 6] = ["md", "txt", "pdf", "docx", "pptx", "web"];
 
@@ -228,6 +229,9 @@ fn store(
 
 impl Library {
     pub(super) fn import(&self, paths: &[PathBuf]) -> Result<Vec<ImportResult>> {
+        if paths.len() > MAX_IMPORT_PATHS {
+            return Err(Error::InvalidPath);
+        }
         let vault = self.vault()?;
         self.with_index(&vault, |db| {
             self.import_batch(&vault, db, paths, &|db, path| import_one(db, &vault, path))

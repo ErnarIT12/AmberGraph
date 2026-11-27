@@ -77,8 +77,7 @@ impl KeyStore for MemoryKeys {
 
     fn set(&self, provider: &str, key: &str) -> Result<()> {
         self.check()?;
-        crate::sync::lock(&self.keys)
-            .insert(provider.to_owned(), key.to_owned());
+        crate::sync::lock(&self.keys).insert(provider.to_owned(), key.to_owned());
         Ok(())
     }
 

@@ -243,11 +243,17 @@ mod tests {
         static ACTIVE: AtomicBool = AtomicBool::new(false);
         static CANCEL: AtomicBool = AtomicBool::new(false);
         request_cancel(&ACTIVE, &CANCEL);
-        assert!(!CANCEL.load(SeqCst), "idle cancel must not outlive the call");
+        assert!(
+            !CANCEL.load(SeqCst),
+            "idle cancel must not outlive the call"
+        );
         let running = Running::start(&ACTIVE).unwrap();
         let clear = ClearOnDrop(&CANCEL);
         request_cancel(&ACTIVE, &CANCEL);
-        assert!(CANCEL.load(SeqCst), "cancel right after the claim is honoured");
+        assert!(
+            CANCEL.load(SeqCst),
+            "cancel right after the claim is honoured"
+        );
         drop(clear);
         drop(running);
         assert!(!CANCEL.load(SeqCst));

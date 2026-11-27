@@ -380,7 +380,9 @@ fn register(document: Uuid, request_id: &str) -> Result<(Registration, Arc<Notif
 
 /// Whether an extraction of this note is running.
 pub(super) fn is_running(note: Uuid) -> bool {
-    crate::sync::lock(&ACTIVE).iter().any(|a| a.document == note)
+    crate::sync::lock(&ACTIVE)
+        .iter()
+        .any(|a| a.document == note)
 }
 
 /// Ends the request being run and every later one. Unknown ids are ignored.

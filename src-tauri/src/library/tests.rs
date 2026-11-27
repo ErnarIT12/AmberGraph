@@ -616,3 +616,10 @@ fn scan_skips_only_the_top_level_notebooks_folder() {
     paths.sort();
     assert_eq!(paths, ["Notes/Notebooks/n.md", "top.md"]);
 }
+
+#[test]
+fn import_rejects_more_than_a_thousand_paths() {
+    let (_t, lib) = setup();
+    let paths = vec![PathBuf::from("x.md"); 1001];
+    assert_eq!(lib.import(&paths).unwrap_err(), Error::InvalidPath);
+}
