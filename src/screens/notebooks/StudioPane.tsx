@@ -18,6 +18,7 @@ export function StudioPane({ notebook }: { notebook: Notebook }) {
   const { t } = useTranslation();
   const generating = useStudioStore((s) => s.generating);
   const sheet = useStudioStore((s) => s.sheet);
+  const sheetTopic = useStudioStore((s) => s.sheetTopic);
   const error = useStudioStore((s) => s.error);
   const blocked = noneSelected(notebook);
   return (
@@ -92,7 +93,7 @@ export function StudioPane({ notebook }: { notebook: Notebook }) {
         </p>
       )}
       <ItemList />
-      {sheet && <GenerateSheet kind={sheet} notebook={notebook} />}
+      {sheet && <GenerateSheet kind={sheet} notebook={notebook} initialTopic={sheetTopic} />}
     </section>
   );
 }

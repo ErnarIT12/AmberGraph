@@ -35,12 +35,14 @@ interface StudioState {
   item: StudioItem | null;
   /** The kind whose settings sheet is open. */
   sheet: StudioKind | null;
+  /** Topic the open sheet starts with. */
+  sheetTopic: string;
   generating: { kind: StudioKind; requestId: string } | null;
   /** i18n key of the last failure. */
   error: string | null;
   enter: (notebookId: string) => Promise<void>;
   leave: () => void;
-  setSheet: (kind: StudioKind | null) => void;
+  setSheet: (kind: StudioKind | null, topic?: string) => void;
   generate: (kind: StudioKind, topic: string, count: number | null) => Promise<void>;
   stop: () => void;
   open: (itemId: string) => Promise<void>;
@@ -60,6 +62,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   items: [],
   item: null,
   sheet: null,
+  sheetTopic: '',
   generating: null,
   error: null,
 
@@ -82,7 +85,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({ notebookId: null, items: [], item: null, sheet: null, generating: null, error: null });
   },
 
-  setSheet: (sheet) => set({ sheet }),
+  setSheet: (sheet, topic = '') => set({ sheet, sheetTopic: topic }),
 
   generate: async (kind, topic, count) => {
     const { notebookId, generating } = get();

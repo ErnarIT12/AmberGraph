@@ -15,9 +15,17 @@ const COUNTS = [5, 10, 15, 20];
 const DEFAULT_COUNT = 10;
 
 /** Settings of one generator: an optional topic (required for theory notes) and a count. */
-export function GenerateSheet({ kind, notebook }: { kind: StudioKind; notebook: Notebook }) {
+export function GenerateSheet({
+  kind,
+  notebook,
+  initialTopic = '',
+}: {
+  kind: StudioKind;
+  notebook: Notebook;
+  initialTopic?: string;
+}) {
   const { t } = useTranslation();
-  const [topic, setTopic] = useState('');
+  const [topic, setTopic] = useState(initialTopic);
   const [count, setCount] = useState(DEFAULT_COUNT);
   const counted = kind === 'quiz' || kind === 'flashcards';
   const noSources = notebook.sources.length === 0 || noneSelected(notebook);

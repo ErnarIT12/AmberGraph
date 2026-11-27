@@ -825,7 +825,13 @@
         "askText": "Help me with today's part of my study plan: {{focus}}. Tasks: {{tasks}}"
       }
     },
-    "panes": "Chat or Studio"
+    "panes": "Chat or Studio",
+    "actions": {
+      "save": "Save to notes",
+      "studio": "Make in Studio",
+      "saved": "Saved to notes",
+      "tooLong": "The notes are full. This answer would not fit."
+    }
   },
   "shell": {
     "skip": "Skip to content"

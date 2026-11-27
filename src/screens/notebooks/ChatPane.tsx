@@ -86,7 +86,7 @@ export function ChatPane({ notebook }: { notebook: Notebook }) {
           />
         )}
       </div>
-      {empty ? <Suggestions notebook={notebook} onPick={pick} /> : <ChatLog />}
+      {empty ? <Suggestions notebook={notebook} onPick={pick} /> : <ChatLog notebook={notebook} />}
       <Composer ref={composer} notebook={notebook} />
     </section>
   );

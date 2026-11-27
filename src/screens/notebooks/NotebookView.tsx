@@ -22,6 +22,7 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
   const { t } = useTranslation();
   const close = useNotebooksStore((s) => s.close);
   const itemOpen = useStudioStore((s) => s.item !== null);
+  const sheetOpen = useStudioStore((s) => s.sheet !== null);
   // Below 860px Studio shares the main column with the chat; this picks which one shows.
   const [pane, setPane] = useState<'chat' | 'studio'>('chat');
   const studioMain = pane === 'studio';
@@ -30,6 +31,12 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
   if (itemOpen !== wasOpen) {
     setWasOpen(itemOpen);
     if (itemOpen) setPane('chat');
+  }
+  // A generator opened from the chat (Make in Studio) brings Studio forward.
+  const [sheetWasOpen, setSheetWasOpen] = useState(sheetOpen);
+  if (sheetOpen !== sheetWasOpen) {
+    setSheetWasOpen(sheetOpen);
+    if (sheetOpen) setPane('studio');
   }
   const notebookId = notebook.id;
   useEffect(() => {
