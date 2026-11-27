@@ -1,9 +1,20 @@
-import { memo, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  memo,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { cn } from '@/lib/cn';
-import { LAYER_GAP, type GraphEdge, type ViewBox } from '@/lib/graphLayout';
+import type { GraphEdge, ViewBox } from '@/lib/graphLayout';
 import { memoryLevel, type MemoryLevel } from '@/lib/memory';
-import { NODE_RADIUS } from './demoGraph';
+import { nodeRadius } from './demoGraph';
+import type { ForceEngine, Point } from './forceLayout';
 import { NAV_KEYS, nextNode, type NavKey } from './nav';
 
 const FILL: Record<MemoryLevel, string> = {
@@ -20,9 +31,12 @@ const LABELS_ALL_UP_TO = 40;
 /** Labels and lines are drawn at this many screen px whatever the zoom; text is never scaled past x5. */
 const LABEL_PX = 12;
 const MAX_UNIT = 5;
+/** A press that moves less than this many screen px is a click, not a drag. */
+const DRAG_SLOP = 4;
 
 export interface GraphNodeView {
   id: string;
+  /** Seed position, used until `positions` says otherwise. */
   x: number;
   y: number;
   /** FSRS retrievability 0..1, or null for a concept not studied yet. */
@@ -34,8 +48,12 @@ export interface GraphNodeView {
   emphasis?: boolean;
 }
 
+type DragApi = Pick<ForceEngine, 'dragStart' | 'dragMove' | 'dragEnd'>;
+
 interface MemoryGraphProps {
   nodes: GraphNodeView[];
+  /** Where the force layout has put each node now. */
+  positions?: ReadonlyMap<string, Point>;
   /** Prerequisite to concept. */
   edges: ReadonlyArray<Pick<GraphEdge, 'from' | 'to'> & { back?: boolean }>;
   viewBox: ViewBox;
@@ -44,16 +62,16 @@ interface MemoryGraphProps {
   unit: number;
   /** Zoomed in far enough to label every node. */
   labelAll?: boolean;
-  /** Title of the band of concepts without links, at its top-left. */
-  band?: { x: number; y: number; text: string } | null;
+  /** Off: only the hovered, focused or selected node is labelled. */
+  showLabels?: boolean;
+  /** Nodes coloured and sized by memory level; off draws them all alike. */
+  memoryColour?: boolean;
   selectedId?: string | null;
   /** Without it the nodes are read-only (the demo). */
   onSelect?: (id: string) => void;
+  /** Without it the nodes cannot be dragged. */
+  drag?: DragApi;
 }
-
-/** Characters that fit between two columns at this scale (about 6.5px each), at least 7. */
-const fitChars = (unit: number) =>
-  Math.min(LABEL_MAX, Math.max(7, Math.floor((LAYER_GAP / unit - 16) / 6.5)));
 
 /** Cuts at a word end where there is one, so "Fundamental theorem of calculus" reads "Fundamental theorem…". */
 const truncate = (label: string, max: number) => {
@@ -66,34 +84,48 @@ const truncate = (label: string, max: number) => {
 
 interface GraphNodeProps {
   node: GraphNodeView;
+  x: number;
+  y: number;
   glowFilter: string;
   unit: number;
+  memoryColour: boolean;
   selected: boolean;
+  dimmed: boolean;
   tabStop: boolean;
   showLabel: boolean;
-  /** Longest label, in characters. */
-  labelMax: number;
+  draggable: boolean;
   onSelect?: (id: string) => void;
   onHover: (id: string | null) => void;
   onActive: (id: string) => void;
+  onPointerDown: (event: PointerEvent<SVGGElement>, id: string) => void;
+  onPointerMove: (event: PointerEvent<SVGGElement>) => void;
+  onPointerUp: (event: PointerEvent<SVGGElement>) => void;
 }
 
 const GraphNode = memo(function GraphNode({
   node,
+  x,
+  y,
   glowFilter,
   unit,
+  memoryColour,
   selected,
+  dimmed,
   tabStop,
   showLabel,
-  labelMax,
+  draggable,
   onSelect,
   onHover,
   onActive,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
 }: GraphNodeProps) {
   const level = memoryLevel(node.retention);
-  const r = NODE_RADIUS[level];
+  const r = nodeRadius(level, memoryColour);
   const text = LABEL_PX * Math.min(unit, MAX_UNIT);
-  const ring = { cx: node.x, cy: node.y } as const;
+  const ring = { cx: x, cy: y } as const;
+  const hollow = memoryColour && level === 'new';
 
   return (
     <Tooltip content={node.description} side="top">
@@ -103,8 +135,17 @@ const GraphNode = memo(function GraphNode({
         aria-label={node.description}
         aria-pressed={onSelect ? selected : undefined}
         data-concept-id={node.id}
-        className={cn('group outline-none', onSelect ? 'cursor-pointer' : 'cursor-default')}
+        data-dimmed={dimmed || undefined}
+        className={cn(
+          'group outline-none transition-opacity duration-150',
+          dimmed && 'opacity-20',
+          draggable ? 'cursor-grab active:cursor-grabbing' : onSelect && 'cursor-pointer',
+        )}
         onClick={onSelect && (() => onSelect(node.id))}
+        onPointerDown={draggable ? (event) => onPointerDown(event, node.id) : undefined}
+        onPointerMove={draggable ? onPointerMove : undefined}
+        onPointerUp={draggable ? onPointerUp : undefined}
+        onPointerCancel={draggable ? onPointerUp : undefined}
         onPointerEnter={() => onHover(node.id)}
         onPointerLeave={() => onHover(null)}
         onFocus={() => {
@@ -141,32 +182,35 @@ const GraphNode = memo(function GraphNode({
             strokeWidth={2 * unit}
           />
         )}
-        {level === 'strong' && (
+        {memoryColour && level === 'strong' && (
           <circle
-            cx={node.x}
-            cy={node.y}
+            cx={x}
+            cy={y}
             r={r + 5}
             className="fill-mem-strong opacity-45"
             filter={`url(#${glowFilter})`}
           />
         )}
         <circle
-          cx={node.x}
-          cy={node.y}
+          cx={x}
+          cy={y}
           r={r}
-          className={cn(FILL[level], level === 'new' ? 'stroke-fg-faint' : 'stroke-border-strong')}
-          strokeWidth={(level === 'new' ? 2 : 1.5) * unit}
+          className={cn(
+            memoryColour ? FILL[level] : 'fill-tile-neutral',
+            hollow ? 'stroke-fg-faint' : 'stroke-border-strong',
+          )}
+          strokeWidth={(hollow ? 2 : 1.5) * unit}
         />
         {showLabel && (
           <text
-            x={node.x}
-            y={node.y + r + 5 * unit + text * 0.8}
+            x={x}
+            y={y + r + 5 * unit + text * 0.8}
             textAnchor="middle"
             fontSize={text}
             strokeWidth={4 * Math.min(unit, MAX_UNIT)}
             className="pointer-events-none fill-fg stroke-panel [paint-order:stroke]"
           >
-            {truncate(node.label, labelMax)}
+            {truncate(node.label, LABEL_MAX)}
           </text>
         )}
       </g>
@@ -175,25 +219,41 @@ const GraphNode = memo(function GraphNode({
 });
 
 /**
- * The memory graph as SVG: nodes coloured and sized by memory level, hairline prerequisite
- * edges. The nodes are one Tab stop; arrow keys move between them.
+ * The memory graph as SVG: hairline prerequisite links and nodes that can be dragged. Hovering
+ * or focusing a node lights it and its neighbours and dims the rest. The nodes are one Tab
+ * stop; arrow keys move to the nearest node in that direction, Enter opens, Esc clears.
  */
 export function MemoryGraph({
   nodes,
+  positions,
   edges,
   viewBox,
   ariaLabel,
   unit,
   labelAll = false,
-  band,
+  showLabels = true,
+  memoryColour = true,
   selectedId = null,
   onSelect,
+  drag,
 }: MemoryGraphProps) {
   const glowFilter = `ambg${useId().replace(/[^a-zA-Z0-9_-]/g, '')}-glow`;
   const svg = useRef<SVGSVGElement>(null);
+  const press = useRef<{
+    id: string;
+    at: Point;
+    offset: Point;
+    origin: Point;
+    moved: boolean;
+  } | null>(null);
+  const justDragged = useRef(false);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const byId = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+  const at = (id: string): Point => {
+    const node = byId.get(id);
+    return positions?.get(id) ?? { x: node?.x ?? 0, y: node?.y ?? 0 };
+  };
   const crowded = nodes.length > LABELS_ALL_UP_TO && !labelAll;
   const tabStop = [activeId, selectedId].find((id) => id && byId.has(id)) ?? nodes[0]?.id;
 
@@ -206,17 +266,107 @@ export function MemoryGraph({
     return map;
   }, [edges]);
 
+  // What is lit: the hovered or focused node and the ones it links to.
+  const lit = useMemo(() => {
+    if (!hoverId) return null;
+    return new Set([hoverId, ...(neighbours.get(hoverId) ?? [])]);
+  }, [hoverId, neighbours]);
+
   const labelled = useMemo(() => {
     const ids = new Set<string>();
     for (const id of [selectedId, hoverId]) {
       if (!id) continue;
       ids.add(id);
-      neighbours.get(id)?.forEach((n) => ids.add(n));
+      if (showLabels) neighbours.get(id)?.forEach((n) => ids.add(n));
     }
     return ids;
-  }, [selectedId, hoverId, neighbours]);
+  }, [selectedId, hoverId, neighbours, showLabels]);
+
+  // The pointer handlers are shared by every node and read the latest values from here, so a
+  // frame of the simulation re-renders only the nodes that moved.
+  const live = useRef({ unit, at, drag });
+  useLayoutEffect(() => {
+    live.current = { unit, at, drag };
+  });
+
+  /** A pointer position in graph units (the svg's own transform includes zoom and pan). */
+  const toGraph = useCallback((event: PointerEvent<SVGGElement>): Point | null => {
+    const el = svg.current;
+    const matrix = el?.getScreenCTM?.();
+    if (!el || !matrix) return null;
+    const p = el.createSVGPoint();
+    p.x = event.clientX;
+    p.y = event.clientY;
+    const out = p.matrixTransform(matrix.inverse());
+    return { x: out.x, y: out.y };
+  }, []);
+
+  const onPointerDown = useCallback(
+    (event: PointerEvent<SVGGElement>, id: string) => {
+      if (event.button !== 0) return;
+      const pointer = toGraph(event);
+      const node = live.current.at(id);
+      justDragged.current = false;
+      press.current = {
+        id,
+        at: { x: event.clientX, y: event.clientY },
+        offset: pointer ? { x: node.x - pointer.x, y: node.y - pointer.y } : { x: 0, y: 0 },
+        origin: node,
+        moved: false,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    [toGraph],
+  );
+  const onPointerMove = useCallback(
+    (event: PointerEvent<SVGGElement>) => {
+      const start = press.current;
+      const { drag, unit } = live.current;
+      if (!start || !drag) return;
+      const dx = event.clientX - start.at.x;
+      const dy = event.clientY - start.at.y;
+      if (!start.moved) {
+        if (Math.hypot(dx, dy) < DRAG_SLOP) return;
+        start.moved = true;
+        drag.dragStart(start.id, start.origin);
+      }
+      const pointer = toGraph(event);
+      drag.dragMove(
+        start.id,
+        pointer
+          ? { x: pointer.x + start.offset.x, y: pointer.y + start.offset.y }
+          : { x: start.origin.x + dx * unit, y: start.origin.y + dy * unit },
+      );
+    },
+    [toGraph],
+  );
+  const onPointerUp = useCallback((event: PointerEvent<SVGGElement>) => {
+    const start = press.current;
+    press.current = null;
+    if (!start) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (start.moved) {
+      justDragged.current = true;
+      live.current.drag?.dragEnd(start.id);
+    }
+  }, []);
+
+  const select = useCallback(
+    (id: string) => {
+      // The click that ends a drag is not a selection.
+      if (justDragged.current) justDragged.current = false;
+      else onSelect?.(id);
+    },
+    [onSelect],
+  );
 
   const onKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
+    if (event.key === 'Escape') {
+      setHoverId(null);
+      return;
+    }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const id = (event.target as Element)
       .closest('[data-concept-id]')
@@ -224,7 +374,12 @@ export function MemoryGraph({
     if (!id) return;
     if (NAV_KEYS.includes(event.key)) {
       event.preventDefault();
-      const next = nextNode(nodes, id, event.key as NavKey);
+      const next = nextNode(
+        nodes.map((n) => ({ id: n.id, ...at(n.id) })),
+        id,
+        event.key as NavKey,
+        neighbours.get(id),
+      );
       if (!next) return;
       setActiveId(next.id);
       [...(svg.current?.querySelectorAll<SVGGElement>('[data-concept-id]') ?? [])]
@@ -235,9 +390,6 @@ export function MemoryGraph({
       onSelect(id);
     }
   };
-
-  const text = LABEL_PX * Math.min(unit, MAX_UNIT);
-  const fit = fitChars(unit);
 
   return (
     <svg
@@ -253,44 +405,56 @@ export function MemoryGraph({
           <feGaussianBlur stdDeviation="7" />
         </filter>
       </defs>
-      {band && (
-        <text x={band.x} y={band.y} fontSize={text} className="fill-fg-muted font-medium">
-          {band.text}
-        </text>
-      )}
       <g aria-hidden="true" fill="none">
         {edges.map(({ from, to, back }) => {
-          const a = byId.get(from);
-          const b = byId.get(to);
-          if (!a || !b) return null;
-          const active = selectedId !== null && (from === selectedId || to === selectedId);
-          const mid = (a.x + b.x) / 2;
+          if (!byId.has(from) || !byId.has(to)) return null;
+          const [a, b] = [at(from), at(to)];
+          const touched = (id: string | null) => id !== null && (from === id || to === id);
+          const active = touched(selectedId) || touched(hoverId);
           return (
-            <path
+            <line
               key={`${from}-${to}`}
-              d={`M${a.x} ${a.y}C${mid} ${a.y} ${mid} ${b.y} ${b.x} ${b.y}`}
-              className={active ? 'stroke-accent' : 'stroke-border-strong'}
+              x1={a.x}
+              y1={a.y}
+              x2={b.x}
+              y2={b.y}
+              className={cn(
+                'transition-opacity duration-150',
+                active ? 'stroke-accent' : 'stroke-border-strong',
+                lit && !touched(hoverId) && 'opacity-20',
+              )}
               strokeWidth={(active ? 2 : 1.25) * unit}
               strokeDasharray={back ? `${3 * unit} ${4 * unit}` : undefined}
             />
           );
         })}
       </g>
-      {nodes.map((node) => (
-        <GraphNode
-          key={node.id}
-          node={node}
-          glowFilter={glowFilter}
-          unit={unit}
-          selected={node.id === selectedId}
-          tabStop={node.id === tabStop}
-          showLabel={!crowded || !!node.emphasis || labelled.has(node.id)}
-          labelMax={node.id === selectedId || node.id === hoverId ? LABEL_MAX : fit}
-          onSelect={onSelect}
-          onHover={setHoverId}
-          onActive={setActiveId}
-        />
-      ))}
+      {nodes.map((node) => {
+        const p = at(node.id);
+        const interesting = !!node.emphasis || labelled.has(node.id);
+        return (
+          <GraphNode
+            key={node.id}
+            node={node}
+            x={p.x}
+            y={p.y}
+            glowFilter={glowFilter}
+            unit={unit}
+            memoryColour={memoryColour}
+            selected={node.id === selectedId}
+            dimmed={lit !== null && !lit.has(node.id)}
+            tabStop={node.id === tabStop}
+            showLabel={showLabels ? !crowded || interesting : labelled.has(node.id)}
+            draggable={!!drag}
+            onSelect={onSelect && select}
+            onHover={setHoverId}
+            onActive={setActiveId}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+          />
+        );
+      })}
     </svg>
   );
 }

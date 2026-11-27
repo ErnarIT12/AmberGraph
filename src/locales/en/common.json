@@ -368,6 +368,25 @@
     },
     "unlinked": "Not linked yet",
     "large": "This is a large graph. The list view is easier to scan.",
+    "filter": {
+      "empty": "No concepts from this notebook yet."
+    },
+    "settings": {
+      "label": "Graph settings",
+      "close": "Close settings",
+      "filter": "Filter",
+      "notebook": "Notebook",
+      "allNotebooks": "All notebooks",
+      "display": "Display",
+      "labels": "Show labels",
+      "memoryColour": "Colour by memory",
+      "memoryColourHint": "Shades each concept by how well you remember it.",
+      "forces": "Forces",
+      "repulsion": "Repulsion",
+      "linkStrength": "Link strength",
+      "linkDistance": "Link distance",
+      "reset": "Reset to defaults"
+    },
     "view": {
       "label": "View",
       "graph": "Path",

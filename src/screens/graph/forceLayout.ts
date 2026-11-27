@@ -233,8 +233,8 @@ export function createForceEngine(
 interface UseForceLayout {
   /** Where every node is now. */
   positions: ReadonlyMap<string, Point>;
-  /** The box around the nodes as they are now (read it when fitting, not every frame). */
-  bounds: () => ViewBox;
+  /** The box around the nodes as they are now (read it when fitting, not every frame); stable per layout. */
+  bounds: ForceEngine['bounds'];
   drag: Pick<ForceEngine, 'dragStart' | 'dragMove' | 'dragEnd'>;
 }
 
@@ -279,5 +279,5 @@ export function useForceLayout(
     engine.update(nodes, { repulsion, linkDistance, linkStrength, reducedMotion });
   }, [engine, nodes, repulsion, linkDistance, linkStrength, reducedMotion]);
 
-  return { positions: engine.positions, bounds: () => engine.bounds(), drag: engine };
+  return { positions: engine.positions, bounds: engine.bounds, drag: engine };
 }

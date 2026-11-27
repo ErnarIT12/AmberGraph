@@ -1,5 +1,5 @@
-import { render } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import { MemoryGraph, type GraphNodeView } from './MemoryGraph';
 
@@ -64,5 +64,76 @@ describe('MemoryGraph labels', () => {
     );
     expect(container.querySelectorAll('[data-concept-id][tabindex="0"]')).toHaveLength(1);
     expect(container.querySelectorAll('[data-concept-id][tabindex="-1"]')).toHaveLength(4);
+  });
+});
+
+describe('MemoryGraph highlight, drag and colour', () => {
+  const edges = [{ from: 'n0', to: 'n1' }];
+  const draw = (props: Partial<Parameters<typeof MemoryGraph>[0]> = {}) =>
+    render(
+      <TooltipProvider>
+        <MemoryGraph
+          nodes={many(4)}
+          edges={edges}
+          viewBox={VIEW}
+          ariaLabel="g"
+          unit={1}
+          {...props}
+        />
+      </TooltipProvider>,
+    );
+  const node = (container: HTMLElement, id: string) =>
+    container.querySelector<SVGGElement>(`[data-concept-id="${id}"]`)!;
+
+  it('lights the hovered node and its neighbours and dims the rest; Esc clears', () => {
+    const { container } = draw();
+    fireEvent.pointerEnter(node(container, 'n0'));
+    expect(node(container, 'n0')).not.toHaveAttribute('data-dimmed');
+    expect(node(container, 'n1')).not.toHaveAttribute('data-dimmed');
+    expect(node(container, 'n2')).toHaveAttribute('data-dimmed');
+    expect(node(container, 'n3')).toHaveAttribute('data-dimmed');
+    fireEvent.keyDown(node(container, 'n0'), { key: 'Escape' });
+    expect(container.querySelectorAll('[data-dimmed]')).toHaveLength(0);
+  });
+
+  it('highlights on keyboard focus too', () => {
+    const { container } = draw();
+    fireEvent.focus(node(container, 'n2'));
+    expect(node(container, 'n0')).toHaveAttribute('data-dimmed');
+    expect(node(container, 'n2')).not.toHaveAttribute('data-dimmed');
+  });
+
+  it('draws neutral nodes without memory colour, and no labels except the hovered one', () => {
+    const { container } = draw({ memoryColour: false, showLabels: false });
+    expect(container.querySelector('.fill-mem-good')).toBeNull();
+    expect(container.querySelector('.fill-tile-neutral')).not.toBeNull();
+    expect(container.querySelectorAll('text')).toHaveLength(0);
+    fireEvent.pointerEnter(node(container, 'n2'));
+    expect(container.querySelectorAll('text')).toHaveLength(1);
+  });
+
+  it('drags a node past the slop and does not select it; a plain click selects', () => {
+    SVGElement.prototype.setPointerCapture = vi.fn();
+    SVGElement.prototype.hasPointerCapture = () => false;
+    SVGElement.prototype.releasePointerCapture = vi.fn();
+    const drag = { dragStart: vi.fn(), dragMove: vi.fn(), dragEnd: vi.fn() };
+    const onSelect = vi.fn();
+    const { container } = draw({ drag, onSelect });
+    const n = node(container, 'n1');
+    fireEvent.pointerDown(n, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(n, { clientX: 12, clientY: 11, pointerId: 1 });
+    expect(drag.dragStart).not.toHaveBeenCalled();
+    fireEvent.pointerMove(n, { clientX: 40, clientY: 30, pointerId: 1 });
+    expect(drag.dragStart).toHaveBeenCalledWith('n1', { x: 90, y: 0 });
+    expect(drag.dragMove).toHaveBeenCalledWith('n1', { x: 90 + 30, y: 20 });
+    fireEvent.pointerUp(n, { pointerId: 1 });
+    fireEvent.click(n);
+    expect(drag.dragEnd).toHaveBeenCalledWith('n1');
+    expect(onSelect).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(n, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerUp(n, { pointerId: 1 });
+    fireEvent.click(n);
+    expect(onSelect).toHaveBeenCalledWith('n1');
   });
 });

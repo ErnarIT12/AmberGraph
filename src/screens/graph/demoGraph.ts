@@ -61,6 +61,13 @@ export const NODE_RADIUS: Record<MemoryLevel, number> = {
   new: 9,
 };
 
+/** Radius of a node that is not coloured by memory: one size for all. */
+export const NEUTRAL_RADIUS = 10;
+
+/** Radius of a node; sized by memory level only when it is coloured by it. */
+export const nodeRadius = (level: MemoryLevel, memoryColour: boolean) =>
+  memoryColour ? NODE_RADIUS[level] : NEUTRAL_RADIUS;
+
 export function levelOf(node: DemoNode): MemoryLevel {
   return memoryLevel(node.retention);
 }
