@@ -3,12 +3,14 @@ import { useTranslation } from 'react-i18next';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { cn } from '@/lib/cn';
 import type { Notebook } from '@/lib/api/notebooks';
+import { useSessionStore } from '@/store/session';
 import { useStudioStore } from '@/store/studio';
 import { ChatPane } from './ChatPane';
 import { NotebookHeader } from './NotebookHeader';
 import { NotesView } from './NotesView';
 import { SourcesPane } from './SourcesPane';
 import { StudioPane } from './StudioPane';
+import { ReviewSession } from '../review/ReviewSession';
 import { ItemView } from './studio/ItemView';
 
 /**
@@ -18,7 +20,9 @@ import { ItemView } from './studio/ItemView';
 export function NotebookView({ notebook }: { notebook: Notebook }) {
   const { t } = useTranslation();
   const notesOpen = useStudioStore((s) => s.notesOpen);
-  const itemOpen = useStudioStore((s) => s.item !== null) || notesOpen;
+  const reviewOpen = useSessionStore((s) => s.scope !== null);
+  const studioItem = useStudioStore((s) => s.item !== null) || notesOpen;
+  const itemOpen = studioItem || reviewOpen;
   const sheetOpen = useStudioStore((s) => s.sheet !== null);
   // Below 860px Studio shares the main column with the chat; this picks which one shows.
   const [pane, setPane] = useState<'chat' | 'studio'>('chat');
@@ -40,6 +44,11 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
     void useStudioStore.getState().enter(notebookId);
     return () => useStudioStore.getState().leave();
   }, [notebookId]);
+  // The session belongs to the notebook it was opened from; a Studio item replaces it.
+  useEffect(() => () => useSessionStore.getState().close(), [notebookId]);
+  useEffect(() => {
+    if (studioItem) useSessionStore.getState().close();
+  }, [studioItem]);
   return (
     <div className="flex h-full flex-col">
       <NotebookHeader notebook={notebook} />
@@ -60,7 +69,13 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
             <SourcesPane notebook={notebook} />
           </div>
           <div className={cn('min-w-0 flex-1 @min-[860px]:block', studioMain && 'hidden')}>
-            {notesOpen ? <NotesView notebook={notebook} /> : itemOpen && <ItemView />}
+            {reviewOpen ? (
+              <ReviewSession />
+            ) : notesOpen ? (
+              <NotesView notebook={notebook} />
+            ) : (
+              studioItem && <ItemView />
+            )}
             {/* Kept mounted behind an open item, so the draft message stays. */}
             <div className={itemOpen ? 'hidden' : 'h-full'}>
               <ChatPane notebook={notebook} />

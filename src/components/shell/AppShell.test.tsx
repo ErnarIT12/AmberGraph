@@ -7,69 +7,58 @@ import { useThemeStore } from '@/store/theme';
 
 afterEach(() => {
   act(() => {
-    useAppStore.setState({ route: 'today', settingsSection: 'general' });
+    useAppStore.setState({ route: 'notebooks', from: 'notebooks', settingsSection: 'general' });
     useThemeStore.getState().setMode('system');
   });
 });
 
 describe('shell', () => {
-  it('lists Today, Library, Review and Graph with Settings pinned last', () => {
+  it('has a top bar with search, New notebook, Library, Graph, Settings and Commands', () => {
     render(<App />);
-    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    const names = within(nav)
-      .getAllByRole('button')
-      .map((button) => button.textContent);
-    expect(names).toEqual(['Notebooks', 'Today', 'Library', 'Review', 'Graph', 'Settings']);
-    expect(within(nav).getByRole('button', { name: 'Today' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-    fireEvent.click(within(nav).getByRole('button', { name: 'Graph' }));
-    expect(within(nav).getByRole('button', { name: 'Graph' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    const bar = screen.getByRole('banner');
+    expect(within(bar).getByRole('searchbox', { name: 'Search notebooks' })).toBeVisible();
+    for (const name of ['New notebook', 'Library', 'Graph', 'Settings', 'Open command palette']) {
+      expect(within(bar).getByRole('button', { name })).toBeVisible();
+    }
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+  });
+
+  it('opens Library and Graph from the bar and returns with Back', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Library' }));
+    expect(useAppStore.getState().route).toBe('library');
+    expect(screen.queryByRole('button', { name: 'New notebook' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(useAppStore.getState().route).toBe('notebooks');
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/memory graph/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(useAppStore.getState().route).toBe('notebooks');
   });
 
-  it('keeps the sidebar footer free of status pills', () => {
+  it('keeps the skip link as the first tab stop', () => {
     render(<App />);
-    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' });
-    expect(within(sidebar).queryByText('Local only')).not.toBeInTheDocument();
-    expect(within(sidebar).queryByText('No AI connected')).not.toBeInTheDocument();
-  });
-
-  it('collapses the sidebar with Ctrl+\\ and makes it inert', () => {
-    render(<App />);
-    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' });
-    expect(sidebar).toHaveAttribute('data-open', 'true');
-    fireEvent.keyDown(window, { key: '\\', ctrlKey: true });
-    expect(sidebar).toHaveAttribute('data-open', 'false');
-    expect(sidebar).toHaveAttribute('inert');
-    // The toolbar offers its own toggle while the sidebar is away.
-    expect(screen.getAllByRole('button', { name: 'Toggle sidebar' })).toHaveLength(2);
+    const skip = screen.getByRole('link', { name: 'Skip to content' });
+    expect(skip.compareDocumentPosition(screen.getByRole('banner'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    fireEvent.click(skip);
+    expect(screen.getByRole('main')).toHaveFocus();
   });
 
   it('opens Settings with Ctrl+, and with Cmd+,', () => {
     render(<App />);
     fireEvent.keyDown(window, { key: ',', ctrlKey: true });
     expect(useAppStore.getState().route).toBe('settings');
-    act(() => useAppStore.getState().navigate('today'));
+    act(() => useAppStore.getState().navigate('library'));
     fireEvent.keyDown(window, { key: ',', metaKey: true });
     expect(useAppStore.getState().route).toBe('settings');
   });
 
-  it('has no inspector panel', () => {
+  it('no longer has Today or Review destinations', () => {
     render(<App />);
-    expect(screen.queryByRole('button', { name: 'Toggle right panel' })).not.toBeInTheDocument();
-  });
-
-  it('shows the toolbar title only for pages without a large title in view', () => {
-    render(<App />);
-    expect(screen.getByTestId('toolbar-title')).toHaveAttribute('aria-hidden', 'true');
-    act(() => useAppStore.getState().navigate('graph'));
-    expect(screen.getByTestId('toolbar-title')).toHaveAttribute('aria-hidden', 'false');
-    expect(screen.getByTestId('toolbar-title')).toHaveTextContent('Graph');
+    expect(screen.queryByRole('button', { name: 'Today' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument();
   });
 });
 
@@ -114,19 +103,6 @@ describe('settings', () => {
     expect(screen.getAllByText('Not connected')).toHaveLength(8);
     expect(screen.getByRole('button', { name: 'Add key… OpenAI' })).toBeDisabled();
     expect(screen.getByText('Connecting models works in the desktop app.')).toBeVisible();
-  });
-
-  it('remembers the screen to start on', () => {
-    render(<App />);
-    act(() => useAppStore.getState().openSettings('general'));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Start with' }), {
-      target: { value: 'library' },
-    });
-    expect(useAppStore.getState().startRoute).toBe('library');
-    expect(localStorage.getItem('amber.startRoute')).toBe('library');
-    act(() => {
-      useAppStore.getState().setStartRoute('today');
-    });
   });
 
   it('shows the app version, license and copyright on About', () => {

@@ -3,7 +3,6 @@ import type { Concept, ConceptMemory } from '@/lib/api/concepts';
 import * as concepts from '@/lib/api/concepts';
 import * as api from '@/lib/api/session';
 import type { Check } from '@/lib/api/session';
-import { useAppStore } from './app';
 import { useConceptsStore } from './concepts';
 import { modelOf, useSessionStore } from './session';
 
@@ -55,7 +54,6 @@ const state = () => useSessionStore.getState();
 beforeEach(() => {
   useSessionStore.setState(useSessionStore.getInitialState());
   useConceptsStore.setState({ concepts: [], memory: {} });
-  useAppStore.setState({ dueCount: 0 });
   rows = {
     a: { id: 'a', retrievability: 0.3, due: NOW - 10, reviews: 2 },
     b: { id: 'b', retrievability: 0.5, due: NOW - 5, reviews: 1 },
@@ -85,10 +83,9 @@ async function reachRetain() {
 }
 
 describe('start', () => {
-  it('queues due concepts first, then new ones, and sets the badge', async () => {
+  it('queues due concepts first, then new ones', async () => {
     expect(await state().start()).toBe(true);
     expect(state().items.map((i) => `${i.id}:${i.kind}`)).toEqual(['a:due', 'b:due', 'c:new']);
-    expect(useAppStore.getState().dueCount).toBe(2);
     expect(state().step.selfCheck).toBe(true);
   });
 
@@ -160,7 +157,6 @@ describe('a session', () => {
     expect(mocked.recordReview).toHaveBeenCalledWith('a', expect.any(String), 'good');
     expect(state().index).toBe(1);
     expect(state().step.phase).toBe('recall');
-    expect(useAppStore.getState().dueCount).toBe(1);
   });
 
   it('keeps the review id when saving fails, so a retry cannot count twice', async () => {
@@ -251,13 +247,27 @@ describe('a session', () => {
     expect(state().step.phase).toBe('recall');
   });
 
-  it('drops the summary when the user leaves Review', async () => {
-    useAppStore.setState({ route: 'review' });
+  it('limits the queue to the scope the session was opened for', async () => {
+    state().open(['b', 'c']);
+    expect(state()).toMatchObject({ scope: ['b', 'c'], status: 'idle' });
+    expect(await state().start()).toBe(true);
+    expect(state().items.map((i) => `${i.id}:${i.kind}`)).toEqual(['b:due', 'c:new']);
+  });
+
+  it('has nothing to start when no concept of the scope is waiting', async () => {
+    state().open(['zzz']);
+    expect(await state().start()).toBe(false);
+    expect(state().status).toBe('idle');
+  });
+
+  it('drops the session and its summary when it is closed', async () => {
+    state().open(['a']);
+    await state().start();
     state().send('idk');
     state().end();
     expect(state().status).toBe('idle');
     useSessionStore.setState({ status: 'summary' });
-    useAppStore.setState({ route: 'today' });
-    expect(state().status).toBe('idle');
+    state().close();
+    expect(state()).toMatchObject({ status: 'idle', scope: null, summary: null });
   });
 });

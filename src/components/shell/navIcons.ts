@@ -5,9 +5,7 @@ import type { Route } from '@/store/app';
 
 export const NAV_ICONS: Record<Route, ComponentType<LucideProps>> = {
   notebooks: NotebookPen,
-  today: NotebookPen,
   library: BookOpen,
-  review: NotebookPen,
   graph: Network,
   settings: Settings,
 };

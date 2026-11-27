@@ -8,9 +8,7 @@
     "cancel": "Cancel"
   },
   "nav": {
-    "today": "Today",
     "library": "Library",
-    "review": "Review",
     "graph": "Graph",
     "settings": "Settings",
     "notebooks": "Notebooks",
@@ -88,38 +86,6 @@
       "tooLarge": "The text is too large. Pasted text can be up to 2 MB.",
       "count_one": "{{count}} character",
       "count_other": "{{count}} characters"
-    }
-  },
-  "today": {
-    "empty": {
-      "title": "Start with a source",
-      "body": "Amber turns what you read into what you remember: Recall → Explain → Connect → Retain.",
-      "model": "Or connect an AI model in Settings"
-    },
-    "due": {
-      "title": "Due for review",
-      "meta": "About {{minutes}} min",
-      "start": "Start review"
-    },
-    "cards_one": "{{count}} card due",
-    "cards_other": "{{count}} cards due",
-    "continue": {
-      "title": "Continue learning",
-      "progress": "{{done}} of {{total}} concepts"
-    },
-    "fading": {
-      "title": "Fading soon"
-    },
-    "session": {
-      "due": "{{n}} to review",
-      "fresh": "{{n}} new",
-      "start": "Start session",
-      "cloud": "Answers are checked by {{provider}} · {{model}}",
-      "local": "The model runs on this device",
-      "none": "Self-check: no AI model set",
-      "caughtUp": "All caught up",
-      "next": "Next review {{date}}",
-      "resume": "Resume session"
     }
   },
   "library": {
@@ -257,12 +223,6 @@
       "next": "Nothing scheduled yet",
       "loop": "Recall → Explain → Connect → Retain. Amber schedules each concept for the moment you’re about to forget it."
     },
-    "card": {
-      "progress": "Card {{current}} of {{total}}",
-      "show": "Show answer",
-      "space": "Space",
-      "rate": "How well did you remember it?"
-    },
     "rate": {
       "again": "Again",
       "hard": "Hard",
@@ -348,7 +308,18 @@
       "another": "Start another session",
       "done": "Done",
       "caughtUpNext": "All caught up. Next review {{date}}"
-    }
+    },
+    "session": {
+      "due": "{{n}} to review",
+      "fresh": "{{n}} new",
+      "start": "Start session",
+      "cloud": "Answers are checked by {{provider}} · {{model}}",
+      "local": "The model runs on this device",
+      "none": "Self-check: no AI model set",
+      "next": "Next review {{date}}"
+    },
+    "title": "Review",
+    "back": "Back to notebook"
   },
   "graph": {
     "title": "Memory graph",
@@ -445,10 +416,6 @@
     "language": {
       "label": "Language",
       "hint": "Applies right away and is remembered."
-    },
-    "start": {
-      "label": "Start with",
-      "hint": "The screen Amber opens on."
     },
     "theme": {
       "label": "Appearance",
@@ -577,10 +544,6 @@
       "gradient": "Gradient descent explained",
       "statistics": "Statistics lecture 5",
       "seminar": "Seminar summary"
-    },
-    "review": {
-      "question": "What does the learning rate control in gradient descent?",
-      "answer": "The size of each step along the gradient. Too high overshoots the minimum; too low trains slowly."
     }
   },
   "info": {
@@ -707,7 +670,8 @@
         "flashcards": "Cards to flip and review",
         "mindmap": "Topics as a branching map",
         "plan": "A day-by-day plan to your exam",
-        "theory": "One topic, explained for you"
+        "theory": "One topic, explained for you",
+        "review": "Spaced repetition of this notebook’s concepts"
       },
       "sheet": {
         "title": {
@@ -734,7 +698,8 @@
       "delete": "Delete {{title}}",
       "back": "Back to chat",
       "meta": "{{kind}} · {{date}}",
-      "selectSources": "Select at least one source"
+      "selectSources": "Select at least one source",
+      "review": "Review ({{count}})"
     },
     "error": {
       "unknown": "Something went wrong.",

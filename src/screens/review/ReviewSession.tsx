@@ -1,39 +1,36 @@
 import { useEffect, useMemo } from 'react';
-import { CircleCheck } from 'lucide-react';
+import { ChevronLeft, CircleCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Page } from '@/components/shell/Page';
-import { PageHeader } from '@/components/shell/PageHeader';
+import { Button } from '@/components/ui/Button';
 import type { Anchor } from '@/lib/api/concepts';
 import { formatShortDate } from '@/lib/date';
-import { isDemo } from '@/lib/demo';
 import { baseName } from '@/lib/path';
 import { buildQueue, canRetry, nextDue, ratingReason, suggestRating } from '@/lib/session';
-import { useAppStore } from '@/store/app';
 import { useConceptsStore } from '@/store/concepts';
 import { useLibraryStore } from '@/store/library';
 import { useSessionStore } from '@/store/session';
-import { useNow } from './graph/useNow';
-import { ConnectStep } from './review/ConnectStep';
-import { FeedbackStep } from './review/FeedbackStep';
-import { RecallStep } from './review/RecallStep';
-import { RetainStep } from './review/RetainStep';
-import { ReviewCard } from './review/ReviewCard';
-import { RevealStep } from './review/RevealStep';
-import { SessionHeader } from './review/SessionHeader';
-import { SessionStart } from './review/SessionStart';
-import { SummaryStep } from './review/SummaryStep';
+import { useNow } from '@/screens/graph/useNow';
+import { ConnectStep } from './ConnectStep';
+import { FeedbackStep } from './FeedbackStep';
+import { RecallStep } from './RecallStep';
+import { RetainStep } from './RetainStep';
+import { RevealStep } from './RevealStep';
+import { SessionHeader } from './SessionHeader';
+import { SessionStart } from './SessionStart';
+import { SummaryStep } from './SummaryStep';
 
 /** Nothing due: a centred, quiet "all caught up" state. */
 function CaughtUp({ next }: { next: number | null }) {
   const { t, i18n } = useTranslation();
   return (
-    <div className="flex h-full flex-col items-center justify-center px-(--gutter) pb-(--toolbar-h) pt-(--toolbar-h) text-center">
+    <div className="flex h-full flex-col items-center justify-center px-(--gutter) text-center">
       <CircleCheck size={40} strokeWidth={1.5} aria-hidden="true" className="text-fg-muted" />
-      <h1 className="mt-5 text-title2 text-fg">{t('review.empty.title')}</h1>
+      <h2 className="mt-5 text-title2 text-fg">{t('review.empty.title')}</h2>
       <p className="mt-1 text-body text-fg-muted">
         {next === null
           ? t('review.empty.next')
-          : t('today.session.next', {
+          : t('review.session.next', {
               date: formatShortDate(new Date(next * 1000), i18n.language),
             })}
       </p>
@@ -137,7 +134,6 @@ function Session() {
 
   return (
     <Page>
-      <h1 className="sr-only">{t('nav.review')}</h1>
       <p role="status" aria-live="polite" className="sr-only">
         {announced}
       </p>
@@ -146,10 +142,10 @@ function Session() {
           summary={summary}
           titles={titleOf}
           onContinue={() => void useSessionStore.getState().start()}
-          onDone={() => useAppStore.getState().navigate('today')}
+          onDone={() => useSessionStore.getState().close()}
         />
       ) : (
-        <div className="flex flex-col gap-8 pt-2">
+        <div className="flex flex-col gap-8">
           <SessionHeader
             index={index}
             total={items.length}
@@ -166,12 +162,12 @@ function Session() {
   );
 }
 
-/** Review: the learning session; before it starts, what is waiting. */
-function RealReview() {
-  const { t } = useTranslation();
+/** Before the session starts, what is waiting; then the session itself. */
+function Body() {
   const now = useNow() / 1000;
   const status = useSessionStore((s) => s.status);
   const loaded = useSessionStore((s) => s.loaded);
+  const scope = useSessionStore((s) => s.scope);
   const concepts = useConceptsStore((s) => s.concepts);
   const memory = useConceptsStore((s) => s.memory);
 
@@ -179,26 +175,37 @@ function RealReview() {
     if (useSessionStore.getState().status === 'idle') void useSessionStore.getState().refresh();
   }, []);
 
-  const queue = useMemo(() => buildQueue(concepts, memory, now), [concepts, memory, now]);
+  const queue = useMemo(
+    () => buildQueue(scope ? concepts.filter((c) => scope.includes(c.id)) : concepts, memory, now),
+    [concepts, memory, now, scope],
+  );
   if (status !== 'idle') return <Session />;
   if (!loaded) return null;
   if (queue.items.length === 0) return <CaughtUp next={nextDue(memory, now)} />;
   return (
     <Page>
-      <PageHeader title={t('nav.review')} />
       <SessionStart queue={queue} />
     </Page>
   );
 }
 
-export function Review() {
+/** The learning session inside a notebook: "← Back to notebook" on top, the session below. */
+export function ReviewSession() {
   const { t } = useTranslation();
-  const dueCount = useAppStore((s) => s.dueCount);
-  if (!isDemo()) return <RealReview />;
   return (
-    <Page width="content">
-      <PageHeader title={t('nav.review')} subtitle={t('today.cards', { count: dueCount })} />
-      <ReviewCard />
-    </Page>
+    <section aria-label={t('review.title')} className="flex h-full min-w-0 flex-col">
+      <div className="flex h-12 shrink-0 items-center border-b-[0.5px] border-border-subtle px-3">
+        <Button
+          variant="plain"
+          icon={<ChevronLeft size={14} strokeWidth={1.8} aria-hidden="true" />}
+          onClick={() => useSessionStore.getState().close()}
+        >
+          {t('review.back')}
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1">
+        <Body />
+      </div>
+    </section>
   );
 }

@@ -257,11 +257,7 @@ export function GraphCanvas({
           )}
         </div>
       </div>
-      {notices && (
-        <div className="absolute left-4 top-4 max-w-72">
-          {notices}
-        </div>
-      )}
+      {notices && <div className="absolute left-4 top-4 max-w-72">{notices}</div>}
       <GraphLegend
         expanded={legendOpen}
         onToggle={() => setLegendChoice({ forced, open: !legendOpen })}

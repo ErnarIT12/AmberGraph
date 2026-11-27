@@ -33,7 +33,7 @@ beforeEach(() => {
 afterEach(() => {
   resetTauri();
   useLibraryStore.setState({ note: null });
-  useAppStore.setState({ route: 'today' });
+  useAppStore.setState({ route: 'notebooks' });
 });
 
 describe('Markdown', () => {

@@ -38,7 +38,7 @@ function fakeBackend(handlers: Record<string, unknown | Handler>) {
 
 beforeEach(() => {
   useLibraryStore.setState(initial, true);
-  useAppStore.setState({ route: 'today' });
+  useAppStore.setState({ route: 'notebooks' });
 });
 afterEach(resetTauri);
 

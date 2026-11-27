@@ -48,6 +48,15 @@ export function unlockedNew<C extends SessionConcept>(concepts: C[], memory: Mem
     );
 }
 
+/** The concepts anchored in at least one of the given sources (library document ids). */
+export function inSources<C extends SessionConcept & { sources: ReadonlyArray<{ note: string }> }>(
+  concepts: C[],
+  sources: readonly string[],
+): C[] {
+  const wanted = new Set(sources);
+  return concepts.filter((c) => c.sources.some((anchor) => wanted.has(anchor.note)));
+}
+
 /** Due first, most forgotten first (at most 20); then unlocked new ones (at most 5); 20 in all. */
 export function buildQueue(concepts: SessionConcept[], memory: Memory, now: number): Queue {
   const due = concepts
