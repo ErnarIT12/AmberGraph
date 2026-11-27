@@ -29,10 +29,29 @@ describe('JobsIndicator', () => {
     act(() =>
       useStudioJobs.setState({ jobs: { a: job('a', Date.now()), b: job('b', Date.now()) } }),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Background tasks' }));
-    expect(screen.getByText('2 running')).toBeTruthy();
+    const pill = screen.getByRole('button', { name: 'Background tasks' });
+    fireEvent.click(pill);
+    expect(screen.getAllByText('2 running').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Creating quiz…')).toHaveLength(2);
-    fireEvent.keyDown(screen.getByText('Running in the background'), { key: 'Escape' });
-    expect(screen.queryByText('Running in the background')).toBeNull();
+    screen.getAllByRole('button', { name: /Open notebook/ })[0]?.focus();
+    fireEvent.keyDown(document.activeElement ?? pill, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Background tasks' })).toBeNull();
+    expect(document.activeElement).toBe(pill);
+  });
+
+  it('stays as a failure marker until the failed job is dismissed, and closes with the last job', () => {
+    render(<JobsIndicator />);
+    act(() =>
+      useStudioJobs.setState({
+        jobs: { a: { ...job('a', Date.now()), status: 'failed', error: 'x' } },
+      }),
+    );
+    expect(screen.getAllByText('1 failed').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Background tasks' }));
+    expect(screen.getByText('Couldn’t create the quiz')).toBeTruthy();
+    act(() => useStudioJobs.setState({ jobs: {} }));
+    expect(screen.queryByRole('button')).toBeNull();
+    act(() => useStudioJobs.setState({ jobs: { b: job('b', Date.now()) } }));
+    expect(screen.queryByRole('group', { name: 'Background tasks' })).toBeNull();
   });
 });

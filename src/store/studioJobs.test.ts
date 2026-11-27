@@ -60,7 +60,8 @@ describe('studio jobs', () => {
     });
     finish('a', item('x'));
     expect(await done).toMatchObject({ status: 'done', itemId: 'x', summary: { title: 'Quiz x' } });
-    expect(runningJobs(useStudioJobs.getState().jobs)).toEqual([]);
+    // Nothing is kept once it is done.
+    expect(useStudioJobs.getState().jobs).toEqual({});
   });
 
   it('runs jobs of several notebooks at once', async () => {
@@ -73,10 +74,7 @@ describe('studio jobs', () => {
     expect(runningJobs(useStudioJobs.getState().jobs).map((j) => j.notebookId)).toEqual(['a']);
     finish('a', item('x'));
     await one;
-    expect(Object.values(useStudioJobs.getState().jobs).map((j) => j.status)).toEqual([
-      'done',
-      'done',
-    ]);
+    expect(useStudioJobs.getState().jobs).toEqual({});
   });
 
   it('cancel stops the request and removes the job without an error', async () => {

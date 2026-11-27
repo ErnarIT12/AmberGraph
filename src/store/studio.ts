@@ -75,8 +75,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const mine = ++seq;
     set({ notebookId });
     try {
-      const items = [...((await listStudio(notebookId)) ?? [])].sort(byNewest);
-      if (mine === seq) set({ items });
+      const listed = [...((await listStudio(notebookId)) ?? [])];
+      // Items that landed while the list was loading are already in `items`: keep them.
+      if (mine === seq)
+        set((s) => ({
+          items: s.items.reduce((all, i) => withSummary(all, i), listed.sort(byNewest)),
+        }));
     } catch (error) {
       if (mine === seq) set({ error: notebookErrorKey(error) });
     }

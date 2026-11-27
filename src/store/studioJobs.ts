@@ -22,7 +22,7 @@ export interface StudioJob {
 
 interface JobsState {
   jobs: Record<string, StudioJob>;
-  /** Resolves with the finished job; a stopped job is removed and resolves with null. */
+  /** Resolves with the finished job; a stopped job is removed and resolves with null. Done jobs are dropped as soon as they have been announced. */
   start: (
     notebookId: string,
     kind: StudioKind,
@@ -80,7 +80,16 @@ export const useStudioJobs = create<JobsState>((set, get) => {
           patch(requestId, { status: 'failed', error: 'notebooks.unavailable' });
         } else {
           const { id, title, created } = item;
-          patch(requestId, { status: 'done', itemId: id, summary: { id, kind, title, created } });
+          const done: StudioJob = {
+            ...job,
+            status: 'done',
+            itemId: id,
+            summary: { id, kind, title, created },
+          };
+          // Whoever listens (the studio list) sees `done` once; the job is not kept after that.
+          set((s) => ({ jobs: { ...s.jobs, [requestId]: done } }));
+          remove(requestId);
+          return done;
         }
       } catch (error) {
         // Stopping is a choice, not a failure.

@@ -142,6 +142,16 @@ describe('studio store', () => {
     expect(useStudioStore.getState().item?.id).toBe('a');
   });
 
+  it('an item that lands while the list loads is kept', async () => {
+    backend();
+    const loading = useStudioStore.getState().enter('nb');
+    useStudioStore.setState({
+      items: [{ id: 'c', kind: 'theory', title: 'Limits', created: '2026-11-25T10:00' }],
+    });
+    await loading;
+    expect(useStudioStore.getState().items.map((i) => i.id)).toEqual(['c', 'b', 'a']);
+  });
+
   it('a result for another notebook is not listed here', async () => {
     let finish: (item: StudioItem) => void = () => undefined;
     backend(() => new Promise((resolve) => (finish = resolve)));

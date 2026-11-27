@@ -711,9 +711,15 @@
         "plan": "Creating study plan…",
         "theory": "Creating theory notes…"
       },
-      "failed": "Couldn’t create: {{kind}}",
       "retry": "Retry",
-      "dismiss": "Dismiss"
+      "dismiss": "Dismiss",
+      "failedKind": {
+        "quiz": "Couldn’t create the quiz",
+        "flashcards": "Couldn’t create the flashcards",
+        "mindmap": "Couldn’t create the mind map",
+        "plan": "Couldn’t create the study plan",
+        "theory": "Couldn’t create the theory notes"
+      }
     },
     "error": {
       "unknown": "Something went wrong.",
@@ -829,10 +835,11 @@
     "skip": "Skip to content"
   },
   "jobs": {
-    "label": "Background tasks",
-    "title": "Running in the background",
-    "open": "Open notebook",
+    "title": "Background tasks",
+    "openRow": "{{task}}, {{notebook}}. Open notebook",
     "running_one": "{{count}} running",
-    "running_other": "{{count}} running"
+    "running_other": "{{count}} running",
+    "failed_one": "{{count}} failed",
+    "failed_other": "{{count}} failed"
   }
 }

@@ -17,7 +17,7 @@ function Row({ job }: { job: StudioJob }) {
         />
         <span role="alert" className="min-w-0 flex-1">
           <span className="block truncate text-callout text-fg">
-            {t('notebooks.studio.failed', { kind: t(`notebooks.studio.${job.kind}`) })}
+            {t(`notebooks.studio.failedKind.${job.kind}`)}
           </span>
           <span className="block text-footnote text-danger">
             {t(job.error ?? 'notebooks.error.unknown')}
