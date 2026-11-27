@@ -30,14 +30,22 @@ describe('middleTruncate', () => {
 });
 
 describe('isSupportedDocument', () => {
-  it.each(['a.md', 'B.TXT', '/x/y.pdf', 'C:\\n\\Файл.Pdf', 'lecture.docx', 'Deck.PPTX'])(
-    'accepts %s',
-    (path) => {
-      expect(isSupportedDocument(path)).toBe(true);
-    },
-  );
+  it.each([
+    'a.md',
+    'B.TXT',
+    '/x/y.pdf',
+    'C:\\n\\Файл.Pdf',
+    'lecture.docx',
+    'Deck.PPTX',
+    'book.epub',
+    'T.CSV',
+    'main.py',
+    'App.tsx',
+  ])('accepts %s', (path) => {
+    expect(isSupportedDocument(path)).toBe(true);
+  });
 
-  it.each(['a.zip', 'md', '/folder', 'notes.md.bak', ''])('rejects %s', (path) => {
+  it.each(['a.zip', 'run.exe', 'md', '/folder', 'notes.md.bak', ''])('rejects %s', (path) => {
     expect(isSupportedDocument(path)).toBe(false);
   });
 });

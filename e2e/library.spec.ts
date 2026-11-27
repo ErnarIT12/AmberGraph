@@ -51,7 +51,7 @@ test('dropping files imports the supported ones and reports failures', async ({ 
   });
   await expect(page.getByRole('status')).toContainText('1 imported · 1 failed');
   await expect(page.getByRole('status')).toContainText(
-    '1 file skipped: only PDF, Word, PowerPoint, Markdown and text files can be imported',
+    '1 file skipped: this file type can’t be imported',
   );
   await page.getByText('Details').click();
   await expect(page.getByText('scan.pdf: No text found')).toBeVisible();
