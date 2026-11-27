@@ -27,7 +27,7 @@ export function NotebooksHome() {
   const shown = filterNotebooks(notebooks, query);
   const searching = query.trim() !== '';
   return (
-    <Page width="wide">
+    <Page width="full">
       <PageHeader title={t('nav.notebooks')} />
       {error && <p className="mb-4 text-callout text-danger">{t(error)}</p>}
       {loaded && notebooks.length === 0 && (

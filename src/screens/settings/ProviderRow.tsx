@@ -42,12 +42,18 @@ export function ProviderRow({ display, info, local, check, onAddKey, onCheck }: 
       t('settings.ai.status.notConnected')
     );
 
-  // Wide rows keep tile, text and control on one line; narrow ones move the control under the text.
-  const control = 'col-start-2 flex min-w-0 items-center gap-2 @min-[36rem]:col-auto';
+  // An address field and its button need room: wide rows keep tile, text and control on one line,
+  // narrow ones move the control under the text. A key button always fits beside it.
+  const control = local
+    ? 'col-start-2 flex min-w-0 items-center gap-2 @min-[36rem]:col-auto'
+    : 'flex min-w-0 items-center gap-2';
+  const columns = local
+    ? 'grid-cols-[auto_minmax(0,1fr)] @min-[36rem]:grid-cols-[auto_minmax(0,1fr)_auto]'
+    : 'grid-cols-[auto_minmax(0,1fr)_auto]';
   return (
     <GroupRow>
       <div className="@container w-full">
-        <div className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 @min-[36rem]:grid-cols-[auto_minmax(0,1fr)_auto]">
+        <div className={`grid w-full items-center gap-x-3 gap-y-2 ${columns}`}>
           <span
             aria-hidden="true"
             className="flex size-8 shrink-0 items-center justify-center rounded-control bg-control text-callout font-semibold text-fg-muted"

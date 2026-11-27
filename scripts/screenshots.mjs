@@ -2,20 +2,21 @@
 // Needs Node 22.18+ (built-in TypeScript stripping, used to load e2e/fakeTauri.ts).
 // Starts Vite on port 1430, drives Chromium through the same fake Tauri runtime the e2e tests use,
 // and saves 1280x800 PNGs at 2x. Playwright's Chromium must already be installed.
+// Environment: SCREENSHOT_PORT, SCREENSHOT_OUT (directory) and SCREENSHOT_SCALE override the defaults.
 // Vite is stopped on exit, error and Ctrl+C.
 /* global console, process, setTimeout, fetch, AbortSignal, URL, localStorage */
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { installFakeTauri } from '../e2e/fakeTauri.ts';
 
-const PORT = 1430;
+const PORT = Number(process.env.SCREENSHOT_PORT ?? 1430);
 const APP_URL = `http://localhost:${PORT}/`;
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const OUT = path.join(ROOT, 'docs', 'screenshots');
-const SCALE = 2;
+const OUT = process.env.SCREENSHOT_OUT ?? path.join(ROOT, 'docs', 'screenshots');
+const SCALE = Number(process.env.SCREENSHOT_SCALE ?? 2);
 const WINDOWS = process.platform === 'win32';
 const locale = (lang) =>
   JSON.parse(readFileSync(path.join(ROOT, 'src', 'locales', lang, 'common.json'), 'utf8'));
@@ -81,9 +82,9 @@ const NOTEBOOKS = {
 let browser;
 
 /** Opens the app with the fake runtime, in the given language and theme. */
-async function open(lang, theme, options) {
+async function open(lang, theme, options, viewport = { width: 1280, height: 800 }) {
   const context = await browser.newContext({
-    viewport: { width: 1280, height: 800 },
+    viewport,
     deviceScaleFactor: SCALE,
   });
   const page = await context.newPage();
@@ -98,11 +99,9 @@ async function open(lang, theme, options) {
   await page.goto(APP_URL);
   await page.waitForTimeout(600);
   const t = locale(lang);
+  // Library, Graph and Settings are icon buttons in the top bar (or the notebook header).
   const nav = (key) =>
-    page
-      .getByRole('navigation', { name: t.sidebar.nav })
-      .getByRole('button', { name: t.nav[key] })
-      .first();
+    page.locator('header').getByRole('button', { name: t.nav[key], exact: true });
   return { context, page, t, nav };
 }
 
@@ -113,8 +112,8 @@ async function snap(page, name) {
 }
 
 /** Runs one shot in its own browser context. */
-async function shot(name, lang, theme, options, steps) {
-  const app = await open(lang, theme, options);
+async function shot(name, lang, theme, options, steps, viewport) {
+  const app = await open(lang, theme, options, viewport);
   try {
     await steps(app);
     await snap(app.page, name);
@@ -125,9 +124,35 @@ async function shot(name, lang, theme, options, steps) {
 
 const STUDIO_OPEN = { notebooks: NOTEBOOKS };
 
+const HOME = {
+  seed: [
+    ...NOTEBOOKS.seed.map((n) => ({
+      ...n,
+      chats: [
+        {
+          title: 'What is a derivative?',
+          turns: [
+            { role: 'user', text: 'What is a derivative?' },
+            { role: 'tutor', text: 'It measures how fast a function changes.' },
+          ],
+        },
+        {
+          title: 'The chain rule',
+          turns: [
+            { role: 'user', text: 'Explain the chain rule' },
+            { role: 'tutor', text: 'Differentiate the outer function, then the inner one.' },
+          ],
+        },
+      ],
+    })),
+    { title: 'Organic chemistry', goal: 'Pass the lab exam', sources: ['calc'] },
+    { title: 'Cell biology', examDays: 30, sources: ['calc', 'lec'] },
+    { title: 'World history', sources: [] },
+  ],
+};
+
 /** Opens the Calculus notebook from the notebooks grid. */
-async function openNotebook({ page, nav }) {
-  await nav('notebooks').click();
+async function openNotebook({ page }) {
   await page
     .getByRole('main')
     .getByRole('button', { name: /Calculus/ })
@@ -135,12 +160,14 @@ async function openNotebook({ page, nav }) {
   await page.waitForTimeout(500);
 }
 
-/** Generates one Studio kind from its tile (index among the five generators; Notes is the first tile). */
+/** Generates one Studio kind from its tile (index among the five generators, which come first). */
 async function generate({ page, t }, tile) {
   await page
     .getByRole('region', { name: t.notebooks.studio.title })
-    .locator('button')
-    .nth(tile + 1)
+    .getByRole('list')
+    .first()
+    .getByRole('button')
+    .nth(tile)
     .click();
   await page
     .getByRole('dialog')
@@ -149,9 +176,22 @@ async function generate({ page, t }, tile) {
   await page.waitForTimeout(900);
 }
 
+/** A notebook whose concepts are due: Studio's Review tile has something to start. */
+const REVIEW_OPEN = {
+  session: {},
+  notebooks: { seed: [{ title: 'Calculus', goal: 'End-term', examDays: 12, sources: ['calc'] }] },
+};
+
 async function main() {
+  mkdirSync(OUT, { recursive: true });
   await startVite();
   browser = await chromium.launch();
+
+  await shot('home-light-en', 'en', 'light', { notebooks: HOME }, async () => {});
+
+  await shot('notebook-light-en', 'en', 'light', STUDIO_OPEN, openNotebook);
+  await shot('notebook-dark-ru', 'ru', 'dark', STUDIO_OPEN, openNotebook);
+  await shot('notebook-light-kk', 'kk', 'light', STUDIO_OPEN, openNotebook);
 
   await shot('graph-dark-en', 'en', 'dark', { graph: true }, ({ nav }) => nav('graph').click());
 
@@ -173,27 +213,47 @@ async function main() {
     },
   );
 
-  await shot('session-retain-dark-en', 'en', 'dark', { session: {} }, async ({ page, t }) => {
-    await page.getByRole('button', { name: t.today.session.start }).click();
+  await shot('session-retain-dark-en', 'en', 'dark', REVIEW_OPEN, async ({ page, t }) => {
+    await page
+      .getByRole('main')
+      .getByRole('button', { name: /Calculus/ })
+      .click();
+    await page.getByRole('button', { name: /^(Review|Повторение) \(/ }).click();
+    await page.getByRole('button', { name: t.review.session.start }).click();
     const box = page.getByRole('textbox', { name: t.review.recall.label });
     await box.fill('The derivative is the slope of the tangent line.');
     await box.press('Control+Enter');
     await page.getByRole('button', { name: t.review.reveal.continue }).click();
-    await page.locator('main ul li button').first().click();
+    await page
+      .getByRole('region', { name: t.review.title })
+      .locator('ul li button')
+      .first()
+      .click();
     await page.getByRole('button', { name: t.review.reveal.continue }).click();
   });
-
-  await shot('today-demo-dark-en', 'en', 'dark', { graph: true, session: {} }, async () => {});
 
   await shot(
     'settings-ai-light-en',
     'en',
     'light',
-    { ai: { connected: ['anthropic', 'ollama'] }, session: {} },
+    { ai: { connected: ['anthropic', 'ollama'] } },
     async ({ page, nav, t }) => {
       await nav('settings').click();
       await page.getByRole('button', { name: t.settings.sections.ai }).click();
     },
+  );
+
+  await shot(
+    'settings-ai-narrow-light-en',
+    'en',
+    'light',
+    { ai: { connected: ['anthropic'] } },
+    async ({ page, nav, t }) => {
+      await nav('settings').click();
+      await page.getByRole('button', { name: t.settings.sections.ai }).click();
+      await page.getByText('Ollama', { exact: true }).scrollIntoViewIfNeeded();
+    },
+    { width: 900, height: 700 },
   );
 
   await shot('notebook-chat-light-en', 'en', 'light', STUDIO_OPEN, async (app) => {

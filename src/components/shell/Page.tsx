@@ -6,6 +6,7 @@ const WIDTHS = {
   content: 'max-w-[calc(var(--content-w)+var(--gutter)*2)]',
   wide: 'max-w-[calc(var(--wide-w)+var(--gutter)*2)]',
   form: 'max-w-[calc(var(--form-w)+var(--gutter)*2)]',
+  full: '',
 } as const;
 
 /** Scrolling page body that keeps every page on the same 32px gutter. */
