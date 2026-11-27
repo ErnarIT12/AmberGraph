@@ -1,8 +1,7 @@
-import { Brain, Loader2, StickyNote } from 'lucide-react';
+import { Brain, StickyNote } from 'lucide-react';
 import { useEffect, type ComponentType } from 'react';
 import type { LucideProps } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@/components/ui/Button';
 import type { Notebook } from '@/lib/api/notebooks';
 import { STUDIO_KINDS } from '@/lib/api/studio';
 import { cn } from '@/lib/cn';
@@ -91,7 +90,6 @@ export function StudioPane({
   onCollapse: () => void;
 }) {
   const { t } = useTranslation();
-  const generating = useStudioStore((s) => s.generating);
   const sheet = useStudioStore((s) => s.sheet);
   const sheetTopic = useStudioStore((s) => s.sheetTopic);
   const error = useStudioStore((s) => s.error);
@@ -119,36 +117,13 @@ export function StudioPane({
       <ul className="grid grid-cols-2 gap-2">
         {STUDIO_KINDS.map((kind) => {
           const name = t(`notebooks.studio.${kind}`);
-          if (generating?.kind === kind) {
-            return (
-              <li key={kind} className="col-span-2">
-                <div className={cn(TILE, 'min-h-0 flex-row items-center justify-start bg-hover')}>
-                  <Loader2
-                    size={16}
-                    strokeWidth={1.6}
-                    aria-hidden="true"
-                    className="shrink-0 animate-spin text-accent-icon"
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-callout font-medium">{name}</span>
-                    <span role="status" className="block text-footnote text-fg-muted">
-                      {t('notebooks.studio.generating')}
-                    </span>
-                  </span>
-                  <Button size="sm" onClick={() => useStudioStore.getState().stop()}>
-                    {t('notebooks.studio.stop')}
-                  </Button>
-                </div>
-              </li>
-            );
-          }
           return (
             <Tile
               key={kind}
               icon={KIND_ICONS[kind]}
               title={name}
               hint={t(`notebooks.studio.desc.${kind}`)}
-              disabled={generating !== null || blocked}
+              disabled={blocked}
               onClick={() => useStudioStore.getState().setSheet(kind)}
             />
           );

@@ -275,13 +275,10 @@ test('Stop ends generation without an error or an item', async ({ page }) => {
   await studio(page).getByRole('button', { name: /^Quiz/ }).click();
   await sheet(page, 'New quiz').getByRole('button', { name: 'Generate' }).click();
 
-  await expect(studio(page).getByText('Generating…')).toBeVisible();
-  // Only one run at a time.
-  await expect(studio(page).getByRole('button', { name: /^Flashcards/ })).toBeDisabled();
+  await expect(studio(page).getByText('Creating quiz…')).toBeVisible();
   await studio(page).getByRole('button', { name: 'Stop' }).click();
 
-  await expect(studio(page).getByText('Generating…')).toBeHidden();
-  await expect(studio(page).getByRole('button', { name: /^Flashcards/ })).toBeEnabled();
+  await expect(studio(page).getByText('Creating quiz…')).toBeHidden();
   await expect(studio(page).getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Back to chat' })).toHaveCount(0);
   const [cancel] = (await callsTo(page, 'cancel_chat')) as Array<{ requestId: string }>;

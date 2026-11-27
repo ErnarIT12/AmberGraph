@@ -694,7 +694,6 @@
         "generate": "Generate",
         "noSources": "Add sources first, so there is something to work from."
       },
-      "generating": "Generating…",
       "stop": "Stop",
       "made": "Made in this notebook",
       "delete": "Delete {{title}}",
@@ -704,7 +703,17 @@
       "review": "Review ({{count}})",
       "collapse": "Collapse Studio",
       "expand": "Show Studio",
-      "reviewNew": "Review ({{count}} new)"
+      "reviewNew": "Review ({{count}} new)",
+      "creating": {
+        "quiz": "Creating quiz…",
+        "flashcards": "Creating flashcards…",
+        "mindmap": "Creating mind map…",
+        "plan": "Creating study plan…",
+        "theory": "Creating theory notes…"
+      },
+      "failed": "Couldn’t create: {{kind}}",
+      "retry": "Retry",
+      "dismiss": "Dismiss"
     },
     "error": {
       "unknown": "Something went wrong.",
@@ -818,5 +827,12 @@
   },
   "shell": {
     "skip": "Skip to content"
+  },
+  "jobs": {
+    "label": "Background tasks",
+    "title": "Running in the background",
+    "open": "Open notebook",
+    "running_one": "{{count}} running",
+    "running_other": "{{count}} running"
   }
 }

@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { StudioItem, StudioSummary } from '@/lib/api/studio';
 import { resetTauri } from '@/test/tauri';
 import { useStudioStore, withSummary } from './studio';
+import { runningJobs, useStudioJobs } from './studioJobs';
 
 const initial = useStudioStore.getState();
+const initialJobs = useStudioJobs.getState();
 
 const OLD: StudioSummary = {
   id: 'a',
@@ -42,6 +44,7 @@ function backend(onGenerate: () => unknown = () => THEORY) {
 
 beforeEach(() => {
   useStudioStore.setState(initial, true);
+  useStudioJobs.setState(initialJobs, true);
 });
 afterEach(() => {
   resetTauri();
@@ -82,7 +85,6 @@ describe('studio store', () => {
     const state = useStudioStore.getState();
     expect(state.item?.id).toBe('c');
     expect(state.items[0]?.id).toBe('c');
-    expect(state.generating).toBeNull();
   });
 
   it('sends no topic when the field is blank', async () => {
@@ -95,43 +97,59 @@ describe('studio store', () => {
     });
   });
 
-  it('treats a stopped run as a choice and a failed one as an error', async () => {
+  it('a stopped run is no error, a failed one waits in the jobs', async () => {
     backend(() => Promise.reject('cancelled'));
     await useStudioStore.getState().enter('nb');
     await useStudioStore.getState().generate('quiz', '', 5);
     expect(useStudioStore.getState().error).toBeNull();
-    expect(useStudioStore.getState().generating).toBeNull();
+    expect(useStudioJobs.getState().jobs).toEqual({});
 
     resetTauri();
     backend(() => Promise.reject('no_model'));
     await useStudioStore.getState().generate('quiz', '', 5);
-    expect(useStudioStore.getState().error).toBe('settings.ai.error.no_model');
+    expect(Object.values(useStudioJobs.getState().jobs)[0]).toMatchObject({
+      status: 'failed',
+      error: 'settings.ai.error.no_model',
+    });
   });
 
-  it('stop cancels the running request', async () => {
+  it('leaving the notebook does not cancel the run; the item is in the list on return', async () => {
     let finish: (item: StudioItem) => void = () => undefined;
     const calls = backend(() => new Promise((resolve) => (finish = resolve)));
     await useStudioStore.getState().enter('nb');
-    const run = useStudioStore.getState().generate('quiz', '', 5);
-    const requestId = useStudioStore.getState().generating?.requestId;
-    expect(requestId).toMatch(/^studio-/);
-    useStudioStore.getState().stop();
-    await Promise.resolve();
-    expect(calls.find((c) => c.cmd === 'cancel_chat')?.args).toEqual({ requestId });
+    const run = useStudioStore.getState().generate('theory', 'Limits', null);
+    useStudioStore.getState().leave();
+    expect(calls.some((c) => c.cmd === 'cancel_chat')).toBe(false);
+    expect(runningJobs(useStudioJobs.getState().jobs)).toHaveLength(1);
     finish(THEORY);
     await run;
+    // Nobody is looking: nothing opens, nothing is listed.
+    expect(useStudioStore.getState().item).toBeNull();
+    expect(useStudioStore.getState().items).toEqual([]);
+    await useStudioStore.getState().enter('nb');
+    expect(useStudioStore.getState().items.length).toBeGreaterThan(0);
   });
 
-  it('drops a result that arrives after the notebook was left', async () => {
+  it('a result for the open notebook lands in its list without opening over another item', async () => {
     let finish: (item: StudioItem) => void = () => undefined;
     backend(() => new Promise((resolve) => (finish = resolve)));
     await useStudioStore.getState().enter('nb');
     const run = useStudioStore.getState().generate('theory', 'Limits', null);
-    useStudioStore.getState().leave();
+    await useStudioStore.getState().open('a');
     finish(THEORY);
     await run;
-    expect(useStudioStore.getState().item).toBeNull();
-    expect(useStudioStore.getState().items).toEqual([]);
+    expect(useStudioStore.getState().items.map((i) => i.id)).toContain('c');
+    expect(useStudioStore.getState().item?.id).toBe('a');
+  });
+
+  it('a result for another notebook is not listed here', async () => {
+    let finish: (item: StudioItem) => void = () => undefined;
+    backend(() => new Promise((resolve) => (finish = resolve)));
+    await useStudioStore.getState().enter('one');
+    const run = useStudioJobs.getState().start('two', 'theory', 'Limits');
+    finish(THEORY);
+    await run;
+    expect(useStudioStore.getState().items.map((i) => i.id)).toEqual(['b', 'a']);
   });
 
   it('deleting the open item closes it', async () => {

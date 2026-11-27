@@ -1,12 +1,10 @@
 import { create } from 'zustand';
-import { cancelChat } from '@/lib/api/ai';
 import { notebookErrorKey } from '@/lib/api/notebooks';
 import {
   deleteStudioItem,
   keepFlashcards,
   listStudio,
   loadStudioItem,
-  studioGenerate,
   updateStudioProgress,
   type StudioItem,
   type StudioKind,
@@ -14,6 +12,7 @@ import {
   type StudioSummary,
 } from '@/lib/api/studio';
 import { useConceptsStore } from './concepts';
+import { useStudioJobs, type StudioJob } from './studioJobs';
 
 /** Newest first. */
 const byNewest = (a: StudioSummary, b: StudioSummary) => b.created.localeCompare(a.created);
@@ -23,9 +22,6 @@ export function withSummary(items: StudioSummary[], item: StudioSummary): Studio
   const { id, kind, title, created } = item;
   return [{ id, kind, title, created }, ...items.filter((i) => i.id !== id)].sort(byNewest);
 }
-
-let requestCount = 0;
-const newRequestId = () => `studio-${Date.now().toString(36)}-${++requestCount}`;
 
 interface StudioState {
   /** The notebook the studio is showing. */
@@ -39,7 +35,6 @@ interface StudioState {
   sheet: StudioKind | null;
   /** Topic the open sheet starts with. */
   sheetTopic: string;
-  generating: { kind: StudioKind; requestId: string } | null;
   /** i18n key of the last failure. */
   error: string | null;
   enter: (notebookId: string) => Promise<void>;
@@ -47,7 +42,6 @@ interface StudioState {
   setNotesOpen: (open: boolean) => void;
   setSheet: (kind: StudioKind | null, topic?: string) => void;
   generate: (kind: StudioKind, topic: string, count: number | null) => Promise<void>;
-  stop: () => void;
   open: (itemId: string) => Promise<void>;
   close: () => void;
   remove: (itemId: string) => Promise<void>;
@@ -60,6 +54,13 @@ interface StudioState {
 // Each run takes a number; what an older one brings back is dropped.
 let seq = 0;
 
+/** A finished job lands in the list of its notebook when that is the one on screen. */
+function land(job: StudioJob) {
+  if (!job.summary || useStudioStore.getState().notebookId !== job.notebookId) return;
+  const { summary } = job;
+  useStudioStore.setState((s) => ({ items: withSummary(s.items, summary) }));
+}
+
 export const useStudioStore = create<StudioState>((set, get) => ({
   notebookId: null,
   items: [],
@@ -67,7 +68,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   notesOpen: false,
   sheet: null,
   sheetTopic: '',
-  generating: null,
   error: null,
 
   enter: async (notebookId) => {
@@ -83,16 +83,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   leave: () => {
-    const { generating } = get();
+    // Generations keep running: their jobs belong to no screen.
     seq += 1;
-    if (generating) void cancelChat(generating.requestId).catch(() => undefined);
     set({
       notebookId: null,
       items: [],
       item: null,
       notesOpen: false,
       sheet: null,
-      generating: null,
       error: null,
     });
   },
@@ -102,34 +100,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setSheet: (sheet, topic = '') => set({ sheet, sheetTopic: topic }),
 
   generate: async (kind, topic, count) => {
-    const { notebookId, generating } = get();
-    if (!notebookId || generating) return;
+    const { notebookId } = get();
+    if (!notebookId) return;
     const mine = seq;
-    const requestId = newRequestId();
-    set({ generating: { kind, requestId }, sheet: null, error: null });
-    try {
-      const item = await studioGenerate({
-        notebookId,
-        kind,
-        topic: topic.trim() || null,
-        count,
-        sourceIds: null,
-        requestId,
-      });
-      if (mine !== seq) return;
-      if (item) set((s) => ({ item, notesOpen: false, items: withSummary(s.items, item) }));
-      else set({ error: 'notebooks.unavailable' });
-    } catch (error) {
-      // Stopping is a choice, not a failure.
-      if (mine === seq && error !== 'cancelled') set({ error: notebookErrorKey(error) });
-    } finally {
-      if (mine === seq) set({ generating: null });
-    }
-  },
-
-  stop: () => {
-    const { generating } = get();
-    if (generating) void cancelChat(generating.requestId).catch(() => undefined);
+    set({ sheet: null, error: null });
+    const job = await useStudioJobs.getState().start(notebookId, kind, topic, count);
+    // Show the result only to someone still looking at where it was asked for.
+    const { item, notesOpen } = get();
+    if (job?.itemId && mine === seq && !item && !notesOpen) await get().open(job.itemId);
   },
 
   open: async (itemId) => {
@@ -191,3 +169,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 }));
+
+useStudioJobs.subscribe((state, prev) => {
+  for (const job of Object.values(state.jobs)) {
+    if (job.status === 'done' && prev.jobs[job.requestId]?.status !== 'done') land(job);
+  }
+});
