@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test --trace off",
     "check": "pnpm check:case && pnpm typecheck && pnpm lint && pnpm test",
-    "check:case": "node scripts/check-case.mjs"
+    "check:case": "node scripts/check-case.mjs",
+    "screenshots": "node scripts/screenshots.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
