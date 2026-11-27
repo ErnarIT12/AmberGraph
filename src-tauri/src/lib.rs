@@ -74,6 +74,7 @@ pub fn run() {
             tutor::notebook::update_notebook,
             tutor::notebook::delete_notebook,
             tutor::chats::list_chats,
+            tutor::chats::list_recent_chats,
             tutor::chats::load_chat,
             tutor::chats::delete_chat,
             tutor::send::tutor_send,

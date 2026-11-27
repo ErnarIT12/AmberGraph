@@ -1275,6 +1275,17 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
             created,
             mode,
           }));
+        case 'list_recent_chats': {
+          const recent = notebooks.flatMap((nb) =>
+            (chatsOf[nb.id] ?? []).map(({ id, title, created, mode }) => ({
+              notebook_id: nb.id,
+              notebook_title: nb.title,
+              chat: { id, title, created, mode },
+            })),
+          );
+          recent.sort((a, b) => b.chat.created.localeCompare(a.chat.created));
+          return recent.slice(0, args.limit as number);
+        }
         case 'load_chat': {
           const chat = chatsOf[args.notebookId as string]?.find((c) => c.id === args.chatId);
           if (!chat) throw 'not_found';
