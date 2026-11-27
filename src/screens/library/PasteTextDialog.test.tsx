@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '@/i18n';
-import { MAX_PASTED_BYTES, pastedTextBytes } from '@/lib/pastedText';
+import { MAX_PASTED_BYTES, isPastedTextTooLarge, pastedTextBytes } from '@/lib/pastedText';
 import { useLibraryStore } from '@/store/library';
 import { PasteTextDialog } from './PasteTextDialog';
 
@@ -9,6 +9,16 @@ afterEach(() => vi.restoreAllMocks());
 
 const text = () => screen.getByRole('textbox', { name: 'Text' });
 const importButton = () => screen.getByRole('button', { name: 'Import' });
+
+describe('isPastedTextTooLarge', () => {
+  it('decides by length when it can and by bytes near the limit', () => {
+    expect(isPastedTextTooLarge('a'.repeat(1000))).toBe(false);
+    expect(isPastedTextTooLarge('a'.repeat(MAX_PASTED_BYTES + 1))).toBe(true);
+    expect(isPastedTextTooLarge('a'.repeat(MAX_PASTED_BYTES))).toBe(false);
+    expect(isPastedTextTooLarge('ө'.repeat(MAX_PASTED_BYTES / 2 + 1))).toBe(true);
+    expect(isPastedTextTooLarge('ө'.repeat(MAX_PASTED_BYTES / 2))).toBe(false);
+  });
+});
 
 describe('pastedTextBytes', () => {
   it('counts UTF-8 bytes, not characters', () => {

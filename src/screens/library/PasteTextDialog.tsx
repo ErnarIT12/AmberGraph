@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/Dialog';
 import { TextField } from '@/components/ui/TextField';
-import { MAX_PASTED_BYTES, pastedTextBytes } from '@/lib/pastedText';
+import { countChars, isPastedTextTooLarge } from '@/lib/pastedText';
 import { useLibraryStore } from '@/store/library';
 
 /** Sheet for saving pasted text as a source. The outcome shows on the page behind it. */
@@ -22,7 +22,7 @@ export function PasteTextDialog({ onClose }: { onClose: () => void }) {
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
   const area = useRef<HTMLTextAreaElement>(null);
-  const tooLarge = pastedTextBytes(text) > MAX_PASTED_BYTES;
+  const tooLarge = isPastedTextTooLarge(text);
   const blocked = text.trim() === '' || tooLarge || importing;
 
   // Start clean: an earlier import's result must not show inside the sheet.
@@ -97,7 +97,7 @@ export function PasteTextDialog({ onClose }: { onClose: () => void }) {
                 {message}
               </p>
               <p className="ml-auto shrink-0 text-fg-muted" aria-live="off">
-                {t('import.text.count', { count: [...text].length })}
+                {t('import.text.count', { count: countChars(text) })}
               </p>
             </div>
           </div>

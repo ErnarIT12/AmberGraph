@@ -299,10 +299,14 @@ test('the Paste text sheet closes with Esc and refuses more than 2 MB', async ({
   });
   await opener.click();
   const dialog = page.getByRole('dialog', { name: 'Paste text' });
-  // Filling 2 MB key by key is slow; set it like a paste would.
-  await dialog
-    .getByRole('textbox', { name: 'Text' })
-    .fill('ө '.repeat(710_000), { timeout: 30_000 });
+  // Set 2 MB in one input event, as a paste does; Playwright's fill is too slow for this size.
+  // The e2e tsconfig has no DOM types, so the paste runs as a script string.
+  await page.evaluate(`(() => {
+    const area = document.querySelector('[role="dialog"] textarea');
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(area, 'ө '.repeat(710000));
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
 
   await expect(dialog.getByRole('alert')).toContainText('up to 2 MB');
   await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
