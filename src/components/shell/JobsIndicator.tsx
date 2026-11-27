@@ -98,7 +98,7 @@ export function JobsIndicator() {
         </button>
       )}
       {shown && (
-        <div className="glass absolute right-0 top-full z-30 mt-2 w-80 max-w-[calc(100vw-32px)] rounded-card p-2">
+        <div className="absolute right-0 top-full z-30 mt-2 w-80 border-[0.5px] border-border bg-elevated shadow-pane max-w-[calc(100vw-32px)] rounded-card p-2">
           <p className="px-2 pb-1 pt-1 text-footnote font-medium text-fg-muted">
             {t('jobs.title')}
           </p>
