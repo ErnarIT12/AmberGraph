@@ -128,7 +128,7 @@ struct Registered<'a> {
 
 impl Drop for Registered<'_> {
     fn drop(&mut self) {
-        self.engine.inflight.lock().unwrap().remove(self.id);
+        crate::sync::lock(&self.engine.inflight).remove(self.id);
     }
 }
 
@@ -229,12 +229,12 @@ impl Engine {
     }
 
     fn read<R>(&self, f: impl FnOnce(&Settings) -> R) -> R {
-        f(&self.settings.lock().unwrap())
+        f(&crate::sync::lock(&self.settings))
     }
 
     /// Applies `f` and persists the result; the in-memory copy changes only if the write works.
     fn update<R>(&self, f: impl FnOnce(&mut Settings) -> R) -> Result<R> {
-        let mut guard = self.settings.lock().unwrap();
+        let mut guard = crate::sync::lock(&self.settings);
         let mut next = guard.clone();
         let out = f(&mut next);
         next.save(&self.dir)?;
@@ -465,7 +465,7 @@ impl Engine {
         let (p, chat) = self.resolve(request)?;
         let key = self.key(p).await?;
         let (cancel, mut cancelled) = oneshot::channel();
-        match self.inflight.lock().unwrap().entry(request_id.to_owned()) {
+        match crate::sync::lock(&self.inflight).entry(request_id.to_owned()) {
             Entry::Occupied(_) => return Err(Error::InvalidInput),
             Entry::Vacant(slot) => slot.insert(cancel),
         };
@@ -504,7 +504,7 @@ impl Engine {
         let key = self.key(p).await?;
         let id = uuid::Uuid::new_v4().to_string();
         let (cancel, cancelled) = oneshot::channel();
-        self.inflight.lock().unwrap().insert(id.clone(), cancel);
+        crate::sync::lock(&self.inflight).insert(id.clone(), cancel);
         let engine = self.clone();
         let request_id = id.clone();
         tokio::spawn(async move {
@@ -518,7 +518,7 @@ impl Engine {
                 },
                 _ = cancelled => ChatEvent::Done { usage: None, stop_reason: StopReason::Cancelled },
             };
-            engine.inflight.lock().unwrap().remove(&request_id);
+            crate::sync::lock(&engine.inflight).remove(&request_id);
             emit(last);
         });
         Ok(id)
@@ -526,7 +526,7 @@ impl Engine {
 
     /// Cancelling an unknown or finished request is not an error.
     pub fn cancel(&self, request_id: &str) {
-        if let Some(cancel) = self.inflight.lock().unwrap().remove(request_id) {
+        if let Some(cancel) = crate::sync::lock(&self.inflight).remove(request_id) {
             let _ = cancel.send(());
         }
     }

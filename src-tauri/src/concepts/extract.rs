@@ -360,12 +360,12 @@ struct Registration(Uuid);
 
 impl Drop for Registration {
     fn drop(&mut self) {
-        ACTIVE.lock().unwrap().retain(|a| a.document != self.0);
+        crate::sync::lock(&ACTIVE).retain(|a| a.document != self.0);
     }
 }
 
 fn register(document: Uuid, request_id: &str) -> Result<(Registration, Arc<Notify>)> {
-    let mut active = ACTIVE.lock().unwrap();
+    let mut active = crate::sync::lock(&ACTIVE);
     if active.iter().any(|a| a.document == document) {
         return Err(ConceptError::Busy.into());
     }
@@ -380,14 +380,12 @@ fn register(document: Uuid, request_id: &str) -> Result<(Registration, Arc<Notif
 
 /// Whether an extraction of this note is running.
 pub(super) fn is_running(note: Uuid) -> bool {
-    ACTIVE.lock().unwrap().iter().any(|a| a.document == note)
+    crate::sync::lock(&ACTIVE).iter().any(|a| a.document == note)
 }
 
 /// Ends the request being run and every later one. Unknown ids are ignored.
 pub(super) fn cancel(request_id: &str) {
-    for run in ACTIVE
-        .lock()
-        .unwrap()
+    for run in crate::sync::lock(&ACTIVE)
         .iter()
         .filter(|a| a.request_id == request_id)
     {

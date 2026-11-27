@@ -72,21 +72,19 @@ impl MemoryKeys {
 impl KeyStore for MemoryKeys {
     fn get(&self, provider: &str) -> Result<Option<String>> {
         self.check()?;
-        Ok(self.keys.lock().unwrap().get(provider).cloned())
+        Ok(crate::sync::lock(&self.keys).get(provider).cloned())
     }
 
     fn set(&self, provider: &str, key: &str) -> Result<()> {
         self.check()?;
-        self.keys
-            .lock()
-            .unwrap()
+        crate::sync::lock(&self.keys)
             .insert(provider.to_owned(), key.to_owned());
         Ok(())
     }
 
     fn delete(&self, provider: &str) -> Result<()> {
         self.check()?;
-        self.keys.lock().unwrap().remove(provider);
+        crate::sync::lock(&self.keys).remove(provider);
         Ok(())
     }
 }

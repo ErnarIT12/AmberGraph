@@ -3,6 +3,7 @@ mod concepts;
 mod library;
 mod mdfile;
 mod scheduler;
+mod sync;
 mod tutor;
 use serde::Serialize;
 
