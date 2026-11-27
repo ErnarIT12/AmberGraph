@@ -1,6 +1,6 @@
 //! Tests for the tutor's request and for reading its answer.
-use super::chats::{Role, Turn};
-use super::prompt::{cite, merge_preferences, messages, number, Found, Preferences, SYSTEM};
+use super::chats::{Mode, Role, Turn};
+use super::prompt::{cite, merge_preferences, messages, number, system, Found, Preferences};
 use super::Notebook;
 use crate::ai::{Message, Role as AiRole};
 use uuid::Uuid;
@@ -42,9 +42,24 @@ fn texts(messages: &[Message]) -> Vec<&str> {
 }
 
 #[test]
-fn the_system_prompt_is_the_teacher_file() {
-    assert_eq!(SYSTEM, include_str!("teacher.md"));
-    assert!(SYSTEM.starts_with("You are Amber"));
+fn the_system_prompt_is_grounding_plus_the_mode() {
+    let grounding = include_str!("grounding.md");
+    let tutor = system(Mode::Tutor);
+    assert_eq!(
+        tutor,
+        format!("{grounding}\n\n{}", include_str!("teacher.md"))
+    );
+    assert!(tutor.starts_with("You are Amber"));
+    assert!(tutor.contains("<progress>") && tutor.contains("# How you teach"));
+    let reference = system(Mode::Reference);
+    assert_eq!(
+        reference,
+        format!("{grounding}\n\n{}", include_str!("reference.md"))
+    );
+    assert!(reference.contains("# Reference mode") && !reference.contains("# How you teach"));
+    for text in [&tutor, &reference] {
+        assert!(text.contains("# Grounding") && text.contains("# Language"));
+    }
 }
 
 #[test]

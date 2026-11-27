@@ -3,7 +3,7 @@
 //! The library lock is held by `prepare` (retrieval) and by `finish` (file writes) only;
 //! the model call in between runs without it.
 
-use super::chats::{self, ChatSummary, Role, Source, Turn};
+use super::chats::{self, ChatSummary, Mode, Role, Source, Turn};
 use super::notebook::{self, vault_of};
 use super::prompt::{self, Preferences};
 use super::{calendar, Error, NotebookPatch, Result, TutorError};
@@ -44,6 +44,7 @@ pub enum TutorEvent {
 pub(super) struct Prepared {
     notebook: Uuid,
     chat: Option<String>,
+    mode: Mode,
     message: String,
     sources: Vec<Source>,
     messages: Vec<Message>,
@@ -68,6 +69,7 @@ pub(super) fn prepare(
     chat_id: Option<&str>,
     message: &str,
     source_ids: Option<&[Uuid]>,
+    mode: Option<Mode>,
 ) -> Result<Prepared> {
     let message = message.trim();
     if message.is_empty() || message.chars().count() > MAX_MESSAGE {
@@ -75,10 +77,13 @@ pub(super) fn prepare(
     }
     let vault = vault_of(lib)?;
     let notebook = notebook::find(&vault, notebook_id)?.notebook;
-    let history = match chat_id {
-        Some(id) => chats::load(&vault, notebook_id, id)?.turns,
-        None => vec![],
-    };
+    let chat = chat_id
+        .map(|id| chats::load(&vault, notebook_id, id))
+        .transpose()?;
+    let mode = mode
+        .or(chat.as_ref().map(|c| c.summary.mode))
+        .unwrap_or_default();
+    let history = chat.map_or_else(Vec::new, |c| c.turns);
     let previous = history.iter().rev().find(|t| t.role == Role::User);
     let query = format!(
         "{}\n{}",
@@ -95,6 +100,7 @@ pub(super) fn prepare(
     Ok(Prepared {
         notebook: notebook_id,
         chat: chat_id.map(str::to_owned),
+        mode,
         message: message.to_owned(),
         sources: cited.into_iter().map(|c| c.source).collect(),
         messages,
@@ -115,7 +121,7 @@ async fn ask(
         provider: None,
         model: None,
         messages: prepared.messages.clone(),
-        system: Some(prompt::SYSTEM.to_owned()),
+        system: Some(prompt::system(prepared.mode)),
     };
     let (mut filter, mut text) = (Preferences::default(), String::new());
     let mut show = |visible: String| {
@@ -199,7 +205,13 @@ pub(super) fn finish(lib: &Library, prepared: Prepared, outcome: Outcome) -> Res
             sources: cited,
         },
     ];
-    let summary = chats::append(&vault, prepared.notebook, prepared.chat.as_deref(), turns)?;
+    let summary = chats::append(
+        &vault,
+        prepared.notebook,
+        prepared.chat.as_deref(),
+        turns,
+        prepared.mode,
+    )?;
     if !outcome.preferences.is_empty() {
         let known = notebook::find(&vault, prepared.notebook)?
             .notebook
@@ -228,6 +240,7 @@ pub async fn tutor_send(
     chat_id: Option<String>,
     message: String,
     source_ids: Option<Vec<Uuid>>,
+    mode: Option<Mode>,
     request_id: String,
     on_event: Channel<TutorEvent>,
 ) -> Result<ChatSummary> {
@@ -241,6 +254,7 @@ pub async fn tutor_send(
             chat_id.as_deref(),
             &message,
             source_ids.as_deref(),
+            mode,
         ))
     })
     .await??;

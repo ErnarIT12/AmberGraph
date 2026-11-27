@@ -1,6 +1,7 @@
 //! The tutor end to end: a real vault and index, the mock model server, files on disk.
-use super::chats::{self, ChatSummary, Role};
+use super::chats::{self, ChatSummary, Mode, Role};
 use super::notebook::{self, update};
+use super::prompt::system;
 use super::send::{finish, prepare, send, TutorEvent};
 use super::{Error, NotebookPatch, TutorError};
 use crate::ai::{
@@ -100,7 +101,7 @@ impl World {
         message: &str,
         request_id: &str,
     ) -> (super::Result<ChatSummary>, Vec<TutorEvent>) {
-        self.say_with(notebook, chat, message, request_id, None)
+        self.say_with(notebook, chat, message, request_id, None, None)
             .await
     }
 
@@ -111,9 +112,10 @@ impl World {
         message: &str,
         request_id: &str,
         source_ids: Option<&[Uuid]>,
+        mode: Option<Mode>,
     ) -> (super::Result<ChatSummary>, Vec<TutorEvent>) {
         let events = Mutex::new(Vec::new());
-        let prepared = match prepare(&self.lib, notebook, chat, message, source_ids) {
+        let prepared = match prepare(&self.lib, notebook, chat, message, source_ids, mode) {
             Ok(prepared) => prepared,
             Err(e) => return (Err(e), vec![]),
         };
@@ -192,10 +194,7 @@ async fn a_message_is_answered_from_the_sources_streamed_and_saved() {
 
     // What the model was sent.
     let request = w.request(0);
-    assert_eq!(
-        request[0],
-        ("system".into(), include_str!("teacher.md").into())
-    );
+    assert_eq!(request[0], ("system".into(), system(Mode::Tutor)));
     let context = &request[1].1;
     assert!(context.contains("Goal: End-term exam"), "{context}");
     assert!(context.contains("Exam date: 2026-12-15"), "{context}");
@@ -459,15 +458,48 @@ async fn source_ids_narrow_the_search_and_must_belong_to_the_notebook() {
         if items.iter().all(|s| s.document_id != w.history_doc)));
     // Chosen explicitly, it is searched.
     let (_, events) = w
-        .say_with(w.calc, None, silk, "r2", Some(&[w.history_doc]))
+        .say_with(w.calc, None, silk, "r2", Some(&[w.history_doc]), None)
         .await;
     assert!(matches!(&events[0], TutorEvent::Sources { items } if items.len() == 1));
     // An empty choice searches nothing.
-    let (_, events) = w.say_with(w.calc, None, silk, "r3", Some(&[])).await;
+    let (_, events) = w.say_with(w.calc, None, silk, "r3", Some(&[]), None).await;
     assert_eq!(events[0], TutorEvent::Sources { items: vec![] });
     // A document outside the notebook is refused.
     let (result, _) = w
-        .say_with(w.calc, None, silk, "r4", Some(&[Uuid::new_v4()]))
+        .say_with(w.calc, None, silk, "r4", Some(&[Uuid::new_v4()]), None)
         .await;
     assert_eq!(result.unwrap_err(), Error::Tutor(TutorError::InvalidInput));
+}
+
+#[tokio::test]
+async fn the_mode_picks_the_prompt_and_sticks_to_the_chat() {
+    let w = world(streaming(&ANSWER), true).await;
+    let ask = |chat: Option<String>, id: &'static str, mode| {
+        let w = &w;
+        async move {
+            w.say_with(
+                w.calc,
+                chat.as_deref(),
+                "What is a derivative?",
+                id,
+                None,
+                mode,
+            )
+            .await
+            .0
+            .unwrap()
+        }
+    };
+    let first = ask(None, "r1", Some(Mode::Reference)).await;
+    assert_eq!(first.mode, Mode::Reference);
+    assert_eq!(w.request(0)[0].1, system(Mode::Reference));
+    // No mode given: the chat's own.
+    let again = ask(Some(first.id.clone()), "r2", None).await;
+    assert_eq!(again.mode, Mode::Reference);
+    assert_eq!(w.request(1)[0].1, system(Mode::Reference));
+    // An explicit mode switches it and is remembered.
+    let third = ask(Some(first.id.clone()), "r3", Some(Mode::Tutor)).await;
+    assert_eq!(third.mode, Mode::Tutor);
+    assert_eq!(w.request(2)[0].1, system(Mode::Tutor));
+    assert_eq!(chats::list(&w.vault, w.calc).unwrap()[0].mode, Mode::Tutor);
 }
