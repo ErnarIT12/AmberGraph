@@ -194,7 +194,7 @@
       "invalid_query": "This search can’t be run. Try different words.",
       "worker": "A background task stopped unexpectedly.",
       "unknown": "Something went wrong.",
-      "invalid_document": "The Word or PowerPoint file couldn’t be read. It may be damaged.",
+      "invalid_document": "This document is damaged or not supported.",
       "invalid_url": "This address can’t be used. Only public http and https links work.",
       "fetch": "The page couldn’t be downloaded. Check the address and your connection."
     }
