@@ -10,7 +10,7 @@ Releases are built by `.github/workflows/release.yml` and published as a GitHub 
 4. The workflow builds Linux (deb, AppImage, rpm), Windows (msi, NSIS) and macOS (aarch64 and x86_64 dmg/app) and attaches them to a draft release.
 5. Review the draft, test an installer, then publish.
 
-`workflow_dispatch` also works for a dry run, but the tag name then comes from the selected branch, so prefer tags.
+The workflow first checks that the tag (without `v`) equals the version in `tauri.conf.json`, `package.json` and `Cargo.toml`, and fails on mismatch. It then creates one draft pre-release that all platform jobs upload to.
 
 ## Unsigned builds
 
