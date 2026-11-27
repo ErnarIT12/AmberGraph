@@ -1,7 +1,7 @@
 //! Excel workbooks to one Markdown table per sheet.
 use super::epub::resolve;
 use super::office::{walk, Item, Package};
-use super::table::{render, MAX_COLUMNS};
+use super::table::{push_capped, render, MAX_COLUMNS, MAX_ROWS};
 use super::{Error, Result};
 use std::collections::HashMap;
 
@@ -48,7 +48,8 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
         let Some(xml) = package.read(&path)? else {
             continue;
         };
-        let table = render(&sheet_rows(&xml, &shared)?, 0);
+        let (rows, extra) = sheet_rows(&xml, &shared)?;
+        let table = render(&rows, extra);
         if !table.is_empty() {
             out.push(format!("## {}\n\n{table}", name.trim()));
         }
@@ -79,7 +80,7 @@ fn shared_strings(xml: &str) -> Result<Vec<String>> {
             }
             _ => (),
         },
-        Item::Text(text) if in_t => current.push_str(&text),
+        Item::Text(text) if in_t => push_capped(&mut current, &text),
         Item::Text(_) => (),
     })?;
     if too_many {
@@ -107,8 +108,10 @@ fn cell_ref(r: &str) -> Option<(usize, usize)> {
     Some((column_index(&r[..split])?, row))
 }
 
-/// Non-empty rows in file order, every value at the position its reference gives.
-fn sheet_rows(xml: &str, shared: &[String]) -> Result<Vec<Vec<String>>> {
+/// Non-empty rows in file order, every value at the position its reference gives. Only the
+/// first `MAX_ROWS` are kept; the second value counts the rest.
+fn sheet_rows(xml: &str, shared: &[String]) -> Result<(Vec<Vec<String>>, usize)> {
+    let mut extra = 0;
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut row: Vec<String> = Vec::new();
     let (mut next_col, mut kind) = (0usize, String::new());
@@ -134,8 +137,8 @@ fn sheet_rows(xml: &str, shared: &[String]) -> Result<Vec<Vec<String>>> {
             "t" => in_t = in_is && phonetic == 0,
             _ => (),
         },
-        Item::Text(text) if in_v => value.push_str(&text),
-        Item::Text(text) if in_t => inline.push_str(&text),
+        Item::Text(text) if in_v => push_capped(&mut value, &text),
+        Item::Text(text) if in_t => push_capped(&mut inline, &text),
         Item::Text(_) => (),
         Item::End(name) => match name.as_str() {
             "v" => in_v = false,
@@ -162,11 +165,18 @@ fn sheet_rows(xml: &str, shared: &[String]) -> Result<Vec<Vec<String>>> {
                     row[col] = text;
                 }
             }
-            "row" if !row.is_empty() => rows.push(std::mem::take(&mut row)),
+            "row" if !row.is_empty() => {
+                let done = std::mem::take(&mut row);
+                if rows.len() < MAX_ROWS {
+                    rows.push(done);
+                } else {
+                    extra += 1;
+                }
+            }
             _ => (),
         },
     })?;
-    Ok(rows)
+    Ok((rows, extra))
 }
 
 #[cfg(test)]
@@ -211,6 +221,21 @@ mod tests {
             md,
             "## Оценки\n\n| Имя |  | Балл |  |\n| --- | --- | --- | --- |\n| Анна |  | 4.5 | TRUE |\n|  | вставка | fx |  |\n\n## Data\n\n| 1 | x\\|y |\n| --- | --- |"
         );
+    }
+
+    #[test]
+    fn memory_stays_bounded() {
+        let big = "я".repeat(5000);
+        let sst = format!("<sst><si><r><t>{big}</t></r><r><t>{big}</t></r></si></sst>");
+        assert_eq!(shared_strings(&sst).unwrap()[0].chars().count(), 201);
+        let rows: String = (1..=MAX_ROWS + 3)
+            .map(|i| format!("<row r=\"{i}\"><c r=\"A{i}\"><v>{i}</v></c></row>"))
+            .collect();
+        let (kept, extra) = sheet_rows(&format!("<sheetData>{rows}</sheetData>"), &[]).unwrap();
+        assert_eq!((kept.len(), extra), (MAX_ROWS, 3));
+        let inline = format!("<c r=\"A1\" t=\"inlineStr\"><is><t>{big}</t></is></c>");
+        let (kept, _) = sheet_rows(&format!("<row>{inline}</row>"), &[]).unwrap();
+        assert_eq!(kept[0][0].chars().count(), 201);
     }
 
     #[test]
