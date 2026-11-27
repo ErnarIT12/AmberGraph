@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import '@/i18n';
@@ -82,5 +82,25 @@ describe('Markdown', () => {
   it('hides the tutor memory note', () => {
     show('Good.\n<preference>likes examples</preference>');
     expect(screen.queryByText(/likes examples/)).toBeNull();
+  });
+
+  it('typesets formulas with KaTeX and keeps the source out of view', async () => {
+    const { container } = show('Let $x^2$ be.\n\n$$\\frac{a}{b}$$');
+    await waitFor(() => expect(container.querySelectorAll('.katex')).toHaveLength(2));
+    expect(container.querySelector('.katex-display')).not.toBeNull();
+    expect(container).not.toHaveTextContent('$$');
+  });
+
+  it('shows the source of a formula KaTeX rejects', async () => {
+    await import('@/lib/katexRender');
+    const { container } = show('Bad $\\notacommand{x}$ here');
+    await waitFor(() => expect(container.querySelector('code')).not.toBeNull());
+    expect(container.querySelector('.katex')).toBeNull();
+  });
+
+  it('does not run HTML inside a formula', async () => {
+    const { container } = show('$\\text{<img src=x onerror=alert(1)>}$');
+    await waitFor(() => expect(container.querySelector('.katex')).not.toBeNull());
+    expect(container.querySelector('img')).toBeNull();
   });
 });

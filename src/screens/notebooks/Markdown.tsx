@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import type { Source } from '@/lib/api/notebooks';
 import { cn } from '@/lib/cn';
 import { CitationChip } from './CitationChip';
+import { MathBlock, MathSpan } from './Math';
 import { parseMarkdown, stripPreferences, type Inline } from './parseMarkdown';
 
 function renderInline(nodes: Inline[], sources: Source[]): ReactNode[] {
@@ -25,7 +26,7 @@ function renderInline(nodes: Inline[], sources: Source[]): ReactNode[] {
           </code>
         );
       case 'math':
-        return <code key={index}>{node.text}</code>;
+        return <MathSpan key={index} tex={node.text} />;
       case 'cite':
         return (
           <Fragment key={index}>
@@ -94,7 +95,7 @@ export function Markdown({
               </pre>
             );
           case 'math':
-            return <pre key={index}>{block.text}</pre>;
+            return <MathBlock key={index} tex={block.text} />;
           case 'table':
             return null;
           case 'list': {
