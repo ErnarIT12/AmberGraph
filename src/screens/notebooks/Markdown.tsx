@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import type { Source } from '@/lib/api/notebooks';
 import { cn } from '@/lib/cn';
 import { CitationChip } from './CitationChip';
+import { CodeBlock } from './CodeBlock';
 import { MathBlock, MathSpan } from './Math';
 import { parseMarkdown, stripPreferences, type Inline } from './parseMarkdown';
 
@@ -21,7 +22,10 @@ function renderInline(nodes: Inline[], sources: Source[]): ReactNode[] {
         return <em key={index}>{renderInline(node.children, sources)}</em>;
       case 'code':
         return (
-          <code key={index} className="rounded-thumb bg-control px-1 font-mono text-callout">
+          <code
+            key={index}
+            className="rounded-thumb border-[0.5px] border-border-subtle bg-control px-1.5 py-0.5 font-mono text-callout"
+          >
             {node.text}
           </code>
         );
@@ -86,18 +90,45 @@ export function Markdown({
               </blockquote>
             );
           case 'code':
-            return (
-              <pre
-                key={index}
-                className="mt-3 overflow-x-auto rounded-control bg-control p-3 font-mono text-callout first:mt-0"
-              >
-                <code>{block.text}</code>
-              </pre>
-            );
+            return <CodeBlock key={index} text={block.text} lang={block.lang} />;
           case 'math':
             return <MathBlock key={index} tex={block.text} />;
           case 'table':
-            return null;
+            return (
+              <div key={index} className="mt-3 overflow-x-auto first:mt-0">
+                <table className="w-full border-collapse text-left text-callout">
+                  <thead className="bg-control">
+                    <tr>
+                      {block.header.map((cell, c) => (
+                        <th
+                          key={c}
+                          scope="col"
+                          style={{ textAlign: block.align[c] ?? undefined }}
+                          className="border-[0.5px] border-border px-3 py-1.5 font-semibold"
+                        >
+                          {renderInline(cell, sources)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {block.rows.map((row, r) => (
+                      <tr key={r} className="even:bg-hover">
+                        {row.map((cell, c) => (
+                          <td
+                            key={c}
+                            style={{ textAlign: block.align[c] ?? undefined }}
+                            className="border-[0.5px] border-border px-3 py-1.5 align-top"
+                          >
+                            {renderInline(cell, sources)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
           case 'list': {
             const List = block.ordered ? 'ol' : 'ul';
             return (
