@@ -59,7 +59,7 @@ White and yellow: a quiet white canvas with one confident amber-yellow accent. T
 | `--bg-panel` | `#ffffff` | `#1c1e22` | content pane, settings list |
 | `--bg-grouped` | `#f7f7f5` | `#131416` | pane behind cards |
 | `--bg-elevated` | `#ffffff` | `#23262b` | cards, tooltips |
-| `--btn-bg` / `-hover` / `-active` | `#fff` / `#f7f7f5` / `#efefea` | `#23262b` / `#2a2d34` / `#32363e` | bordered buttons and fields |
+| `--btn-bg` / `-hover` / `-active` | `#fff` / `#f7f7f5` / `#efefea` | `#2c2f36` / `#343841` / `#3c404a` | bordered buttons and fields |
 | `--bg-hover` / `--bg-active` / `--bg-control` | ink .05 / .08 / .06 | white .06 / .10 / .08 | hover, selected, segmented track |
 | `--border-subtle` / `--border` / `--border-strong` | `#efefea` / `#e9e9e4` / `#d2d2cb` | `#22252a` / `#2a2d34` / `#3d414a` | hairlines / controls / dashed zones |
 | `--fg` | `#18181b` | `#f4f4f5` | primary text |
