@@ -16,8 +16,8 @@ Non-goals now: Google Drive or other cloud imports, audio overviews, collaborati
 
 `<vault>/Notebooks/<title>/`:
 
-- `notebook.md`: frontmatter `id`, `title`, `goal` (free text), `exam_date` (optional), `sources` (library document ids), `preferences` (what the tutor learned about how the user likes to study, written by the tutor and editable); body = notes.
-- `chats/<date>-<id>.md`: one chat per file, turns as `## You` / `## Tutor` sections with citations kept as `[n]` plus a sources list at the end.
+- `notebook.md`: frontmatter `id`, `title`, `goal` (free text), `exam_date` (optional), `sources` (library document ids), `excluded_sources` (sources the tutor and studio skip by default; a subset of `sources`), `preferences` (what the tutor learned about how the user likes to study, written by the tutor and editable); body = notes.
+- `chats/<date>-<id>.md`: one chat per file (frontmatter `mode`: `tutor` or `reference`), turns as `## You` / `## Tutor` sections with citations kept as `[n]` plus a sources list at the end.
 - `studio/<kind>-<YYYY-MM-DD>-<8 hex>.md`: generated items (quiz, flashcards, mind map as a Markdown outline, plan, theory). Cards the user keeps become concepts (FSRS cards), so the existing review session schedules them.
 
 All plain Markdown, readable in Obsidian. The library index (SQLite) stays disposable.
@@ -31,13 +31,16 @@ All plain Markdown, readable in Obsidian. The library index (SQLite) stays dispo
 
 ## Tutor chat
 
-System instructions live in `src-tauri/src/tutor/teacher.md` (compiled in, readable and editable in the repo). They make the model act as a patient teacher:
+System instructions are compiled in from `src-tauri/src/tutor/`: `grounding.md` (shared: what the tutor knows, citations, the `<progress>` block, preference lines, language) followed by the mode's file. **Tutor mode** (`teacher.md`, default) makes the model act as a patient teacher:
 
 - Ground answers in the retrieved passages and cite them `[n]`; say plainly when something is not in the materials and mark such explanations as general knowledge.
 - Teach, don't just answer: check what the student already knows, explain with associations and examples, end with a short question that checks understanding.
 - On a goal (exam, date, syllabus): list the topics the materials and requirements imply, propose a plan by days to the date, and offer to create it in the studio.
 - Learn how the student likes to study (pace, session length, examples vs theory, language) by asking briefly, and remember it in `preferences`.
 - Answer in the student's language (EN/RU/KK).
+- Use the `<progress>` block: skip re-teaching solid concepts, weave in shaky ones, check new prerequisites first.
+
+**Reference mode** (`reference.md`) answers directly: the answer first, structured for scanning (lists, tables, steps), every claim cited `[n]`, differing sources shown side by side, no check questions. The mode is chosen per message and stored in the chat; a message without one keeps the chat's mode (`tutor` for a new or old chat).
 
 The chat streams through the existing AI engine with the user's default model; the UI shows which provider receives the passages.
 
@@ -50,20 +53,23 @@ type Notebook = {
   id: string; title: string; goal: string;
   exam_date: string | null;        // YYYY-MM-DD
   sources: string[];               // library document ids, at most 500
+  excluded_sources: string[];      // subset of sources skipped by default; default []
   preferences: string[];           // at most 20, 300 characters each
   notes: string;                   // body of notebook.md
   path: string;                    // "Notebooks/<folder>"
 };
 type NotebookPatch = {             // absent = unchanged; exam_date: null clears
   title?: string; goal?: string; exam_date?: string | null;
-  sources?: string[]; preferences?: string[]; notes?: string;
+  sources?: string[]; excluded_sources?: string[]; preferences?: string[]; notes?: string;
 };
+// excluded_sources must all be in sources (invalid_input); changing sources drops the excluded ids it no longer has.
+type Mode = "tutor" | "reference";
 type Source = {                    // a passage a tutor answer cites as [n]
   n: number; document_id: string; title: string; quote: string;  // quote <= 300 chars
   start_utf16: number; end_utf16: number;                        // offsets in read_note text
 };
 type Turn = { role: "user" | "tutor"; text: string; sources: Source[] };
-type ChatSummary = { id: string; title: string; created: string };  // id: 8 hex digits; created: ISO UTC
+type ChatSummary = { id: string; title: string; created: string; mode: Mode };  // id: 8 hex digits; created: ISO UTC
 type Chat = ChatSummary & { turns: Turn[] };
 type TutorEvent =
   | { type: "sources"; items: Source[] }          // first, all retrieved passages
@@ -80,11 +86,13 @@ invoke<void>("delete_notebook", { id, force? })          // has_chats unless for
 invoke<ChatSummary[]>("list_chats", { notebookId })      // newest first
 invoke<Chat>("load_chat", { notebookId, chatId })
 invoke<void>("delete_chat", { notebookId, chatId })
-invoke<ChatSummary>("tutor_send", { notebookId, chatId: string | null, message, requestId, onEvent })
+invoke<ChatSummary>("tutor_send", { notebookId, chatId: string | null, message,
+  sourceIds: string[] | null, mode: Mode | null, requestId, onEvent })
 invoke<void>("cancel_chat", { requestId })               // existing AI command
 ```
 
-- `tutor_send` creates the chat when `chatId` is null. It searches the notebook's sources (the message plus the previous student message, 10 passages), sends `teacher.md`, a context message (date, goal, exam date, preferences, numbered passages) and the last 12 turns, and streams the answer. A turn longer than 4,000 characters is cut; a message is at most 8,000 characters.
+- `tutor_send` creates the chat when `chatId` is null. `sourceIds` null searches the notebook's sources minus `excluded_sources`; a list must be a subset of the notebook's sources (`invalid_input`), and an empty set skips retrieval. `mode` null keeps the chat's mode, else `tutor`; the mode used is saved in the chat. It searches with a query of the message, the previous student message (500 bytes) and the tutor's last answer (600 bytes) so that "explain the second point" finds what the answer mentioned (10 passages), sends the system prompt of the mode, a context message (date, goal, exam date, preferences, the `<progress>` block, numbered passages) and the last 12 turns, and streams the answer. A turn longer than 4,000 characters is cut; a message is at most 8,000 characters.
+- `<progress>` lists up to 40 concepts (2,000 characters) anchored in the active sources with the student's memory of each, from FSRS: `solid` (retrievability >= 0.85), `shaky` (reviewed and either < 0.70 or due), `learning`, `new`. Order: concepts anchored in the retrieved chunks, then in the retrieved documents, then their prerequisites (`new (prerequisite of X)`), then shaky ones, then the rest. The block is omitted when there are no concepts or the scheduler cannot be read.
 - `<preference>…</preference>` is removed from the stream and the saved answer; new preferences are added to the notebook (deduped, at most 20).
 - The saved tutor turn keeps only the sources its text cites. After `cancel_chat` the partial answer is saved and `done` has `stop_reason: "cancelled"`; a cancel before the first word saves nothing and the command rejects with `cancelled`.
 - A failure after streaming has begun sends `error` and rejects with the same code; failures before that (bad input, unknown notebook or chat) only reject.
@@ -125,7 +133,8 @@ type Checked = { correct: boolean; feedback: string };
 ```
 
 ```ts
-invoke<StudioItem>("studio_generate", { notebookId, kind, topic?: string, count?: number, requestId })
+invoke<StudioItem>("studio_generate", { notebookId, kind, topic?: string, count?: number,
+  sourceIds: string[] | null, requestId })
 invoke<StudioSummary[]>("list_studio", { notebookId })          // newest first
 invoke<StudioItem>("load_studio_item", { notebookId, itemId })
 invoke<void>("delete_studio_item", { notebookId, itemId })
@@ -134,7 +143,7 @@ invoke<Concept[]>("keep_flashcards", { notebookId, itemId, indexes: number[] })
 invoke<Checked>("check_quiz_answer", { notebookId, itemId, index, answer })
 ```
 
-- `studio_generate` uses the user's default model and saves the item. `topic` is at most 300 characters and required for `theory` (`invalid_input` otherwise); `count` applies to `quiz` and `flashcards` and is `invalid_input` outside its range. With a topic it searches the notebook's sources for it (12 passages); without one it mixes the best passages for the goal and for three queries made of the source titles, falling back to the openings of the sources when nothing matches, and cuts them at about 12,000 characters. With nothing to build on it rejects with `no_passages`. The passages are numbered `[n]` as in `tutor_send` and kept in `sources`. An answer that cannot be read after one retry rejects with `unreadable_answer`; `cancel_chat(requestId)` stops it (`cancelled`, nothing saved). The library lock is held only while searching and writing, never during the model call.
+- `studio_generate` uses the user's default model and saves the item. `sourceIds` works as in `tutor_send` (null: sources minus `excluded_sources`; an empty set gives `no_passages`). `topic` is at most 300 characters and required for `theory` (`invalid_input` otherwise); `count` applies to `quiz` and `flashcards` and is `invalid_input` outside its range. With a topic it searches the notebook's sources for it (12 passages); without one it mixes the best passages for the goal and for three queries made of the source titles, falling back to the openings of the sources when nothing matches, and cuts them at about 12,000 characters. With nothing to build on it rejects with `no_passages`. The passages are numbered `[n]` as in `tutor_send` and kept in `sources`. An answer that cannot be read after one retry rejects with `unreadable_answer`; `cancel_chat(requestId)` stops it (`cancelled`, nothing saved). The library lock is held only while searching and writing, never during the model call.
 - The title is the mind map's root, the theory's title, or the topic (the notebook's title without one).
 - `plan` covers today to `exam_date`; the last two days are review. It follows the notebook's preferences.
 - `keep_flashcards` creates concepts (title = front, at most 120 characters; definition = back; anchors = the passages the card cites, in the passages' own notes) or adds anchors to a concept with that title. Cards without a citation are skipped; the cards that became concepts are added to `progress.kept` (sorted indexes). An index outside the cards is `invalid_input`; `busy` when a source is being extracted.
