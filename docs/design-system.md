@@ -12,7 +12,7 @@ Source of truth for UI decisions. Tokens live in `src/styles/tokens.css` as CSS 
 - **Glass is for the navigation layer only:** sidebar, toolbar items, popovers, sheets, palette, graph overlays. The content pane is solid.
 - **Amber is a sparing accent:** the primary button, the selected sidebar row's icon, focus rings, progress, the memory scale. Never a large fill.
 - **One grid, one left edge.** Title, groups, lists and tables of a page all start on the page gutter.
-- **Light is first-class.** Dark follows macOS dark. Default appearance is Auto.
+- **Light is first-class.** Dark follows macOS dark. New installs default to Light; Auto is available.
 
 ## Grid and layout
 
@@ -21,7 +21,7 @@ Source of truth for UI decisions. Tokens live in `src/styles/tokens.css` as CSS 
 | Token | Value | Use |
 |---|---|---|
 | `--gutter` | 32 | left and right edge of every page; also title position in the toolbar |
-| `--row-h` | 44 | form and list rows (sidebar rows 30, palette rows 36) |
+| `--row-h` | 48 | form and list rows (sidebar rows 30, palette rows 36) |
 | section spacing | 32 | between groups and sections (`gap-8`, header `mb-8`) |
 | group padding | 16 | inside a group row; onboarding and empty cards 24 |
 | `--content-w` / `--wide-w` / `--form-w` | 760 / 960 / 640 | Today and Review / Library / Settings detail |
@@ -49,31 +49,36 @@ Source of truth for UI decisions. Tokens live in `src/styles/tokens.css` as CSS 
 
 ## Colour
 
-Theme switching: `data-theme="light" | "dark"` on `<html>`; Auto follows `prefers-color-scheme`. Any element may set `data-theme` to preview the other theme.
+White and yellow: a quiet white canvas with one confident amber-yellow accent. Theme switching: `data-theme="light" | "dark"` on `<html>`; new installs default to light, Auto follows `prefers-color-scheme`. Any element may set `data-theme` to preview the other theme. No brown or warm tints in neutrals, shadows or glass.
+
+**Contrast rule: yellow is for fills, borders and icons. Text in accent colour (links, selected labels) uses the darker amber `--accent-text`.** `pnpm check:contrast` asserts the key pairs (text 4.5:1, faint text and focus ring 3:1) from `tokens.css`.
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `--bg-panel` | `#ffffff` | `#1e1e20` | content pane (Library, Review, Graph), settings list |
-| `--bg-grouped` | `#f2f2f7` | `#161618` | pane behind cards (Today, Settings detail) |
-| `--bg-elevated` | `#ffffff` | `#2a2a2d` | group and card surface, tooltips |
-| `--btn-bg` / `-hover` / `-active` | `#fff` / `#f6f6f8` / `#ebebef` | white at .10 / .15 / .20 | bordered buttons and fields |
-| `--bg-hover` / `--bg-active` / `--bg-control` | black .05 / .08 / .06 | white .06 / .10 / .08 | hover, selected, pressed; segmented track |
-| `--border-subtle` / `--border` / `--border-strong` | black .09 / .13 / .22 | white .09 / .14 / .24 | hairlines / control outlines / dashed zones |
-| `--fg` | `#1d1d1f` | `#f5f5f7` | primary text, full strength |
-| `--fg-muted` | black-ish at .74 | white-ish at .66 | supporting lines only (4.5:1) |
-| `--fg-faint` | black-ish at .42 | white-ish at .38 | placeholders, chevrons |
-| `--accent` / `-hover` / `-strong` | `#ffb000` / `#ffbb26` / `#f29a00` | same | prominent fill, progress |
-| `--accent-fg` | `#1d1d1f` | same | text on accent fills |
-| `--accent-text`, `--accent-icon` | `#a35a00`, `#e69500` | `#ffc234`, `#ffb000` | amber text, selected icon |
-| `--accent-soft`, `--accent-ring` | amber .16, .5 | same | badges, focus ring |
-| `--tile-neutral`, `--tile-ink`, `--tile-fg` | `#8e8e93`, `#3a3d45`, white | `#636366`, `#4a4d57`, white | settings tiles (also accent and success fills with dark glyph) |
+| `--bg-app` | `#f7f7f5` | `#131416` | window canvas |
+| `--bg-panel` | `#ffffff` | `#1c1e22` | content pane, settings list |
+| `--bg-grouped` | `#f7f7f5` | `#131416` | pane behind cards |
+| `--bg-elevated` | `#ffffff` | `#23262b` | cards, tooltips |
+| `--btn-bg` / `-hover` / `-active` | `#fff` / `#f7f7f5` / `#efefea` | `#23262b` / `#2a2d34` / `#32363e` | bordered buttons and fields |
+| `--bg-hover` / `--bg-active` / `--bg-control` | ink .05 / .08 / .06 | white .06 / .10 / .08 | hover, selected, segmented track |
+| `--border-subtle` / `--border` / `--border-strong` | `#efefea` / `#e9e9e4` / `#d2d2cb` | `#22252a` / `#2a2d34` / `#3d414a` | hairlines / controls / dashed zones |
+| `--fg` | `#18181b` | `#f4f4f5` | primary text |
+| `--fg-muted` | `#6b6b73` | `#a1a1aa` | supporting lines (4.5:1) |
+| `--fg-faint` | `#8e8e96` | `#71717a` | placeholders, chevrons (3:1) |
+| `--accent` / `-hover` / `-strong` | `#eab308` / `#f59e0b` / `#ca8a04` | same | fills, progress |
+| `--accent-fg` | `#18181b` | same | text on accent fills |
+| `--accent-text` | `#b45309` | `#eab308` | accent-coloured text |
+| `--accent-icon` | `#ca8a04` | `#eab308` | selected icon |
+| `--accent-soft` | `#fef9e7` | yellow .14 | badges, selection |
+| `--accent-ring` | `#a16207` | `#eab308` | focus ring (3:1) |
+| `--tile-neutral`, `--tile-ink`, `--tile-fg` | `#8a8a92`, `#3f3f46`, white | `#52525b`, `#3f3f46`, white | settings tiles |
 | `--danger`, `--success` | `#d92d33`, `#1f9d63` | `#f2555a`, `#4cc38a` | |
 
-Muted and faint text were darkened from the previous values (.62 and .32), which failed 4.5:1 on the grouped background.
+In dark, yellow is used sparingly (primary fill, progress, focus) and native checkboxes and radios are neutral.
 
 ### Glass
 
-`.glass` (sidebar, sheets, palette, graph legend): `--glass-bg`, `blur(28px) saturate(180%)`, 0.5px `--glass-border`, `--glass-shadow`. `.glass-chip` is the light variant for small toolbar and canvas items (1px shadow). `--scrim` dims the window behind sheets. Until native vibrancy exists, `--wallpaper` paints a stand-in desktop on `<body>` so the blur is visible.
+`.glass` (sidebar, sheets, palette, graph legend): `--glass-bg`, `blur(28px) saturate(180%)`, 0.5px `--glass-border`, `--glass-shadow`. `.glass-chip` is the light variant for small toolbar and canvas items (1px shadow). `--scrim` dims the window behind sheets. `--wallpaper` is the flat canvas painted on `<body>` behind the glass.
 
 ### Memory scale
 
@@ -81,11 +86,11 @@ FSRS retrievability R on graph nodes, dots and progress. Same in both themes; ne
 
 | Token | R | Value |
 |---|---|---|
-| `--mem-strong` | ≥ 0.9 | `#ffd166` + glow |
-| `--mem-good` | 0.7–0.9 | `#ffb703` |
-| `--mem-fading` | 0.5–0.7 | `#c98a1a` |
-| `--mem-weak` | < 0.5 | `#7a6340` |
-| `--mem-new` | not studied | `#3a3d45` |
+| `--mem-strong` | ≥ 0.9 | `#facc15` + glow |
+| `--mem-good` | 0.7–0.9 | `#eab308` |
+| `--mem-fading` | 0.5–0.7 | `#ca8a04` |
+| `--mem-weak` | < 0.5 | `#8a8a92` |
+| `--mem-new` | not studied | `#3f3f46` |
 
 ## Typography
 
@@ -99,15 +104,16 @@ System stack first (`-apple-system`, SF Pro, Segoe UI Variable), then bundled In
 | `text-headline` | 14 / 20 | 600 | group headers, toolbar title |
 | `text-body` | 14 / 20 | 400 | default text, rows, buttons |
 | `text-callout` | 13 / 18 | 400 | supporting lines, small buttons, table cells |
+| `text-chat` | 15 / 1.65 | 400 | chat messages and composer |
 | `text-reading` | 16 / 1.65 | 400 | note reader body (`font-serif`, Literata) |
 | `text-footnote` | 12 / 16 | 400–500 | footers, badges |
 | `text-caption` | 11 / 14 | 500 | key caps |
 
-Primary text is `--fg`; `--fg-muted` is only for supporting lines. Reading content uses Literata 16/1.65, max 68ch. JetBrains Mono is for code only (it lacks Kazakh letters). Every font for translated text must cover Ә Ғ Қ Ң Ө Ұ Ү Һ І in `cyrillic` and `cyrillic-ext`. Set `lang` on `<html>` from the locale.
+UI chrome stays at 14px (`text-body`); only conversation text uses `text-chat`. Primary text is `--fg`; `--fg-muted` is only for supporting lines. Reading content uses Literata 16/1.65, max 68ch. JetBrains Mono is for code only (it lacks Kazakh letters). Every font for translated text must cover Ә Ғ Қ Ң Ө Ұ Ү Һ І in `cyrillic` and `cyrillic-ext`. Set `lang` on `<html>` from the locale.
 
 ## Shape, depth, motion
 
-- **Radii:** 6 thumbs and key caps, 8 controls (buttons, fields, sidebar rows), 12 groups, cards and the content pane, 16 the sidebar, 20 sheets and the palette. **Capsules only for toolbar glass items and badges.**
+- **Radii:** 6 thumbs and key caps (`rounded-thumb`), 10 controls (`rounded-control`: buttons, fields, rows), 12 groups, cards and the content pane (`rounded-card`), 16 floating panels (`rounded-panel`: sidebar, composer), 20 sheets and the palette. **Capsules only for toolbar glass items and badges.**
 - **Hairlines:** 0.5px `--border-subtle`; list separators inset 16px from the leading edge.
 - **Depth:** tone and hairline first; shadows are soft (`shadow-card`, `shadow-button`, `shadow-pane`).
 - **Motion:** panels use `cubic-bezier(0.32, 0.72, 0, 1)` for 280ms (`ease-spring`); hovers 120ms. `prefers-reduced-motion: reduce` disables all animation and transition.
@@ -118,7 +124,7 @@ Primary text is `--fg`; `--fg-muted` is only for supporting lines. Reading conte
 - **Button** (macOS push button, radius 8): heights 24 / 30 / 36. `prominent` accent fill with dark text; `bordered` surface + hairline + 1px shadow (default); `plain` accent text; `danger` bordered, red text. Hover and pressed states; 3px focus ring (`focus-ring`). Never wraps (`whitespace-nowrap`): test the longest Russian and Kazakh labels.
 - **ToolbarButton, IconButton `glass`:** the only capsule buttons.
 - **SegmentedControl:** grey track, raised thumb. **Select:** native `<select>` styled as a pop-up button.
-- **Group / GroupRow / RowText:** grouped list, rows ≥ 44px, inset hairlines. **Card:** group surface.
+- **Group / GroupRow / RowText:** grouped list, rows ≥ 48px, inset hairlines. **Card:** group surface.
 - **DropZone:** dashed target with Import…; it lights up (accent border, soft fill) while a supported file is dragged over the window (`useFileDrop`, native Tauri drop). Click opens the file picker; status (`ImportStatus`) sits inside. In a plain browser it says "Import works in the desktop app".
 - **Library:** Finder-style rows on the page gutter (icon, title, vault-relative path, kind badge), hover fill reaching past the gutter. Toolbar: capsule search field (`Ctrl/Cmd+F`) and Import…. Search results replace the list; matches are `<mark>` (`accent-soft`). Skipped notes: one disclosure card above the list.
 - **Note reader:** a sub-view of Library. Large title, then plain text in Literata `text-reading` (16/1.65), `white-space: pre-wrap`, max 68ch; frontmatter hidden; the cited range is a `<mark>` scrolled into view. Back is a toolbar capsule.

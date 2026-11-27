@@ -19,7 +19,7 @@ export function readStoredMode(): ThemeMode {
   } catch {
     /* storage unavailable */
   }
-  return 'system';
+  return 'light';
 }
 
 function storeMode(mode: ThemeMode): void {
