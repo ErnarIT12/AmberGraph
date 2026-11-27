@@ -1,44 +1,68 @@
 // Regenerates the README screenshots in docs/screenshots/ (run: pnpm screenshots).
-// Starts Vite on port 1430, drives Chromium through the same fake Tauri runtime the e2e tests use
-// (e2e/fakeTauri.ts, loaded with Node's built-in type stripping, Node 22.18+), and saves
-// 1280x800 PNGs at 2x. Playwright's Chromium must already be installed. Vite is stopped on exit.
+// Needs Node 22.18+ (built-in TypeScript stripping, used to load e2e/fakeTauri.ts).
+// Starts Vite on port 1430, drives Chromium through the same fake Tauri runtime the e2e tests use,
+// and saves 1280x800 PNGs at 2x. Playwright's Chromium must already be installed.
+// Vite is stopped on exit, error and Ctrl+C.
 /* global console, process, setTimeout, fetch, AbortSignal, URL, localStorage */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { installFakeTauri } from '../e2e/fakeTauri.ts';
 
 const PORT = 1430;
 const APP_URL = `http://localhost:${PORT}/`;
-const OUT = new URL('../docs/screenshots/', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const OUT = path.join(ROOT, 'docs', 'screenshots');
 const SCALE = 2;
+const WINDOWS = process.platform === 'win32';
 const locale = (lang) =>
-  JSON.parse(readFileSync(new URL(`../src/locales/${lang}/common.json`, import.meta.url), 'utf8'));
+  JSON.parse(readFileSync(path.join(ROOT, 'src', 'locales', lang, 'common.json'), 'utf8'));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const vite = spawn('pnpm', ['exec', 'vite', '--port', String(PORT), '--strictPort'], {
-  detached: true,
-  stdio: 'ignore',
-});
+let vite;
 const stopVite = () => {
-  try {
-    process.kill(-vite.pid);
-  } catch {
-    // already gone
-  }
+  if (!vite || vite.exitCode !== null) return;
+  if (WINDOWS) spawnSync('taskkill', ['/pid', String(vite.pid), '/T', '/F'], { stdio: 'ignore' });
+  else vite.kill();
 };
 process.on('exit', stopVite);
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1));
 
-async function waitForVite() {
-  for (let i = 0; i < 120; i++) {
-    try {
-      if ((await fetch(APP_URL, { signal: AbortSignal.timeout(1000) })).ok) return;
-    } catch {
+async function portInUse() {
+  try {
+    await fetch(APP_URL, { signal: AbortSignal.timeout(1000) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Starts Vite and resolves once it answers; rejects if it exits first. */
+async function startVite() {
+  if (await portInUse()) throw new Error(`Port ${PORT} is already in use; stop what runs there.`);
+  // On Windows pnpm is a .cmd shim, which needs a shell.
+  vite = spawn('pnpm', ['exec', 'vite', '--port', String(PORT), '--strictPort'], {
+    cwd: ROOT,
+    shell: WINDOWS,
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  const exited = new Promise((_, reject) =>
+    vite.once('exit', (code) => reject(new Error(`Vite exited early (code ${code})`))),
+  );
+  const ready = (async () => {
+    for (let i = 0; i < 120; i++) {
+      try {
+        if ((await fetch(APP_URL, { signal: AbortSignal.timeout(1000) })).ok) return;
+      } catch {
+        // not up yet
+      }
       await sleep(500);
     }
-  }
-  throw new Error('Vite did not start');
+    throw new Error('Vite did not start in time');
+  })();
+  await Promise.race([ready, exited]);
 }
 
 const NOTEBOOKS = {
@@ -84,7 +108,7 @@ async function open(lang, theme, options) {
 
 async function snap(page, name) {
   await page.waitForTimeout(500);
-  await page.screenshot({ path: `${OUT}${name}.png` });
+  await page.screenshot({ path: path.join(OUT, `${name}.png`) });
   console.log(`saved ${name}.png`);
 }
 
@@ -126,7 +150,7 @@ async function generate({ page, t }, tile) {
 }
 
 async function main() {
-  await waitForVite();
+  await startVite();
   browser = await chromium.launch();
 
   await shot('graph-dark-en', 'en', 'dark', { graph: true }, ({ nav }) => nav('graph').click());
