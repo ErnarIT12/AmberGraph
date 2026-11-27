@@ -17,6 +17,8 @@ const NOTEBOOK: Notebook = {
   preferences: ['short sessions', 'examples first'],
   notes: '',
   path: 'Notebooks/Calculus',
+  created: '2026-11-01T10:00:00Z',
+  updated: '2026-11-02T10:00:00Z',
 };
 const SOURCE: Source = {
   n: 1,

@@ -672,6 +672,8 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       preferences: string[];
       notes: string;
       path: string;
+      created: string;
+      updated: string;
     }
     const notebooks: FakeNotebook[] = [];
     const chatsOf: Record<string, FakeChat[]> = {};
@@ -708,6 +710,8 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         preferences: seed.preferences ?? [],
         notes: '',
         path: `Notebooks/${seed.title}`,
+        created: `2026-11-0${index + 1}T09:00:00Z`,
+        updated: `2026-11-1${index + 1}T09:00:00Z`,
       });
       chatsOf[id] = (seed.chats ?? []).map((chat, i) => ({
         id: chatIdOf(index, i),
@@ -1260,6 +1264,8 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
             preferences: [],
             notes: '',
             path: `Notebooks/${args.title}`,
+            created: new Date().toISOString(),
+            updated: new Date().toISOString(),
           };
           notebooks.push(nb);
           return { ...nb };
@@ -1267,7 +1273,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         case 'update_notebook': {
           const nb = notebooks.find((n) => n.id === args.id);
           if (!nb) throw 'not_found';
-          Object.assign(nb, args.patch);
+          Object.assign(nb, args.patch, { updated: new Date().toISOString() });
           return { ...nb };
         }
         case 'list_chats':

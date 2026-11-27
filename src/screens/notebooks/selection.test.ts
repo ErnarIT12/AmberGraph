@@ -12,6 +12,8 @@ const nb = (excluded: string[], sources = ['a', 'b', 'c']): Notebook => ({
   preferences: [],
   notes: '',
   path: 'Notebooks/N',
+  created: '2026-11-01T10:00:00Z',
+  updated: '2026-11-02T10:00:00Z',
 });
 
 describe('source selection', () => {

@@ -37,6 +37,7 @@ test('the grid shows each notebook with its source count and a New notebook card
 }) => {
   const grid = page.getByRole('main').getByRole('list').first();
   await expect(grid.getByRole('button', { name: /Calculus/ })).toContainText('1 source');
+  await expect(grid.getByRole('button', { name: /Calculus/ })).toContainText(/Updated Nov 1\d/);
   await expect(grid.getByRole('button', { name: /Biology/ })).toContainText('0 sources');
   await expect(grid.getByRole('button', { name: 'New notebook' })).toBeVisible();
 });

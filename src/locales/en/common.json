@@ -812,7 +812,8 @@
     },
     "recent": {
       "title": "Recent chats"
-    }
+    },
+    "updated": "Updated {{date}}"
   },
   "shell": {
     "skip": "Skip to content"

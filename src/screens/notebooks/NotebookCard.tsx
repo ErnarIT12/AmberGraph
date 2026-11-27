@@ -2,6 +2,7 @@ import { CalendarClock, NotebookPen, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Card } from '@/components/ui/Card';
 import type { Notebook } from '@/lib/api/notebooks';
+import { formatShortDate } from '@/lib/date';
 import { examText } from './exam';
 
 const CARD =
@@ -9,7 +10,8 @@ const CARD =
 
 /** One notebook: icon, title, goal, exam countdown and the number of sources. */
 export function NotebookCard({ notebook, onOpen }: { notebook: Notebook; onOpen: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const updated = new Date(notebook.updated);
   return (
     <Card>
       <button type="button" onClick={onOpen} className={`${CARD} w-full`}>
@@ -25,10 +27,17 @@ export function NotebookCard({ notebook, onOpen }: { notebook: Notebook; onOpen:
         {notebook.goal && (
           <p className="mt-1 line-clamp-2 text-callout text-fg-muted">{notebook.goal}</p>
         )}
-        <span className="mt-auto flex items-center gap-3 pt-4 text-callout text-fg-muted">
-          <span>{t('notebooks.sources.count', { count: notebook.sources.length })}</span>
+        <span className="mt-auto flex flex-col gap-1 pt-4 text-callout text-fg-muted">
+          <span className="flex items-center gap-3">
+            <span>{t('notebooks.sources.count', { count: notebook.sources.length })}</span>
+            {!Number.isNaN(updated.getTime()) && (
+              <span className="truncate">
+                {t('notebooks.updated', { date: formatShortDate(updated, i18n.language) })}
+              </span>
+            )}
+          </span>
           {notebook.exam_date && (
-            <span className="ml-auto flex min-w-0 items-center gap-1.5">
+            <span className="flex min-w-0 items-center gap-1.5">
               <CalendarClock size={14} strokeWidth={1.6} aria-hidden="true" className="shrink-0" />
               <span className="truncate">
                 {t('notebooks.exam.label', { when: examText(t, notebook.exam_date) })}

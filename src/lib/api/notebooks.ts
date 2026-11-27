@@ -18,6 +18,10 @@ export interface Notebook {
   /** Body of `notebook.md`. */
   notes: string;
   path: string;
+  /** ISO UTC timestamp. */
+  created: string;
+  /** ISO UTC timestamp of the newest change in the notebook's folder. */
+  updated: string;
 }
 
 export interface NotebookPatch {

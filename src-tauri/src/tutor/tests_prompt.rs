@@ -26,6 +26,8 @@ fn notebook() -> Notebook {
         preferences: vec!["short sessions".into(), "examples first".into()],
         notes: String::new(),
         path: "Notebooks/Calculus".into(),
+        created: String::new(),
+        updated: String::new(),
     }
 }
 

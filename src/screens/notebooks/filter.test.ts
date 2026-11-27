@@ -12,6 +12,8 @@ const nb = (title: string, goal = ''): Notebook => ({
   preferences: [],
   notes: '',
   path: title,
+  created: '2026-11-01T10:00:00Z',
+  updated: '2026-11-02T10:00:00Z',
 });
 const all = [nb('Calculus', 'Pass the exam'), nb('Биология'), nb('History')];
 

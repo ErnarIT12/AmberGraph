@@ -105,6 +105,10 @@ pub struct Notebook {
     pub notes: String,
     /// Vault-relative path of the notebook folder.
     pub path: String,
+    /// `YYYY-MM-DDTHH:MM:SSZ`, from the frontmatter; older notebooks use the file's age.
+    pub created: String,
+    /// `YYYY-MM-DDTHH:MM:SSZ`: the newest of `notebook.md` and the files in `chats` and `studio`.
+    pub updated: String,
 }
 
 /// Fields to change; absent ones stay. `exam_date: null` clears the date.
