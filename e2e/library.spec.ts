@@ -291,7 +291,9 @@ test('Paste text saves a pasted source, and the same text is not added twice', a
   ]);
 });
 
-test('the Paste text sheet closes with Esc and refuses more than 2 MB', async ({ page }) => {
+test('the Paste text sheet closes with Esc and returns focus', async ({ page }) => {
+  // The 2 MB limit is covered by the PasteTextDialog unit test; rendering megabytes in a
+  // browser textarea is too slow for CI.
   await start(page);
   await nav(page, 'Library').click();
   const opener = page.getByRole('group', { name: /Drop documents, books/ }).getByRole('button', {
@@ -299,17 +301,7 @@ test('the Paste text sheet closes with Esc and refuses more than 2 MB', async ({
   });
   await opener.click();
   const dialog = page.getByRole('dialog', { name: 'Paste text' });
-  // Set 2 MB in one input event, as a paste does; Playwright's fill is too slow for this size.
-  // The e2e tsconfig has no DOM types, so the paste runs as a script string.
-  await page.evaluate(`(() => {
-    const area = document.querySelector('[role="dialog"] textarea');
-    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-    setter.call(area, 'ө '.repeat(710000));
-    area.dispatchEvent(new Event('input', { bubbles: true }));
-  })()`);
-
-  await expect(dialog.getByRole('alert')).toContainText('up to 2 MB');
-  await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+  await dialog.getByRole('textbox', { name: 'Text' }).fill('Draft that is not saved.');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();
