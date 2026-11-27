@@ -13,7 +13,7 @@ export function RecentChats() {
       <h2 id="recent-chats" className="mb-3 text-title3 text-fg">
         {t('notebooks.recent.title')}
       </h2>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-x-5 gap-y-1">
+      <ul className="grid max-w-3xl grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-x-5 gap-y-1">
         {recent.map(({ notebook_id, notebook_title, chat }) => (
           <li key={`${notebook_id}/${chat.id}`}>
             <button
@@ -27,14 +27,16 @@ export function RecentChats() {
                 aria-hidden="true"
                 className="shrink-0 text-fg-muted"
               />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-body text-fg">
-                  {chat.title || t('notebooks.chat.new')}
+              <span className="min-w-0">
+                <span className="flex items-baseline gap-2">
+                  <span className="truncate text-body text-fg">
+                    {chat.title || t('notebooks.chat.new')}
+                  </span>
+                  <span className="shrink-0 text-footnote tabular-nums text-fg-muted">
+                    {formatShortDate(new Date(chat.created), i18n.language)}
+                  </span>
                 </span>
                 <span className="block truncate text-footnote text-fg-muted">{notebook_title}</span>
-              </span>
-              <span className="shrink-0 text-footnote tabular-nums text-fg-muted">
-                {formatShortDate(new Date(chat.created), i18n.language)}
               </span>
             </button>
           </li>
