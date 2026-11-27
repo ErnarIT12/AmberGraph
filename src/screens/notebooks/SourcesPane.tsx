@@ -70,13 +70,15 @@ export function SourcesPane({ notebook }: { notebook: Notebook }) {
                   key={id}
                   className="group -mx-2 flex items-center gap-1 rounded-control hover:bg-hover"
                 >
-                  <input
-                    type="checkbox"
-                    aria-label={title}
-                    checked={!notebook.excluded_sources.includes(id)}
-                    onChange={() => void setExcluded(toggleExcluded(notebook, id))}
-                    className="focus-ring ml-2 size-4 shrink-0 accent-accent"
-                  />
+                  <label className="flex size-9 shrink-0 cursor-pointer items-center justify-center">
+                    <input
+                      type="checkbox"
+                      aria-label={title}
+                      checked={!notebook.excluded_sources.includes(id)}
+                      onChange={() => void setExcluded(toggleExcluded(notebook, id))}
+                      className="focus-ring size-4 accent-accent"
+                    />
+                  </label>
                   <button
                     type="button"
                     disabled={!doc}
@@ -89,7 +91,9 @@ export function SourcesPane({ notebook }: { notebook: Notebook }) {
                       aria-hidden="true"
                       className="shrink-0 text-fg-muted"
                     />
-                    <span className="min-w-0 flex-1 truncate text-body text-fg">{title}</span>
+                    <span title={title} className="min-w-0 flex-1 truncate text-body text-fg">
+                      {title}
+                    </span>
                     {doc && <Badge>{t(`notebooks.sources.kind.${doc.kind}`)}</Badge>}
                   </button>
                   <IconButton
