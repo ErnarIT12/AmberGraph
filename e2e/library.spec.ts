@@ -14,7 +14,7 @@ test('Import… lists the picked documents with kind and path', async ({ page })
   await start(page);
   await nav(page, 'Library').click();
   await expect(
-    page.getByRole('group', { name: 'Drop PDF, Word, PowerPoint, Markdown or text files here' }),
+    page.getByRole('group', { name: /Drop documents, books, tables or code here/ }),
   ).toBeVisible();
 
   await page.getByRole('banner').getByRole('button', { name: 'Import…' }).click();
@@ -35,7 +35,7 @@ test('dropping files imports the supported ones and reports failures', async ({ 
   await start(page);
   await nav(page, 'Library').click();
   const zone = page.getByRole('group', {
-    name: 'Drop PDF, Word, PowerPoint, Markdown or text files here',
+    name: /Drop documents, books, tables or code here/,
   });
   await expect(page.getByRole('main')).toBeVisible();
 
@@ -203,7 +203,7 @@ test('a web link is validated, imported once and shown with the Web page kind', 
 }) => {
   await start(page);
   await nav(page, 'Library').click();
-  const zone = page.getByRole('group', { name: /Drop PDF, Word/ });
+  const zone = page.getByRole('group', { name: /Drop documents, books/ });
   const field = zone.getByRole('textbox', { name: 'Web link' });
   await expect(zone.getByText('Nothing else is sent')).toBeVisible();
 
@@ -264,7 +264,7 @@ test('dropping Word and PowerPoint files imports them with their own kinds', asy
 test('Paste text saves a pasted source, and the same text is not added twice', async ({ page }) => {
   await start(page);
   await nav(page, 'Library').click();
-  const zone = page.getByRole('group', { name: /Drop PDF, Word/ });
+  const zone = page.getByRole('group', { name: /Drop documents, books/ });
   await zone.getByRole('button', { name: 'Paste text…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Paste text' });
   const importButton = dialog.getByRole('button', { name: 'Import', exact: true });
@@ -294,7 +294,7 @@ test('Paste text saves a pasted source, and the same text is not added twice', a
 test('the Paste text sheet closes with Esc and refuses more than 2 MB', async ({ page }) => {
   await start(page);
   await nav(page, 'Library').click();
-  const opener = page.getByRole('group', { name: /Drop PDF, Word/ }).getByRole('button', {
+  const opener = page.getByRole('group', { name: /Drop documents, books/ }).getByRole('button', {
     name: 'Paste text…',
   });
   await opener.click();
