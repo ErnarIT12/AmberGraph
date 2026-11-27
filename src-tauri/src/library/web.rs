@@ -727,6 +727,13 @@ mod tests {
             html("/watch?v=ccccccccccc&hl=ru", &player("OK", &evil)),
             html("/watch?v=ddddddddddd&hl=ru", &player("OK", &auto.replace("dQw4w9WgXcQ", "ddddddddddd"))),
             json("/api/timedtext?v=ddddddddddd&lang=en&fmt=json3", "{\"events\":[]}"),
+            html("/watch?v=ggggggggggg&hl=ru", &player("OK", &manual.replace("dQw4w9WgXcQ", "ggggggggggg"))),
+            (
+                "/api/timedtext?v=ggggggggggg&lang=ru&fmt=json3",
+                200,
+                String::new(),
+                Vec::new(),
+            ),
             html("/watch?v=eeeeeeeeeee&hl=ru", "<html>consent</html>"),
         ])
         .await;
@@ -739,6 +746,7 @@ mod tests {
             ("bbbbbbbbbbb", Error::NoTranscript),
             ("ccccccccccc", Error::NoTranscript),
             ("ddddddddddd", Error::NoTranscript),
+            ("ggggggggggg", Error::NoTranscript),
             ("eeeeeeeeeee", Error::Fetch),
             ("fffffffffff", Error::Fetch),
         ] {
@@ -772,6 +780,8 @@ mod tests {
         let note = lib.read(document_id.parse().unwrap()).unwrap();
         assert!(note.contains("source_url: https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
         assert!(note.contains("kind: youtube"));
+        assert!(note.contains("---\nКанал\n\n## [00:01]"));
+        assert!(!note.contains("# Свет и тень"));
         assert!(note.contains("## [00:01]\n\nЛучи падают\n\n## [01:15]\n\nТень"));
     }
 }

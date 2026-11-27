@@ -1116,7 +1116,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
           if (yt && !existing) {
             const title = 'Light and shadow';
             const source = `https://www.youtube.com/watch?v=${yt}`;
-            const text = `# ${title}\n\nChannel\n\n${source}\n\n## [00:00]\n\nSunlight reaches the leaves.\n\n## [01:15]\n\nShadows grow longer at dusk.\n\n## [1:02:03]\n\nThe lesson ends.\n`;
+            const text = `Channel\n\n## [00:00]\n\nSunlight reaches the leaves.\n\n## [01:15]\n\nShadows grow longer at dusk.\n\n## [1:02:03]\n\nThe lesson ends.\n`;
             documents = [
               ...documents,
               {

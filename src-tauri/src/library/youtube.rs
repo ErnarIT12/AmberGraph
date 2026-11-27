@@ -264,18 +264,13 @@ pub(super) fn timestamp(ms: u64) -> String {
     }
 }
 
-/// The note: title, channel, source link, then a `## [MM:SS]` heading per minute or so.
-pub(super) fn to_markdown(
-    title: &str,
-    channel: &str,
-    url: &str,
-    segments: &[(u64, String)],
-) -> String {
-    let mut out = format!("# {title}\n\n");
+/// The note body: the channel, then a `## [MM:SS]` heading per minute or so. The title is the
+/// note's own and the link is in its frontmatter.
+pub(super) fn to_markdown(channel: &str, segments: &[(u64, String)]) -> String {
+    let mut out = String::new();
     if !channel.is_empty() {
-        out.push_str(&format!("{channel}\n\n"));
+        out.push_str(&format!("{channel}\n"));
     }
-    out.push_str(&format!("{url}\n"));
     let mut block: Option<(u64, String)> = None;
     let flush = |out: &mut String, block: Option<(u64, String)>| {
         if let Some((start, text)) = block {
@@ -303,7 +298,7 @@ pub(super) fn to_markdown(
         }
     }
     flush(&mut out, block);
-    out
+    out.trim_start().to_owned()
 }
 
 /// A video's transcript, ready to be saved.
@@ -348,7 +343,11 @@ pub(super) async fn fetch_transcript(
         None,
         public_only,
     )
-    .await?;
+    .await
+    .map_err(|e| match e {
+        Error::UnsupportedFormat => Error::NoTranscript,
+        other => other,
+    })?;
     let segments = parse_json3(&web::decode_bytes(
         &captions.bytes,
         captions.charset.as_deref(),
@@ -361,7 +360,7 @@ pub(super) async fn fetch_transcript(
     } else {
         info.title
     };
-    let markdown = to_markdown(&title, &info.channel, &watch_url(id), &segments);
+    let markdown = to_markdown(&info.channel, &segments);
     Ok(Transcript {
         id: id.to_owned(),
         title,
@@ -557,18 +556,18 @@ mod tests {
             (61_000, "#hash".to_owned()),
             (3_700_000, "late".to_owned()),
         ];
-        let md = to_markdown("T", "Chan", "https://www.youtube.com/watch?v=x", &segs);
+        let md = to_markdown("Chan", &segs);
         assert_eq!(
             md,
-            "# T\n\nChan\n\nhttps://www.youtube.com/watch?v=x\n\n## [00:00]\n\nHello there world\n\n## [01:01]\n\n\\#hash\n\n## [1:01:40]\n\nlate\n"
+            "Chan\n\n## [00:00]\n\nHello there world\n\n## [01:01]\n\n\\#hash\n\n## [1:01:40]\n\nlate\n"
         );
-        assert!(to_markdown("T", "", "u", &segs[..1]).starts_with("# T\n\nu\n"));
+        assert!(to_markdown("", &segs[..1]).starts_with("## [00:00]\n\nHello there"));
     }
 
     #[test]
     fn long_blocks_split_under_the_chunk_limit() {
         let segs: Vec<(u64, String)> = (0..40).map(|i| (i * 1000, "word ".repeat(10))).collect();
-        let md = to_markdown("T", "C", "u", &segs);
+        let md = to_markdown("C", &segs);
         let blocks: Vec<&str> = md.split("\n## [").skip(1).collect();
         assert!(blocks.len() > 1);
         assert!(blocks
