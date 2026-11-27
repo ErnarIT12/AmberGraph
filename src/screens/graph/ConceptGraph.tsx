@@ -32,6 +32,8 @@ const WEAK = 0.5;
 /** Up to this many nodes every label is drawn, so the layout leaves room for them. */
 const LABELLED = 40;
 const LABEL_CHARS = 22;
+const NONE: never[] = [];
+const NO_LINKS: never[] = [];
 
 function focusConcept(id: string) {
   [...document.querySelectorAll<HTMLElement>('[data-concept-id]')]
@@ -63,10 +65,10 @@ export function ConceptGraph() {
     await loadMemory();
   }, []);
 
+  // A saved notebook filter needs the notebooks, so the screen waits for both.
   useEffect(() => {
-    void load().then(() => setReady(true));
+    void Promise.all([load(), useNotebooksStore.getState().load()]).then(() => setReady(true));
     void useLibraryStore.getState().load();
-    void useNotebooksStore.getState().load();
   }, [load]);
 
   const notebook = notebooks.find((n) => n.id === settings.notebookId);
@@ -129,14 +131,20 @@ export function ConceptGraph() {
       }),
     [layout, byId, memory, memoryColour, labels],
   );
-  const { positions, bounds, drag } = useForceLayout(forceNodes, layout.edges, {
-    repulsion: settings.repulsion,
-    linkDistance: settings.linkDistance,
-    linkStrength: settings.linkStrength,
-  });
+  // Past LARGE_GRAPH the list is all there is: no layout is computed for a canvas nobody sees.
+  const large = visible.length > LARGE_GRAPH;
+  const { positions, settling, bounds, drag } = useForceLayout(
+    large ? NONE : forceNodes,
+    large ? NO_LINKS : layout.edges,
+    {
+      repulsion: settings.repulsion,
+      linkDistance: settings.linkDistance,
+      linkStrength: settings.linkStrength,
+    },
+  );
   // Nodes move while the layout settles; the view only changes when a layout is built or Fit is pressed.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `fits` asks for a fresh measure
-  const viewBox = useMemo(() => bounds(), [bounds, fits]);
+  const viewBox = useMemo(() => bounds(), [bounds, fits, settling]);
 
   const groups = useMemo<ConceptGroup[]>(() => {
     const named = (ids: string[]) => ids.flatMap((id) => byId.get(id) ?? []);
@@ -203,7 +211,7 @@ export function ConceptGraph() {
     </Button>
   );
   const notices =
-    conceptsFailed || memoryFailed || visible.length > LARGE_GRAPH || visible.length === 0 ? (
+    conceptsFailed || memoryFailed || large || visible.length === 0 ? (
       <div className="flex flex-col items-start gap-1 text-footnote text-fg-muted">
         {conceptsFailed && (
           <p className="flex items-center gap-1">
@@ -215,7 +223,7 @@ export function ConceptGraph() {
             {t('graph.error.memory')} {retry}
           </p>
         )}
-        {visible.length > LARGE_GRAPH && <p>{t('graph.large')}</p>}
+        {large && <p>{t('graph.large')}</p>}
         {visible.length === 0 && <p>{t('graph.filter.empty')}</p>}
       </div>
     ) : null;
@@ -223,15 +231,17 @@ export function ConceptGraph() {
   return (
     <div className="relative h-full" onKeyDown={onKeyDown}>
       <ToolbarActions>
-        <SegmentedControl<View>
-          label={t('graph.view.label')}
-          value={view}
-          onChange={setView}
-          options={[
-            { value: 'graph', label: t('graph.view.graph') },
-            { value: 'list', label: t('graph.view.list') },
-          ]}
-        />
+        {!large && (
+          <SegmentedControl<View>
+            label={t('graph.view.label')}
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'graph', label: t('graph.view.graph') },
+              { value: 'list', label: t('graph.view.list') },
+            ]}
+          />
+        )}
         <IconButton
           variant="glass"
           label={t('graph.settings.label')}
@@ -241,7 +251,7 @@ export function ConceptGraph() {
           onClick={toggleSettings}
         />
       </ToolbarActions>
-      {view === 'graph' ? (
+      {view === 'graph' && !large ? (
         <GraphCanvas
           viewBox={viewBox}
           points={positions}
@@ -263,6 +273,7 @@ export function ConceptGraph() {
               labelAll={labelAll}
               showLabels={labels}
               memoryColour={memoryColour}
+              settling={settling}
               selectedId={selectedId}
               onSelect={select}
               drag={drag}

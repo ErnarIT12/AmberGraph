@@ -66,6 +66,8 @@ interface MemoryGraphProps {
   showLabels?: boolean;
   /** Nodes coloured and sized by memory level; off draws them all alike. */
   memoryColour?: boolean;
+  /** The layout is still being computed: edges and nodes are hidden until it is ready. */
+  settling?: boolean;
   selectedId?: string | null;
   /** Without it the nodes are read-only (the demo). */
   onSelect?: (id: string) => void;
@@ -91,12 +93,15 @@ interface GraphNodeProps {
   memoryColour: boolean;
   selected: boolean;
   dimmed: boolean;
+  hovered: boolean;
+  focused: boolean;
   tabStop: boolean;
   showLabel: boolean;
   draggable: boolean;
   onSelect?: (id: string) => void;
   onHover: (id: string | null) => void;
-  onActive: (id: string) => void;
+  onFocus: (id: string) => void;
+  onBlur: () => void;
   onPointerDown: (event: PointerEvent<SVGGElement>, id: string) => void;
   onPointerMove: (event: PointerEvent<SVGGElement>) => void;
   onPointerUp: (event: PointerEvent<SVGGElement>) => void;
@@ -111,12 +116,15 @@ const GraphNode = memo(function GraphNode({
   memoryColour,
   selected,
   dimmed,
+  hovered,
+  focused,
   tabStop,
   showLabel,
   draggable,
   onSelect,
   onHover,
-  onActive,
+  onFocus,
+  onBlur,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -124,7 +132,6 @@ const GraphNode = memo(function GraphNode({
   const level = memoryLevel(node.retention);
   const r = nodeRadius(level, memoryColour);
   const text = LABEL_PX * Math.min(unit, MAX_UNIT);
-  const ring = { cx: x, cy: y } as const;
   const hollow = memoryColour && level === 'new';
 
   return (
@@ -136,6 +143,7 @@ const GraphNode = memo(function GraphNode({
         aria-pressed={onSelect ? selected : undefined}
         data-concept-id={node.id}
         data-dimmed={dimmed || undefined}
+        transform={`translate(${x} ${y})`}
         className={cn(
           'group outline-none transition-opacity duration-150',
           dimmed && 'opacity-20',
@@ -148,52 +156,43 @@ const GraphNode = memo(function GraphNode({
         onPointerCancel={draggable ? onPointerUp : undefined}
         onPointerEnter={() => onHover(node.id)}
         onPointerLeave={() => onHover(null)}
-        onFocus={() => {
-          onHover(node.id);
-          onActive(node.id);
-        }}
-        onBlur={() => onHover(null)}
+        onFocus={() => onFocus(node.id)}
+        onBlur={onBlur}
       >
         {/* Keyboard focus: the design system's 3px focus ring, plus a hairline that holds 3:1. */}
-        <circle
-          {...ring}
-          r={r + 9 * unit}
-          className="fill-transparent stroke-accent-ring opacity-0 group-focus-visible:opacity-100"
-          strokeWidth={3 * unit}
-        />
-        <circle
-          {...ring}
-          r={r + 6 * unit}
-          className="fill-transparent stroke-fg opacity-0 group-focus-visible:opacity-100"
-          strokeWidth={1.25 * unit}
-        />
+        {focused && (
+          <>
+            <circle
+              r={r + 9 * unit}
+              className="fill-transparent stroke-accent-ring opacity-0 group-focus-visible:opacity-100"
+              strokeWidth={3 * unit}
+            />
+            <circle
+              r={r + 6 * unit}
+              className="fill-transparent stroke-fg opacity-0 group-focus-visible:opacity-100"
+              strokeWidth={1.25 * unit}
+            />
+          </>
+        )}
         {/* Hover is a faint ring; selected is the solid accent one. */}
-        <circle
-          {...ring}
-          r={r + 4 * unit}
-          className="fill-transparent stroke-accent opacity-0 transition-opacity duration-150 group-hover:opacity-25"
-          strokeWidth={2 * unit}
-        />
+        {hovered && (
+          <circle
+            r={r + 4 * unit}
+            className="fill-transparent stroke-accent opacity-25"
+            strokeWidth={2 * unit}
+          />
+        )}
         {selected && (
           <circle
-            {...ring}
             r={r + 4 * unit}
             className="fill-transparent stroke-accent"
             strokeWidth={2 * unit}
           />
         )}
         {memoryColour && level === 'strong' && (
-          <circle
-            cx={x}
-            cy={y}
-            r={r + 5}
-            className="fill-mem-strong opacity-45"
-            filter={`url(#${glowFilter})`}
-          />
+          <circle r={r + 5} className="fill-mem-strong opacity-45" filter={`url(#${glowFilter})`} />
         )}
         <circle
-          cx={x}
-          cy={y}
           r={r}
           className={cn(
             memoryColour ? FILL[level] : 'fill-fg-faint',
@@ -203,8 +202,7 @@ const GraphNode = memo(function GraphNode({
         />
         {showLabel && (
           <text
-            x={x}
-            y={y + r + 5 * unit + text * 0.8}
+            y={r + 5 * unit + text * 0.8}
             textAnchor="middle"
             fontSize={text}
             strokeWidth={4 * Math.min(unit, MAX_UNIT)}
@@ -233,6 +231,7 @@ export function MemoryGraph({
   labelAll = false,
   showLabels = true,
   memoryColour = true,
+  settling = false,
   selectedId = null,
   onSelect,
   drag,
@@ -248,7 +247,21 @@ export function MemoryGraph({
   } | null>(null);
   const justDragged = useRef(false);
   const [hoverId, setHoverId] = useState<string | null>(null);
+  const [focusId, setFocusId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
+  // Esc puts the highlight out until the pointer or focus moves to another node.
+  const [muted, setMuted] = useState(false);
+  const onHover = useCallback((id: string | null) => {
+    setHoverId(id);
+    setMuted(false);
+  }, []);
+  const onFocus = useCallback((id: string) => {
+    setFocusId(id);
+    setActiveId(id);
+    setMuted(false);
+  }, []);
+  const onBlur = useCallback(() => setFocusId(null), []);
+  const lead = muted ? null : (hoverId ?? focusId);
   const byId = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
   const at = (id: string): Point => {
     const node = byId.get(id);
@@ -268,19 +281,19 @@ export function MemoryGraph({
 
   // What is lit: the hovered or focused node and the ones it links to.
   const lit = useMemo(() => {
-    if (!hoverId) return null;
-    return new Set([hoverId, ...(neighbours.get(hoverId) ?? [])]);
-  }, [hoverId, neighbours]);
+    if (!lead) return null;
+    return new Set([lead, ...(neighbours.get(lead) ?? [])]);
+  }, [lead, neighbours]);
 
   const labelled = useMemo(() => {
     const ids = new Set<string>();
-    for (const id of [selectedId, hoverId]) {
+    for (const id of [selectedId, lead]) {
       if (!id) continue;
       ids.add(id);
       if (showLabels) neighbours.get(id)?.forEach((n) => ids.add(n));
     }
     return ids;
-  }, [selectedId, hoverId, neighbours, showLabels]);
+  }, [selectedId, lead, neighbours, showLabels]);
 
   // The pointer handlers are shared by every node and read the latest values from here, so a
   // frame of the simulation re-renders only the nodes that moved.
@@ -364,7 +377,7 @@ export function MemoryGraph({
 
   const onKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
     if (event.key === 'Escape') {
-      setHoverId(null);
+      setMuted(true);
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -397,6 +410,7 @@ export function MemoryGraph({
       viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`}
       role="group"
       aria-label={ariaLabel}
+      aria-busy={settling || undefined}
       className="size-full"
       onKeyDown={onKeyDown}
     >
@@ -405,56 +419,64 @@ export function MemoryGraph({
           <feGaussianBlur stdDeviation="7" />
         </filter>
       </defs>
-      <g aria-hidden="true" fill="none">
-        {edges.map(({ from, to, back }) => {
-          if (!byId.has(from) || !byId.has(to)) return null;
-          const [a, b] = [at(from), at(to)];
-          const touched = (id: string | null) => id !== null && (from === id || to === id);
-          const active = touched(selectedId) || touched(hoverId);
+      <g
+        className={cn('transition-opacity duration-280', settling && 'opacity-0')}
+        aria-hidden={settling ? 'true' : undefined}
+      >
+        <g aria-hidden="true" fill="none">
+          {edges.map(({ from, to, back }) => {
+            if (!byId.has(from) || !byId.has(to)) return null;
+            const [a, b] = [at(from), at(to)];
+            const touched = (id: string | null) => id !== null && (from === id || to === id);
+            const active = touched(selectedId) || touched(lead);
+            return (
+              <line
+                key={`${from}-${to}`}
+                x1={a.x}
+                y1={a.y}
+                x2={b.x}
+                y2={b.y}
+                className={cn(
+                  'transition-opacity duration-150',
+                  active ? 'stroke-accent' : 'stroke-border-strong',
+                  lit && !touched(lead) && 'opacity-20',
+                )}
+                strokeWidth={(active ? 2 : 1.25) * unit}
+                strokeDasharray={back ? `${3 * unit} ${4 * unit}` : undefined}
+              />
+            );
+          })}
+        </g>
+        {nodes.map((node) => {
+          const p = at(node.id);
+          const interesting = !!node.emphasis || labelled.has(node.id);
           return (
-            <line
-              key={`${from}-${to}`}
-              x1={a.x}
-              y1={a.y}
-              x2={b.x}
-              y2={b.y}
-              className={cn(
-                'transition-opacity duration-150',
-                active ? 'stroke-accent' : 'stroke-border-strong',
-                lit && !touched(hoverId) && 'opacity-20',
-              )}
-              strokeWidth={(active ? 2 : 1.25) * unit}
-              strokeDasharray={back ? `${3 * unit} ${4 * unit}` : undefined}
+            <GraphNode
+              key={node.id}
+              node={node}
+              x={p.x}
+              y={p.y}
+              glowFilter={glowFilter}
+              unit={unit}
+              memoryColour={memoryColour}
+              selected={node.id === selectedId}
+              dimmed={lit !== null && !lit.has(node.id)}
+              hovered={node.id === hoverId}
+              focused={node.id === focusId}
+              tabStop={node.id === tabStop}
+              showLabel={showLabels ? !crowded || interesting : labelled.has(node.id)}
+              draggable={!!drag}
+              onSelect={onSelect && select}
+              onHover={onHover}
+              onFocus={onFocus}
+              onBlur={onBlur}
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
             />
           );
         })}
       </g>
-      {nodes.map((node) => {
-        const p = at(node.id);
-        const interesting = !!node.emphasis || labelled.has(node.id);
-        return (
-          <GraphNode
-            key={node.id}
-            node={node}
-            x={p.x}
-            y={p.y}
-            glowFilter={glowFilter}
-            unit={unit}
-            memoryColour={memoryColour}
-            selected={node.id === selectedId}
-            dimmed={lit !== null && !lit.has(node.id)}
-            tabStop={node.id === tabStop}
-            showLabel={showLabels ? !crowded || interesting : labelled.has(node.id)}
-            draggable={!!drag}
-            onSelect={onSelect && select}
-            onHover={setHoverId}
-            onActive={setActiveId}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-          />
-        );
-      })}
     </svg>
   );
 }

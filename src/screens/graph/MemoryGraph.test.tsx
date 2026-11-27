@@ -137,3 +137,33 @@ describe('MemoryGraph highlight, drag and colour', () => {
     expect(onSelect).toHaveBeenCalledWith('n1');
   });
 });
+
+describe('MemoryGraph per-frame cost', () => {
+  it('renders 300 nodes with moving positions quickly and positions each node with one transform', () => {
+    const nodes = many(300);
+    const edges = nodes.slice(1).map((n, i) => ({ from: `n${i}`, to: n.id }));
+    const at = (frame: number) =>
+      new Map(nodes.map((n) => [n.id, { x: n.x + frame, y: n.y + frame / 2 }]));
+    const ui = (frame: number) => (
+      <TooltipProvider>
+        <MemoryGraph
+          nodes={nodes}
+          edges={edges}
+          positions={at(frame)}
+          viewBox={VIEW}
+          ariaLabel="g"
+          unit={1}
+        />
+      </TooltipProvider>
+    );
+    const { container, rerender } = render(ui(0));
+    expect(container.querySelectorAll('g[data-concept-id][transform]')).toHaveLength(300);
+    // idle: no hover or focus rings are drawn
+    expect(container.querySelectorAll('[data-concept-id] circle')).toHaveLength(300);
+    const start = performance.now();
+    for (let frame = 1; frame <= 10; frame++) rerender(ui(frame));
+    const perFrame = (performance.now() - start) / 10;
+    console.info(`MemoryGraph: ${perFrame.toFixed(1)} ms per frame at 300 nodes (jsdom)`);
+    expect(perFrame).toBeLessThan(250);
+  });
+});
