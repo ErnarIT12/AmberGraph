@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 
 type Renderer = typeof import('@/lib/katexRender');
 
@@ -7,7 +7,13 @@ let loading: Promise<Renderer> | null = null;
 
 /** KaTeX is a separate chunk: it is fetched when the first formula appears. */
 function loadRenderer(): Promise<Renderer> {
-  loading ??= import('@/lib/katexRender').then((mod) => (loaded = mod));
+  loading ??= import('@/lib/katexRender').then(
+    (mod) => (loaded = mod),
+    (error: unknown) => {
+      loading = null; // the next formula to render tries again
+      throw error;
+    },
+  );
   return loading;
 }
 
@@ -16,7 +22,10 @@ function useTex(tex: string, display: boolean): string | null {
   useEffect(() => {
     if (renderer) return;
     let live = true;
-    void loadRenderer().then((mod) => live && setRenderer(mod));
+    loadRenderer().then(
+      (mod) => live && setRenderer(mod),
+      () => undefined, // the source stays on screen
+    );
     return () => {
       live = false;
     };
@@ -25,15 +34,15 @@ function useTex(tex: string, display: boolean): string | null {
 }
 
 /** A formula inside a line. Until KaTeX is ready, or if the source is invalid, the source shows. */
-export function MathSpan({ tex }: { tex: string }) {
+export const MathSpan = memo(function MathSpan({ tex }: { tex: string }) {
   const html = useTex(tex, false);
   if (html === null)
     return <code className="rounded-thumb bg-control px-1 font-mono text-callout">{tex}</code>;
   return <span dangerouslySetInnerHTML={{ __html: html }} />;
-}
+});
 
 /** A display formula on its own: scrolls sideways instead of overflowing the panel. */
-export function MathBlock({ tex }: { tex: string }) {
+export const MathBlock = memo(function MathBlock({ tex }: { tex: string }) {
   const html = useTex(tex, true);
   if (html === null)
     return (
@@ -47,4 +56,4 @@ export function MathBlock({ tex }: { tex: string }) {
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
-}
+});

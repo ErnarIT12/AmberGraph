@@ -1,5 +1,5 @@
 import { Check, Copy } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 
@@ -15,6 +15,7 @@ export async function copyText(text: string): Promise<boolean> {
     area.style.position = 'fixed';
     area.style.opacity = '0';
     document.body.append(area);
+    const active = document.activeElement;
     area.select();
     try {
       return document.execCommand('copy');
@@ -22,19 +23,22 @@ export async function copyText(text: string): Promise<boolean> {
       return false;
     } finally {
       area.remove();
+      if (active instanceof HTMLElement) active.focus();
     }
   }
 }
 
 /** A fenced code block: language label, Copy button, scrolls sideways. */
-export function CodeBlock({ text, lang }: { text: string; lang: string }) {
+export const CodeBlock = memo(function CodeBlock({ text, lang }: { text: string; lang: string }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
+  const [result, setResult] = useState<'copied' | 'failed' | null>(null);
   useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2000);
+    if (!result) return;
+    const timer = setTimeout(() => setResult(null), 2000);
     return () => clearTimeout(timer);
-  }, [copied]);
+  }, [result]);
+  const message =
+    result === 'copied' ? t('notebooks.code.copied') : result ? t('notebooks.code.copyFailed') : '';
   return (
     <div className="mt-3 overflow-hidden rounded-control bg-control first:mt-0">
       <div className="flex items-center justify-between gap-2 border-b-[0.5px] border-border-subtle py-1 pl-3 pr-1">
@@ -42,18 +46,21 @@ export function CodeBlock({ text, lang }: { text: string; lang: string }) {
         <Button
           variant="plain"
           size="sm"
-          icon={copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-          aria-label={copied ? undefined : t('notebooks.code.copyCode')}
-          onClick={() => void copyText(text).then(setCopied)}
+          icon={
+            result === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />
+          }
+          aria-label={t('notebooks.code.copyCode')}
+          onClick={() => void copyText(text).then((ok) => setResult(ok ? 'copied' : 'failed'))}
         >
-          <span aria-live="polite">
-            {copied ? t('notebooks.code.copied') : t('notebooks.code.copy')}
-          </span>
+          {message || t('notebooks.code.copy')}
         </Button>
+        <span role="status" className="sr-only">
+          {message}
+        </span>
       </div>
       <pre className="overflow-x-auto p-3 font-mono text-callout">
         <code>{text}</code>
       </pre>
     </div>
   );
-}
+});

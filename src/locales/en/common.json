@@ -629,6 +629,7 @@
     "code": {
       "copy": "Copy",
       "copied": "Copied",
+      "copyFailed": "Couldn't copy",
       "copyCode": "Copy code"
     },
     "chat": {

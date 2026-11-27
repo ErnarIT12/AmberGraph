@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useMemo, type ReactNode } from 'react';
 import type { Source } from '@/lib/api/notebooks';
 import { cn } from '@/lib/cn';
 import { CitationChip } from './CitationChip';
@@ -62,7 +62,7 @@ export function Markdown({
   sources: Source[];
   reading?: boolean;
 }) {
-  const blocks = parseMarkdown(stripPreferences(text));
+  const blocks = useMemo(() => parseMarkdown(stripPreferences(text)), [text]);
   return (
     <div className={cn('max-w-[68ch] text-fg', reading ? 'font-serif text-chat' : 'text-chat')}>
       {blocks.map((block, index) => {

@@ -34,7 +34,28 @@ function pushText(out: Inline[], text: string) {
   else if (text) out.push({ type: 'text', text });
 }
 
+/** Longest stretch parsed in one go: the patterns above rescan to the end when a closer is missing. */
+const CHUNK = 1024;
+
 export function parseInline(text: string): Inline[] {
+  if (text.length > CHUNK) {
+    // A very long line is parsed piece by piece at spaces, so a stray opener cannot make it quadratic.
+    const out: Inline[] = [];
+    for (let from = 0; from < text.length;) {
+      let to = Math.min(from + CHUNK, text.length);
+      if (to < text.length) to = Math.max(text.lastIndexOf(' ', to) + 1, from + 1);
+      for (const node of parseChunk(text.slice(from, to))) {
+        if (node.type === 'text') pushText(out, node.text);
+        else out.push(node);
+      }
+      from = to;
+    }
+    return out;
+  }
+  return parseChunk(text);
+}
+
+function parseChunk(text: string): Inline[] {
   const out: Inline[] = [];
   let last = 0;
   for (const match of text.matchAll(INLINE)) {
@@ -54,6 +75,16 @@ export function parseInline(text: string): Inline[] {
   return out;
 }
 
+/** Index of the `$` that closes a formula opened at `open`, by the same rules as INLINE; or -1. */
+function dollarCloser(text: string, open: number): number {
+  for (let j = open + 2; j < text.length; j += 1) {
+    if (text[j] !== '$' || /[\s\\]/.test(text[j - 1] ?? '') || /\d/.test(text[j + 1] ?? ''))
+      continue;
+    return j;
+  }
+  return -1;
+}
+
 /** Splits a table row on `|`, ignoring `\|`, code spans and `$…$` formulas, and the outer pipes. */
 function splitRow(line: string): string[] {
   const text = line.trim();
@@ -68,8 +99,11 @@ function splitRow(line: string): string[] {
     } else if (ch === '\\' && next) {
       cell += ch + next;
       i += 1;
-    } else if ((ch === '`' || ch === '$') && !/[\s$]/.test(next || ' ')) {
-      const close = text.indexOf(ch, i + 1);
+    } else if (
+      (ch === '`' && next !== '`' && next !== '') ||
+      (ch === '$' && !/[\s$]/.test(next || ' ') && !/\d/.test(text[i - 1] ?? ''))
+    ) {
+      const close = ch === '`' ? text.indexOf(ch, i + 1) : dollarCloser(text, i);
       const end = close === -1 ? i : close;
       cell += text.slice(i, end + 1);
       i = end;

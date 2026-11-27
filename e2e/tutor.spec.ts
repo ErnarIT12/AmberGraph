@@ -145,7 +145,7 @@ test('formulas, tables and code render, and the code copies', async ({ page, con
   await expect(log(page).getByRole('row')).toHaveCount(3);
 
   await log(page).getByRole('button', { name: 'Copy code' }).click();
-  await expect(log(page).getByRole('button', { name: 'Copied' })).toBeVisible();
+  await expect(log(page).getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(1);
   expect(await page.evaluate<string>('navigator.clipboard.readText()')).toContain(
     'def slope(f, a, h=1e-6):',
   );

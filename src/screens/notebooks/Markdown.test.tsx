@@ -124,6 +124,6 @@ describe('Markdown', () => {
     expect(container).toHaveTextContent('python');
     fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
     expect(writeText).toHaveBeenCalledWith('print(1)');
-    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent('Copied');
   });
 });

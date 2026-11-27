@@ -127,6 +127,24 @@ describe('inline math', () => {
   });
 });
 
+describe('long lines', () => {
+  it('parses 100 KB of unclosed openers quickly and keeps the text', () => {
+    for (const unit of ['x \\( ', 'x **a ', 'x $a ']) {
+      const text = unit.repeat(Math.ceil(100_000 / unit.length));
+      const start = performance.now();
+      const nodes = parseInline(text);
+      expect(performance.now() - start).toBeLessThan(100);
+      expect(nodes.map((n) => (n.type === 'text' ? n.text : '')).join('')).toBe(text);
+    }
+  });
+
+  it('still reads formatting inside a long paragraph', () => {
+    const nodes = parseInline(`${'word '.repeat(600)}**bold** and $x$`);
+    expect(nodes.some((n) => n.type === 'strong')).toBe(true);
+    expect(nodes.some((n) => n.type === 'math')).toBe(true);
+  });
+});
+
 describe('display math', () => {
   it('reads a one-line $$…$$ paragraph', () => {
     expect(parseMarkdown('$$ \\int_0^1 x\\,dx $$')).toEqual([
@@ -232,6 +250,11 @@ describe('tables', () => {
     expect(table.align).toHaveLength(50);
     expect(table.rows).toHaveLength(500);
     expect(table.rows[0]).toHaveLength(50);
+  });
+
+  it('keeps prices in cells as cells', () => {
+    const [table] = parseMarkdown('| Item | Price | Old |\n|---|---|---|\n| tea | $5 | $10 |');
+    expect(table).toMatchObject({ rows: [[[t('tea')], [t('$5')], [t('$10')]]] });
   });
 
   it('interrupts a paragraph', () => {
