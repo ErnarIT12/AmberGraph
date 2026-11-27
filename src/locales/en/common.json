@@ -154,7 +154,8 @@
       "odp": "OpenDocument presentation",
       "rtf": "Rich text",
       "table": "Spreadsheet",
-      "code": "Source code"
+      "code": "Source code",
+      "youtube": "YouTube video"
     },
     "view": {
       "label": "View",
@@ -173,7 +174,8 @@
     },
     "note": {
       "back": "Back to Library",
-      "untitled": "Untitled note"
+      "untitled": "Untitled note",
+      "openAtTime": "Open on YouTube at {{time}}"
     },
     "error": {
       "no_default_vault": "Amber couldn’t find a default library folder. Choose one in Settings.",
@@ -186,6 +188,7 @@
       "title_too_long": "The title is too long (up to 200 characters).",
       "invalid_pdf": "The PDF couldn’t be read.",
       "no_text": "No text found. A scanned PDF has no text layer.",
+      "no_transcript": "This video has no subtitles Amber can use, or it isn't available.",
       "invalid_note": "The note’s header is damaged.",
       "conflicting_id": "Another note already uses this ID.",
       "io": "The file couldn’t be read or written.",
@@ -637,7 +640,8 @@
         "odp": "ODP",
         "rtf": "RTF",
         "table": "TABLE",
-        "code": "CODE"
+        "code": "CODE",
+        "youtube": "YOUTUBE"
       },
       "add": "Add sources",
       "sheetDescription": "Choose what this notebook’s tutor can read.",

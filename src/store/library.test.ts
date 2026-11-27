@@ -138,7 +138,10 @@ describe('library store', () => {
       list_skipped: [],
     });
     await expect(useLibraryStore.getState().importUrl('https://example.com/a')).resolves.toBe(true);
-    expect(calls[0]).toEqual({ cmd: 'import_url', args: { url: 'https://example.com/a' } });
+    expect(calls[0]).toEqual({
+      cmd: 'import_url',
+      args: { url: 'https://example.com/a', lang: expect.any(String) },
+    });
     const state = useLibraryStore.getState();
     expect(state.lastImport).toEqual({ imported: 1, existing: 0, failed: [] });
     expect(state.documents).toEqual([DOC_A]);

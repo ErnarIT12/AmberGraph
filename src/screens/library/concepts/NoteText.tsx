@@ -1,6 +1,10 @@
 import type { Ref } from 'react';
+import { Play } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { openKeyPage } from '@/lib/api/ai';
 import { cn } from '@/lib/cn';
 import type { Segment } from '@/lib/noteText';
+import { splitTimestamps, youtubeTimeUrl } from '@/lib/youtube';
 
 interface NoteTextProps {
   segments: Segment[];
@@ -13,6 +17,8 @@ interface NoteTextProps {
   /** Concept titles by id, shown as tooltips. */
   titles: Record<string, string>;
   onSelect: (id: string) => void;
+  /** A YouTube transcript: its `## [MM:SS]` headings become links into this video. */
+  videoId?: string | null;
   ref: Ref<HTMLElement>;
 }
 
@@ -24,8 +30,10 @@ export function NoteText({
   flashId,
   titles,
   onSelect,
+  videoId,
   ref,
 }: NoteTextProps) {
+  const { t } = useTranslation();
   return (
     <article ref={ref} className="max-w-[68ch] whitespace-pre-wrap font-serif text-reading text-fg">
       {segments.map((segment, index) => {
@@ -37,7 +45,31 @@ export function NoteText({
             </mark>
           );
         }
-        if (markId === null) return text;
+        if (markId === null) {
+          if (!videoId) return text;
+          return splitTimestamps(text).map((part, i) => {
+            if ('text' in part) return part.text;
+            const url = youtubeTimeUrl(videoId, part.seconds);
+            return (
+              <a
+                key={`${index}-${i}`}
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                onClick={(event) => {
+                  event.preventDefault();
+                  void openKeyPage(url).then((opened) => {
+                    if (!opened) window.open(url, '_blank', 'noopener,noreferrer');
+                  });
+                }}
+                className="inline-flex items-center gap-1 rounded-thumb font-sans text-callout text-accent-text underline-offset-2 hover:underline"
+              >
+                <Play size={12} strokeWidth={1.8} aria-hidden="true" />
+                {t('library.note.openAtTime', { time: part.label })}
+              </a>
+            );
+          });
+        }
         if (kind === 'concept') {
           return (
             <span

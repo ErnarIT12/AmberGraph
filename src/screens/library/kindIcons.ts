@@ -10,6 +10,7 @@ import {
   Presentation,
   Table,
   Type,
+  Video,
   type LucideProps,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
@@ -30,4 +31,5 @@ export const KIND_ICONS: Record<LibraryDocument['kind'], ComponentType<LucidePro
   rtf: FileType,
   table: Table,
   code: Code,
+  youtube: Video,
 };
