@@ -184,7 +184,7 @@ test('cards flip, move and are marked; two are kept and become concepts', async 
   await studio(page)
     .getByRole('button', { name: /^Review/ })
     .click();
-  await expect(page.getByText('2 new')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '2 new' })).toBeVisible();
 });
 
 test('mind map branches fold by keyboard and the outline shows everything', async ({ page }) => {

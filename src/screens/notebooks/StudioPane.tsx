@@ -1,5 +1,5 @@
 import { Brain, Loader2, StickyNote } from 'lucide-react';
-import { useEffect, useMemo, type ComponentType } from 'react';
+import { useEffect, type ComponentType } from 'react';
 import type { LucideProps } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
@@ -53,18 +53,15 @@ function Tile({
 /** "Review (N)": N concepts of this notebook's active sources are due; opens the session. */
 function ReviewTile({ notebook }: { notebook: Notebook }) {
   const { t } = useTranslation();
-  const concepts = useConceptsStore((s) => s.concepts);
-  const memory = useConceptsStore((s) => s.memory);
+  // The whole store, derived on each render (cheap): in the browser, slice selectors did
+  // not re-render this tile after Flashcards' "Add cards to reviews" (found in e2e, cause unknown).
+  const { concepts, memory } = useConceptsStore();
   const now = useNow() / 1000;
   useEffect(() => {
     if (!isDemo()) void useSessionStore.getState().refresh();
   }, []);
-  const sourceKey = selectedSources(notebook).join(',');
-  const scoped = useMemo(
-    () => inSources(concepts, sourceKey ? sourceKey.split(',') : []),
-    [concepts, sourceKey],
-  );
-  const queue = useMemo(() => buildQueue(scoped, memory, now), [scoped, memory, now]);
+  const scoped = inSources(concepts, selectedSources(notebook));
+  const queue = buildQueue(scoped, memory, now);
   // The label counts what the session would hold: due first, else the new ones.
   const title =
     queue.due === 0 && queue.fresh > 0
