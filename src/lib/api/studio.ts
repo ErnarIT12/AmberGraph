@@ -83,6 +83,8 @@ export interface GenerateRequest {
   topic: string | null;
   /** Questions or cards; null for the other kinds. */
   count: number | null;
+  /** Null lets the backend use every source that is not excluded; empty fails with `no_passages`. */
+  sourceIds: string[] | null;
   /** Chosen by the caller so the run can be stopped with `cancelChat`. */
   requestId: string;
 }

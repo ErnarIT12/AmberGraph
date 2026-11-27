@@ -11,6 +11,8 @@ export interface Notebook {
   exam_date: string | null;
   /** Library document ids. */
   sources: string[];
+  /** Sources the student switched off for the tutor and Studio; a subset of `sources`. */
+  excluded_sources: string[];
   /** What the tutor learned about how the student likes to study. */
   preferences: string[];
   /** Body of `notebook.md`. */
@@ -23,13 +25,18 @@ export interface NotebookPatch {
   goal?: string;
   exam_date?: string | null;
   sources?: string[];
+  excluded_sources?: string[];
   preferences?: string[];
   notes?: string;
 }
 
+/** `tutor` asks and guides; `reference` answers directly from the sources. */
+export type ChatMode = 'tutor' | 'reference';
+
 export interface ChatSummary {
   id: string;
   title: string;
+  mode: ChatMode;
   /** ISO UTC timestamp. */
   created: string;
 }
@@ -117,6 +124,10 @@ export interface TutorRequest {
   /** Null starts a new chat. */
   chatId: string | null;
   message: string;
+  /** Null lets the backend use every source that is not excluded. */
+  sourceIds: string[] | null;
+  /** Null keeps the chat's mode (tutor for a new chat). */
+  mode: ChatMode | null;
   /** Chosen by the caller so the reply can be cancelled with `cancelChat` from the first event. */
   requestId: string;
 }

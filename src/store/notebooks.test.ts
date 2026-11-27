@@ -13,6 +13,7 @@ const NOTEBOOK: Notebook = {
   goal: '',
   exam_date: null,
   sources: ['calc'],
+  excluded_sources: [],
   preferences: ['short sessions', 'examples first'],
   notes: '',
   path: 'Notebooks/Calculus',
@@ -25,8 +26,18 @@ const SOURCE: Source = {
   start_utf16: 50,
   end_utf16: 100,
 };
-const OLD: ChatSummary = { id: 'c-old', title: 'Limits', created: '2026-11-01T10:00' };
-const NEW: ChatSummary = { id: 'c-new', title: 'Derivatives', created: '2026-11-20T10:00' };
+const OLD: ChatSummary = {
+  id: 'c-old',
+  title: 'Limits',
+  created: '2026-11-01T10:00',
+  mode: 'tutor',
+};
+const NEW: ChatSummary = {
+  id: 'c-new',
+  title: 'Derivatives',
+  created: '2026-11-20T10:00',
+  mode: 'tutor',
+};
 
 interface Internals {
   runCallback: (id: number, data: unknown) => void;
@@ -88,6 +99,7 @@ const chat = (id: string, text: string): Chat => ({
   id,
   title: id,
   created: '2026-11-01T10:00',
+  mode: 'tutor',
   turns: [{ role: 'user', text, sources: [] }],
 });
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -111,6 +123,34 @@ describe('applyTutorEvent', () => {
 });
 
 describe('notebooks store', () => {
+  it('sends the chosen mode, and a loaded chat brings its own', async () => {
+    const backend = fakeBackend({ 'c-new': { ...chat('c-new', 'Hi'), mode: 'reference' } });
+    await useNotebooksStore.getState().open('nb');
+    expect(useNotebooksStore.getState().mode).toBe('reference');
+    useNotebooksStore.getState().newChat();
+    expect(useNotebooksStore.getState().mode).toBe('reference');
+    useNotebooksStore.getState().setMode('tutor');
+    void useNotebooksStore.getState().send('Why?');
+    await tick();
+    expect(backend.callsTo('tutor_send')[0]?.args).toMatchObject({
+      mode: 'tutor',
+      sourceIds: null,
+    });
+  });
+
+  it('patches excluded sources through update', async () => {
+    const backend = fakeBackend();
+    await useNotebooksStore.getState().load();
+    expect(
+      await useNotebooksStore.getState().update('nb', { excluded_sources: ['calc'] }),
+    ).toBeNull();
+    expect(backend.callsTo('update_notebook')[0]?.args).toEqual({
+      id: 'nb',
+      patch: { excluded_sources: ['calc'] },
+    });
+    expect(useNotebooksStore.getState().notebooks[0]?.excluded_sources).toEqual(['calc']);
+  });
+
   it('open lists the chats and shows the newest one', async () => {
     const backend = fakeBackend({ 'c-new': chat('c-new', 'What is a derivative?') });
     await useNotebooksStore.getState().open('nb');
@@ -132,7 +172,13 @@ describe('notebooks store', () => {
     expect(s.sending).toBe(true);
     expect(s.turns).toEqual([{ role: 'user', text: 'Explain derivatives', sources: [] }]);
     const sent = backend.callsTo('tutor_send')[0]?.args;
-    expect(sent).toMatchObject({ notebookId: 'nb', chatId: null, message: 'Explain derivatives' });
+    expect(sent).toMatchObject({
+      notebookId: 'nb',
+      chatId: null,
+      message: 'Explain derivatives',
+      sourceIds: null,
+      mode: 'tutor',
+    });
 
     backend.emit({ type: 'sources', items: [SOURCE] });
     backend.emit({ type: 'delta', text: 'It is the slope ' });
@@ -151,7 +197,12 @@ describe('notebooks store', () => {
       sources: [SOURCE],
     });
 
-    backend.settle({ id: 'c-3', title: 'Explain derivatives', created: '2026-11-26T09:00' });
+    backend.settle({
+      id: 'c-3',
+      title: 'Explain derivatives',
+      created: '2026-11-26T09:00',
+      mode: 'tutor',
+    });
     await sending;
     s = useNotebooksStore.getState();
     expect(s.sending).toBe(false);

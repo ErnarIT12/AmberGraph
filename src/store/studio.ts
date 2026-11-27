@@ -96,6 +96,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         kind,
         topic: topic.trim() || null,
         count,
+        sourceIds: null,
         requestId,
       });
       if (mine !== seq) return;

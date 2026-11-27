@@ -9,6 +9,7 @@ import {
   notebookErrorKey,
   tutorSend,
   updateNotebook,
+  type ChatMode,
   type ChatSummary,
   type Notebook,
   type NotebookPatch,
@@ -66,6 +67,9 @@ interface NotebooksState {
   sending: boolean;
   /** i18n key of why the last message got no answer. */
   sendError: string | null;
+  /** Mode of the open chat; a new chat starts in the last one used. */
+  mode: ChatMode;
+  setMode: (mode: ChatMode) => void;
   setCreating: (creating: boolean) => void;
   load: () => Promise<void>;
   create: (title: string, goal?: string, examDate?: string | null) => Promise<Notebook | null>;
@@ -100,7 +104,9 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     set({ chatId, turns: [], chatLoading: true });
     try {
       const chat = await loadChat(notebookId, chatId);
-      if (seq === loadSeq) set({ turns: chat?.turns ?? [], chatLoading: false });
+      if (seq === loadSeq) {
+        set({ turns: chat?.turns ?? [], chatLoading: false, ...(chat ? { mode: chat.mode } : {}) });
+      }
     } catch (error) {
       if (seq === loadSeq) set({ chatLoading: false, sendError: notebookErrorKey(error) });
     }
@@ -120,6 +126,9 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     live: null,
     sending: false,
     sendError: null,
+    mode: 'tutor',
+
+    setMode: (mode) => set({ mode }),
 
     setCreating: (creating) => set({ creating, unavailable: false }),
 
@@ -212,7 +221,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
 
     send: async (message) => {
       const text = message.trim();
-      const { openId, chatId, sending } = get();
+      const { openId, chatId, sending, mode } = get();
       if (!text || !openId || sending) return;
       const run = ++runSeq;
       const requestId = newRequestId();
@@ -233,7 +242,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
       };
       try {
         const summary = await tutorSend(
-          { notebookId: openId, chatId, message: text, requestId },
+          { notebookId: openId, chatId, message: text, sourceIds: null, mode, requestId },
           onEvent,
         );
         if (run !== runSeq) return;
