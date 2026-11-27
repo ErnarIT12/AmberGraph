@@ -4,6 +4,7 @@ import { Logo } from '@/components/brand/Logo';
 import { Button } from '@/components/ui/Button';
 import { useAppStore } from '@/store/app';
 import { useNotebooksStore } from '@/store/notebooks';
+import { JobsIndicator } from './JobsIndicator';
 import { NavButtons } from './NavButtons';
 import { PaletteButton } from './PaletteButton';
 
@@ -58,6 +59,7 @@ function HomeBar() {
         >
           {t('notebooks.new')}
         </Button>
+        <JobsIndicator />
         <NavButtons />
         <PaletteButton />
       </div>
@@ -82,6 +84,7 @@ function ScreenBar({ slotRef }: { slotRef: (node: HTMLDivElement | null) => void
         <p className="min-w-0 truncate text-headline text-fg">{t(`nav.${route}`)}</p>
       )}
       <div ref={slotRef} className="ml-auto flex min-w-0 items-center gap-2" />
+      <JobsIndicator />
       <PaletteButton />
     </>
   );

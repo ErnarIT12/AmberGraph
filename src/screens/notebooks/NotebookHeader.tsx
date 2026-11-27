@@ -1,6 +1,7 @@
 import { ChevronLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Logo } from '@/components/brand/Logo';
+import { JobsIndicator } from '@/components/shell/JobsIndicator';
 import { NavButtons } from '@/components/shell/NavButtons';
 import { PaletteButton } from '@/components/shell/PaletteButton';
 import { IconButton } from '@/components/ui/IconButton';
@@ -24,6 +25,7 @@ export function NotebookHeader({ notebook }: { notebook: Notebook }) {
           <Logo variant="mark" />
         </span>
         <h1 className="min-w-0 flex-1 truncate text-title2 text-fg">{notebook.title}</h1>
+        <JobsIndicator />
         <NavButtons only={['graph', 'settings']} />
         <PaletteButton />
       </div>
