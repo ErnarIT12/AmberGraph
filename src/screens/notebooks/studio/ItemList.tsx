@@ -37,7 +37,7 @@ export function ItemList() {
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-callout text-fg">{item.title}</span>
-                  <span className="block text-footnote text-fg-muted">
+                  <span className="block truncate text-footnote text-fg-muted">
                     {t('notebooks.studio.meta', {
                       kind: t(`notebooks.studio.${item.kind}`),
                       date: formatShortDate(new Date(item.created), i18n.language),
