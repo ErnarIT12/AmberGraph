@@ -70,7 +70,7 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
 
 /// `href` (percent-encoded, relative to `dir`) as an archive path. Absolute references and
 /// anything climbing above the archive root are refused.
-fn resolve(dir: &str, href: &str) -> Result<String> {
+pub(super) fn resolve(dir: &str, href: &str) -> Result<String> {
     let href = percent_decode(href);
     if href.starts_with('/') || href.contains(['\\', '\0', ':']) {
         return Err(Error::InvalidDocument);

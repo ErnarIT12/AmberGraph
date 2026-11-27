@@ -23,6 +23,7 @@ mod vectors;
 #[cfg(test)]
 mod vectors_tests;
 mod web;
+mod xlsx;
 
 use serde::{Deserialize, Serialize};
 use std::{
