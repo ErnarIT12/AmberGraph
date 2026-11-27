@@ -2,7 +2,10 @@
 use super::embed::{Embedder, Kind};
 use super::hybrid::{self, ScoredHit};
 use super::*;
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{
+    atomic::{AtomicBool, Ordering::SeqCst},
+    Mutex,
+};
 use tauri::ipc::Channel;
 
 /// Chunks embedded per library-lock cycle.
@@ -52,17 +55,27 @@ impl Drop for Running {
     }
 }
 
-/// Clears a cancel request when the run that could receive it ends, so none leaks into the next.
-struct ClearOnDrop(&'static AtomicBool);
+/// Makes "is a run active" and "store a cancel" one step relative to the end of a run.
+static GATE: Mutex<()> = Mutex::new(());
 
-impl Drop for ClearOnDrop {
+/// Ends a run: clears its cancel request and releases the run in one step under `GATE`, so a
+/// cancel cannot slip in after the clear and stop the next run.
+struct EndRun {
+    running: Option<Running>,
+    cancel: &'static AtomicBool,
+}
+
+impl Drop for EndRun {
     fn drop(&mut self) {
-        self.0.store(false, SeqCst);
+        let _gate = crate::sync::lock(&GATE);
+        self.cancel.store(false, SeqCst);
+        drop(self.running.take());
     }
 }
 
 /// Asks the run to stop. With no run active there is nothing to cancel, so nothing is stored.
 fn request_cancel(active: &AtomicBool, cancel: &AtomicBool) {
+    let _gate = crate::sync::lock(&GATE);
     if active.load(SeqCst) {
         cancel.store(true, SeqCst);
     }
@@ -146,9 +159,10 @@ pub async fn download_embedding_model(
 pub async fn index_embeddings(app: tauri::AppHandle, on_progress: Channel<Event>) -> Result<()> {
     let running = Running::start(&EMBEDDING)?;
     tauri::async_runtime::spawn_blocking(move || {
-        // Declared after `running`, so the flag is cleared before the next run may start.
-        let _running = running;
-        let _clear = ClearOnDrop(&CANCEL);
+        let _end = EndRun {
+            running: Some(running),
+            cancel: &CANCEL,
+        };
         let lib = open(&app)?;
         let model = model::shared(&lib.models_dir())?;
         let finished = run(&lib, &*model, &CANCEL, |event| {
@@ -248,15 +262,21 @@ mod tests {
             "idle cancel must not outlive the call"
         );
         let running = Running::start(&ACTIVE).unwrap();
-        let clear = ClearOnDrop(&CANCEL);
         request_cancel(&ACTIVE, &CANCEL);
         assert!(
             CANCEL.load(SeqCst),
             "cancel right after the claim is honoured"
         );
-        drop(clear);
-        drop(running);
-        assert!(!CANCEL.load(SeqCst));
+        drop(EndRun {
+            running: Some(running),
+            cancel: &CANCEL,
+        });
+        assert!(!CANCEL.load(SeqCst) && !ACTIVE.load(SeqCst));
+        request_cancel(&ACTIVE, &CANCEL);
+        assert!(
+            !CANCEL.load(SeqCst),
+            "a cancel after the run ended is dropped"
+        );
     }
 
     #[test]
