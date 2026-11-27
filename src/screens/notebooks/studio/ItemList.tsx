@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/ui/IconButton';
 import { formatShortDate } from '@/lib/date';
 import { useStudioStore } from '@/store/studio';
+import { useStudioJobs } from '@/store/studioJobs';
+import { JobRows } from './JobRows';
 import { KIND_ICONS } from './kinds';
 
 /** What was made in this notebook: open an item, or delete it. */
@@ -10,11 +12,18 @@ export function ItemList() {
   const { t, i18n } = useTranslation();
   const items = useStudioStore((s) => s.items);
   const openId = useStudioStore((s) => s.item?.id);
-  if (items.length === 0) return null;
+  const notebookId = useStudioStore((s) => s.notebookId);
+  const allJobs = useStudioJobs((s) => s.jobs);
+  // Running and failed ones of this notebook, oldest first; finished ones are in `items`.
+  const jobs = Object.values(allJobs)
+    .filter((j) => j.notebookId === notebookId && j.status !== 'done')
+    .sort((a, b) => a.startedAt - b.startedAt);
+  if (items.length === 0 && jobs.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
       <h3 className="text-callout font-medium text-fg-muted">{t('notebooks.studio.made')}</h3>
       <ul className="flex flex-col gap-0.5">
+        <JobRows jobs={jobs} />
         {items.map((item) => {
           const Icon = KIND_ICONS[item.kind];
           return (

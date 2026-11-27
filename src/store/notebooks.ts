@@ -114,14 +114,45 @@ const confirmed = new Map<string, string[]>();
 const noteChains = new Map<string, Promise<string | null>>();
 const queued = new Map<string, number>();
 const chains = new Map<string, Promise<string | null>>();
+// Every reply still streaming. One whose chat is not on screen keeps running into its record; the
+// backend saves it when it is done, and coming back to the chat picks the stream up again. A reply
+// in a brand-new chat has no chat id until it is saved, so it belongs to its notebook's draft chat.
+interface RunRecord {
+  notebookId: string;
+  chatId: string | null;
+  question: string;
+  live: LiveReply;
+}
+const runs = new Map<number, RunRecord>();
+/** The run whose events reach the screen; `runSeq` itself only ever grows. */
+let activeRun: number | null = null;
+
+function runOf(notebookId: string, chatId: string | null): [number, RunRecord] | undefined {
+  for (const entry of runs) {
+    if (entry[1].notebookId === notebookId && entry[1].chatId === chatId) return entry;
+  }
+  return undefined;
+}
 
 export const useNotebooksStore = create<NotebooksState>((set, get) => {
-  /** Leaves the running reply behind: its events and result no longer reach the state. */
+  /** Leaves the running reply behind: it keeps streaming into its record. */
   function abandonReply() {
-    const { live } = get();
-    runSeq += 1;
-    if (live) void cancelChat(live.requestId).catch(() => undefined);
+    activeRun = null;
     set({ live: null, sending: false, sendError: null });
+  }
+
+  /** Coming back to a chat whose reply is still streaming: show it again. */
+  function reattach(notebookId: string, chatId: string | null, turns: Turn[]): boolean {
+    const found = runOf(notebookId, chatId);
+    if (!found) return false;
+    const [run, rec] = found;
+    activeRun = run;
+    set({
+      turns: [...turns, { role: 'user', text: rec.question, sources: [] }],
+      live: rec.live,
+      sending: true,
+    });
+    return true;
   }
 
   const replace = (notebook: Notebook) =>
@@ -133,6 +164,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
       const chat = await loadChat(notebookId, chatId);
       if (seq === loadSeq) {
         set({ turns: chat?.turns ?? [], chatLoading: false, ...(chat ? { mode: chat.mode } : {}) });
+        reattach(notebookId, chatId, chat?.turns ?? []);
       }
     } catch (error) {
       if (seq === loadSeq) set({ chatLoading: false, sendError: notebookErrorKey(error) });
@@ -256,7 +288,8 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
         const chats = [...((await listChats(id)) ?? [])].sort(byNewest);
         if (seq !== loadSeq) return;
         set({ chats });
-        if (chats[0]) await loadInto(id, chats[0].id, seq);
+        if (reattach(id, null, [])) set({ chatLoading: false });
+        else if (chats[0]) await loadInto(id, chats[0].id, seq);
         else set({ chatLoading: false });
       } catch (error) {
         if (seq === loadSeq) set({ chatLoading: false, sendError: notebookErrorKey(error) });
@@ -291,6 +324,12 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     removeChat: async (chatId) => {
       const { openId } = get();
       if (!openId) return;
+      if (get().chatId === chatId) get().stop();
+      const running = runOf(openId, chatId);
+      if (running) {
+        runs.delete(running[0]);
+        void cancelChat(running[1].live.requestId).catch(() => undefined);
+      }
       try {
         await deleteChat(openId, chatId);
       } catch (error) {
@@ -305,35 +344,69 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
       const text = message.trim();
       const { openId, chatId, sending, mode } = get();
       if (!text || !openId || sending) return;
+      // Its reply is still on the way (the chat was only just opened again).
+      if (chatId && runOf(openId, chatId)) return;
       const nb = get().notebooks.find((n) => n.id === openId);
       if (nb && noneSelected(nb)) {
         set({ sendError: 'notebooks.chat.selectSources' });
         return;
       }
       const run = ++runSeq;
+      activeRun = run;
       const requestId = newRequestId();
+      const rec: RunRecord = {
+        notebookId: openId,
+        chatId,
+        question: text,
+        live: { requestId, text: '', sources: [] },
+      };
+      runs.set(run, rec);
       set((s) => ({
         turns: [...s.turns, { role: 'user', text, sources: [] }],
-        live: { requestId, text: '', sources: [] },
+        live: rec.live,
         sending: true,
         sendError: null,
       }));
-      const finish = () => set((s) => ({ turns: commit(s.turns, s.live), live: null }));
+      /** The reply has ended: on screen it becomes a turn; left behind it is only forgotten. */
+      const conclude = (errorKey?: string) => {
+        const had = runs.delete(run);
+        if (activeRun !== run) return;
+        set((s) => ({
+          turns: had ? commit(s.turns, s.live) : s.turns,
+          live: null,
+          ...(errorKey ? { sendError: errorKey } : {}),
+        }));
+      };
       const onEvent = (event: TutorEvent) => {
-        if (run !== runSeq) return;
-        if (event.type === 'done') finish();
-        else if (event.type === 'error') {
-          finish();
-          set({ sendError: notebookErrorKey(event.error) });
-        } else set((s) => (s.live ? { live: applyTutorEvent(s.live, event) } : {}));
+        if (!runs.has(run)) return;
+        if (event.type === 'done') conclude();
+        else if (event.type === 'error') conclude(notebookErrorKey(event.error));
+        else {
+          rec.live = applyTutorEvent(rec.live, event);
+          if (activeRun === run) set({ live: rec.live });
+        }
+      };
+      /** A reply that ended while its chat was away: show what the backend saved. */
+      const settleAway = async (summary: ChatSummary | null) => {
+        void get().loadRecent();
+        if (get().openId !== openId) return;
+        const chats = [...((await listChats(openId)) ?? [])].sort(byNewest);
+        if (get().openId !== openId) return;
+        set({ chats });
+        const viewing = get().chatId;
+        // Looking at that chat (or the empty draft it came from) with nothing else running.
+        if (activeRun === null && (viewing === chatId || (chatId === null && viewing === null))) {
+          const id = chatId ?? summary?.id;
+          if (id) await loadInto(openId, id, ++loadSeq);
+        }
       };
       try {
         const summary = await tutorSend(
           { notebookId: openId, chatId, message: text, sourceIds: null, mode, requestId },
           onEvent,
         );
-        if (run !== runSeq) return;
-        finish();
+        conclude();
+        if (activeRun !== run) return await settleAway(summary).catch(() => undefined);
         if (summary) {
           set((s) => ({
             chatId: summary.id,
@@ -348,12 +421,14 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
           })
           .catch(() => undefined);
       } catch (error) {
-        if (run !== runSeq) return;
-        finish();
+        conclude(error === 'cancelled' ? undefined : notebookErrorKey(error));
         // Stopping before the first word is a choice, not a failure.
-        if (error !== 'cancelled') set({ sendError: notebookErrorKey(error) });
+        if (activeRun !== run) await settleAway(null).catch(() => undefined);
       } finally {
-        if (run === runSeq) set({ sending: false });
+        if (activeRun === run) {
+          activeRun = null;
+          set({ sending: false });
+        }
       }
     },
 
