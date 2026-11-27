@@ -52,6 +52,22 @@ impl Drop for Running {
     }
 }
 
+/// Clears a cancel request when the run that could receive it ends, so none leaks into the next.
+struct ClearOnDrop(&'static AtomicBool);
+
+impl Drop for ClearOnDrop {
+    fn drop(&mut self) {
+        self.0.store(false, SeqCst);
+    }
+}
+
+/// Asks the run to stop. With no run active there is nothing to cancel, so nothing is stored.
+fn request_cancel(active: &AtomicBool, cancel: &AtomicBool) {
+    if active.load(SeqCst) {
+        cancel.store(true, SeqCst);
+    }
+}
+
 /// Embeds every chunk without a vector, a batch at a time. The library lock is taken per step
 /// and never held while the model runs. Returns false when cancelled before the end.
 fn run(
@@ -129,9 +145,10 @@ pub async fn download_embedding_model(
 #[tauri::command]
 pub async fn index_embeddings(app: tauri::AppHandle, on_progress: Channel<Event>) -> Result<()> {
     let running = Running::start(&EMBEDDING)?;
-    CANCEL.store(false, SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
+        // Declared after `running`, so the flag is cleared before the next run may start.
         let _running = running;
+        let _clear = ClearOnDrop(&CANCEL);
         let lib = open(&app)?;
         let model = model::shared(&lib.models_dir())?;
         let finished = run(&lib, &*model, &CANCEL, |event| {
@@ -148,7 +165,7 @@ pub async fn index_embeddings(app: tauri::AppHandle, on_progress: Channel<Event>
 
 #[tauri::command]
 pub fn cancel_embeddings() {
-    CANCEL.store(true, SeqCst);
+    request_cancel(&EMBEDDING, &CANCEL);
 }
 
 /// Hybrid (lexical + semantic) search over all notes or only `document_ids`.
@@ -219,6 +236,21 @@ mod tests {
         assert_eq!(s.chunks_embedded, BATCH as u64);
         assert!(run(&lib, &Fake, &AtomicBool::new(false), |_| ()).unwrap());
         assert_eq!(status(&lib).unwrap().chunks_embedded, (BATCH * 2) as u64);
+    }
+
+    #[test]
+    fn cancel_is_kept_from_the_moment_a_run_is_claimed_and_cleared_when_it_ends() {
+        static ACTIVE: AtomicBool = AtomicBool::new(false);
+        static CANCEL: AtomicBool = AtomicBool::new(false);
+        request_cancel(&ACTIVE, &CANCEL);
+        assert!(!CANCEL.load(SeqCst), "idle cancel must not outlive the call");
+        let running = Running::start(&ACTIVE).unwrap();
+        let clear = ClearOnDrop(&CANCEL);
+        request_cancel(&ACTIVE, &CANCEL);
+        assert!(CANCEL.load(SeqCst), "cancel right after the claim is honoured");
+        drop(clear);
+        drop(running);
+        assert!(!CANCEL.load(SeqCst));
     }
 
     #[test]
