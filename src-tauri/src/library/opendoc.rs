@@ -10,6 +10,11 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
     Ok((package.title_in("meta.xml"), markdown(&xml)?))
 }
 
+/// Declared runs of spaces (`text:c`) are cut to this many, and stop once a paragraph holds
+/// this many bytes, so a tiny file cannot expand into a huge one.
+const MAX_SPACES: usize = 16;
+const MAX_PARA_FILL: usize = 4096;
+
 #[derive(Default)]
 struct Para {
     text: String,
@@ -63,8 +68,8 @@ fn markdown(xml: &str) -> Result<String> {
             "list" => lists += 1,
             "s" => {
                 let count = tag.attr("text:c").and_then(|c| c.parse().ok()).unwrap_or(1);
-                if let Some(para) = paras.last_mut() {
-                    para.text.push_str(&" ".repeat(count.min(100)));
+                if let Some(para) = paras.last_mut().filter(|p| p.text.len() < MAX_PARA_FILL) {
+                    para.text.push_str(&" ".repeat(count.min(MAX_SPACES)));
                 }
             }
             "tab" | "line-break" => {
@@ -163,6 +168,14 @@ mod tests {
             markdown(&xml).unwrap(),
             "# Память\n\nТело  и\tвкладка конец\n\n- раз\n- два\n\n### Глубоко\n\n| A\\| | B |\n| --- | --- |\n| 1 |  |\n\nafter"
         );
+    }
+
+    #[test]
+    fn space_runs_cannot_amplify() {
+        let spaces = r#"<text:s text:c="999999999"/>"#.repeat(20_000);
+        let xml = content(&format!("<text:p>a{spaces}b</text:p>"));
+        let md = markdown(&xml).unwrap();
+        assert!(md.len() < 5000, "{}", md.len());
     }
 
     #[test]
