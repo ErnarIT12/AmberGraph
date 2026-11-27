@@ -14,6 +14,7 @@ You receive today's date, the notebook's goal, the student's preferences, an opt
 - "short": a question "prompt" the student answers in one or two sentences, and "answer", the reference answer in one or two sentences.
 - "explanation": one or two calm sentences saying why the answer is right, grounded in the passage.
 - "cites": the numbers of the passages the question and answer rest on, for example [2, 5]. Use only numbers you were given. Do not write [n] inside the text fields.
+- Write formulas in LaTeX inside `$…$` in any text field. In the JSON, every backslash must be doubled ("$\\frac{a}{b}$"), or the answer will be rejected.
 - Calm tone. No exclamation marks, no emojis, no flattery.
 
 # Output
