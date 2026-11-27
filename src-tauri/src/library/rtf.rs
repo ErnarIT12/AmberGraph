@@ -116,9 +116,12 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
                     b'\'' => {
                         let hex = bytes
                             .get(i..i + 2)
+                            .filter(|h| h.iter().all(u8::is_ascii_hexdigit))
                             .and_then(|h| std::str::from_utf8(h).ok());
                         let value = hex.and_then(|h| u8::from_str_radix(h, 16).ok());
-                        i += 2;
+                        if value.is_some() {
+                            i += 2;
+                        }
                         if let Some(value) = value {
                             if state.drop_next > 0 {
                                 state.drop_next -= 1;
@@ -158,6 +161,10 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
                             i += 1;
                         }
                         control(&mut r, &mut state, &word, number);
+                        if word == "bin" {
+                            // Binary payload: not RTF syntax, whatever bytes it holds.
+                            i = (i + number.unwrap_or(0).max(0) as usize).min(bytes.len());
+                        }
                     }
                     _ => (),
                 }
@@ -271,6 +278,12 @@ mod tests {
         );
         // A surrogate pair is one character.
         assert_eq!(text(r"{\rtf1 \u-10179?\u-8704?ok}"), "😀ok");
+    }
+
+    #[test]
+    fn bad_hex_escapes_and_binary_payloads() {
+        assert_eq!(text(r"{\rtf1 a\'zzb\'+1c}"), "azzb+1c");
+        assert_eq!(text(r"{\rtf1 a\bin4 }}{{b}"), "ab");
     }
 
     #[test]
