@@ -7,8 +7,9 @@
 | [architecture/ai-providers.md](architecture/ai-providers.md) | Model providers, key storage, streaming chat commands. |
 | [architecture/concepts.md](architecture/concepts.md) | Concept files, extraction with the default model, review before saving. |
 | [architecture/learning-session.md](architecture/learning-session.md) | The Recall → Explain → Connect → Retain session, queue, AI check and ratings. |
+| [architecture/notebooks.md](architecture/notebooks.md) | Notebooks, tutor and studio. |
 | [architecture/review-journal.md](architecture/review-journal.md) | How review history is stored on disk. |
 | [release.md](release.md) | Cutting a release, unsigned-build warnings, signing later. |
-| [screenshots/](screenshots/) | UI screenshots (themes x languages) used in the README and PRs. |
+| [screenshots/](screenshots/) | UI screenshots (themes x languages) used in the README and PRs. Regenerate with `pnpm screenshots`. |
 
 Rules for agents and contributors live in [../AGENTS.md](../AGENTS.md).
