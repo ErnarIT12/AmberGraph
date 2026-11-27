@@ -9,6 +9,7 @@ export type LibraryError =
   | 'unsupported_format'
   | 'too_large'
   | 'invalid_text'
+  | 'title_too_long'
   | 'invalid_pdf'
   | 'invalid_document'
   | 'invalid_url'

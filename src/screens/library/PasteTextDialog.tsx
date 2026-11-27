@@ -76,6 +76,7 @@ export function PasteTextDialog({ onClose }: { onClose: () => void }) {
             <p className="text-callout text-fg-muted">{t('import.text.description')}</p>
             <TextField
               value={title}
+              maxLength={200}
               placeholder={t('import.text.titlePlaceholder')}
               aria-label={t('import.text.titleLabel')}
               onChange={(event) => setTitle(event.target.value)}

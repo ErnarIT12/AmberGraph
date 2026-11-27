@@ -44,6 +44,7 @@ pub enum Error {
     UnsupportedFormat,
     TooLarge,
     InvalidText,
+    TitleTooLong,
     InvalidPdf,
     InvalidDocument,
     InvalidUrl,

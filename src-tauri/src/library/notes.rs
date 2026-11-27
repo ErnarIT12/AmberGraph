@@ -252,7 +252,7 @@ fn import_pasted(db: &mut Connection, vault: &Path, title: &str, text: &str) -> 
             .take(DERIVED_TITLE_CHARS)
             .collect()
     } else if title.chars().count() > MAX_TITLE_CHARS {
-        return Err(Error::InvalidText);
+        return Err(Error::TitleTooLong);
     } else {
         title
     };

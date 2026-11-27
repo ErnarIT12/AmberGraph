@@ -9,6 +9,7 @@ const KNOWN_ERRORS: Record<LibraryError, true> = {
   unsupported_format: true,
   too_large: true,
   invalid_text: true,
+  title_too_long: true,
   invalid_pdf: true,
   invalid_document: true,
   invalid_url: true,

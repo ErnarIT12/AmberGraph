@@ -69,7 +69,7 @@ fn pasted_text_limits_and_derived_title() {
     assert_eq!(fail("t", " \n\t"), Error::NoText);
     assert_eq!(fail("t", "a\0b"), Error::InvalidText);
     assert_eq!(fail("t", &"a".repeat(2 * 1024 * 1024 + 1)), Error::TooLarge);
-    assert_eq!(fail(&"t".repeat(201), "text"), Error::InvalidText);
+    assert_eq!(fail(&"t".repeat(201), "text"), Error::TitleTooLong);
     let long = format!("\n{}\nrest", "x".repeat(120));
     let Outcome::Imported { .. } = lib.import_text(" ", &long).unwrap().outcome else {
         panic!()

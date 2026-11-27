@@ -183,6 +183,7 @@
       "unsupported_format": "Unsupported type. Use a document, web page, e-book, spreadsheet, text or code file; a link must lead to a web page or text.",
       "too_large": "The file, page or text is too large (files up to 50 MB, web pages up to 5 MB, pasted text up to 2 MB).",
       "invalid_text": "The file isn’t valid UTF-8 text.",
+      "title_too_long": "The title is too long (up to 200 characters).",
       "invalid_pdf": "The PDF couldn’t be read.",
       "no_text": "No text found. A scanned PDF has no text layer.",
       "invalid_note": "The note’s header is damaged.",
