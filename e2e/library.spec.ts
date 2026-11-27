@@ -14,7 +14,7 @@ test('Import… lists the picked documents with kind and path', async ({ page })
   await start(page);
   await nav(page, 'Library').click();
   await expect(
-    page.getByRole('group', { name: 'Drop PDF, Word, PowerPoint, Markdown or text files here' }),
+    page.getByRole('group', { name: /Drop documents, books, tables or code here/ }),
   ).toBeVisible();
 
   await page.getByRole('banner').getByRole('button', { name: 'Import…' }).click();
@@ -35,7 +35,7 @@ test('dropping files imports the supported ones and reports failures', async ({ 
   await start(page);
   await nav(page, 'Library').click();
   const zone = page.getByRole('group', {
-    name: 'Drop PDF, Word, PowerPoint, Markdown or text files here',
+    name: /Drop documents, books, tables or code here/,
   });
   await expect(page.getByRole('main')).toBeVisible();
 
@@ -51,7 +51,7 @@ test('dropping files imports the supported ones and reports failures', async ({ 
   });
   await expect(page.getByRole('status')).toContainText('1 imported · 1 failed');
   await expect(page.getByRole('status')).toContainText(
-    '1 file skipped: only PDF, Word, PowerPoint, Markdown and text files can be imported',
+    '1 file skipped: this file type can’t be imported',
   );
   await page.getByText('Details').click();
   await expect(page.getByText('scan.pdf: No text found')).toBeVisible();
@@ -138,7 +138,9 @@ test('skipped notes show a banner with a disclosure of paths and reasons', async
   await expect(page.getByText('Inbox/broken.md')).toBeVisible();
   await expect(page.getByText('The file isn’t valid UTF-8 text.')).toBeVisible();
   await expect(
-    page.getByText('The file or page is too large (files up to 50 MB, web pages up to 5 MB).'),
+    page.getByText(
+      'The file, page or text is too large (files up to 50 MB, web pages up to 5 MB, pasted text up to 2 MB).',
+    ),
   ).toBeVisible();
 });
 
@@ -201,7 +203,7 @@ test('a web link is validated, imported once and shown with the Web page kind', 
 }) => {
   await start(page);
   await nav(page, 'Library').click();
-  const zone = page.getByRole('group', { name: /Drop PDF, Word/ });
+  const zone = page.getByRole('group', { name: /Drop documents, books/ });
   const field = zone.getByRole('textbox', { name: 'Web link' });
   await expect(zone.getByText('Nothing else is sent')).toBeVisible();
 
@@ -256,5 +258,66 @@ test('dropping Word and PowerPoint files imports them with their own kinds', asy
   await expect(rows.filter({ hasText: 'Cell biology' })).toContainText('PowerPoint presentation');
   expect(await callsTo(page, 'import_files')).toEqual([
     { paths: ['/Users/demo/Course/lecture.docx', '/Users/demo/Course/deck.pptx'] },
+  ]);
+});
+
+test('Paste text saves a pasted source, and the same text is not added twice', async ({ page }) => {
+  await start(page);
+  await nav(page, 'Library').click();
+  const zone = page.getByRole('group', { name: /Drop documents, books/ });
+  await zone.getByRole('button', { name: 'Paste text…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Paste text' });
+  const importButton = dialog.getByRole('button', { name: 'Import', exact: true });
+  await expect(importButton).toBeDisabled();
+
+  await dialog.getByRole('textbox', { name: 'Title' }).fill('Lecture notes');
+  await dialog.getByRole('textbox', { name: 'Text' }).fill('The derivative is a slope.');
+  await expect(dialog.getByText('26 characters')).toBeVisible();
+  await dialog.getByRole('textbox', { name: 'Text' }).press('Control+Enter');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('status')).toContainText('1 imported');
+  const rows = page.getByRole('main').getByRole('listitem');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Lecture notes');
+  await expect(rows.first()).toContainText('Pasted text');
+
+  await page.getByRole('banner').getByRole('button', { name: 'Paste text…' }).click();
+  await page.getByRole('textbox', { name: 'Text' }).fill('The derivative is a slope.');
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('1 already in library');
+  expect(await callsTo(page, 'import_text')).toEqual([
+    { title: 'Lecture notes', text: 'The derivative is a slope.' },
+    { title: '', text: 'The derivative is a slope.' },
+  ]);
+});
+
+test('the Paste text sheet closes with Esc and returns focus', async ({ page }) => {
+  // The 2 MB limit is covered by the PasteTextDialog unit test; rendering megabytes in a
+  // browser textarea is too slow for CI.
+  await start(page);
+  await nav(page, 'Library').click();
+  const opener = page.getByRole('group', { name: /Drop documents, books/ }).getByRole('button', {
+    name: 'Paste text…',
+  });
+  await opener.click();
+  const dialog = page.getByRole('dialog', { name: 'Paste text' });
+  await dialog.getByRole('textbox', { name: 'Text' }).fill('Draft that is not saved.');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  expect(await callsTo(page, 'import_text')).toEqual([]);
+});
+
+test('dropping accepts the new formats and skips unsupported files', async ({ page }) => {
+  await start(page);
+  await nav(page, 'Library').click();
+  await expect(page.getByRole('main')).toBeVisible();
+  await emitNative(page, 'tauri://drag-drop', {
+    paths: ['/x/book.epub', '/x/data.csv', '/x/script.py', '/x/setup.exe'],
+    position: { x: 1, y: 1 },
+  });
+  await expect(page.getByRole('status')).toContainText('1 file skipped');
+  expect(await callsTo(page, 'import_files')).toEqual([
+    { paths: ['/x/book.epub', '/x/data.csv', '/x/script.py'] },
   ]);
 });

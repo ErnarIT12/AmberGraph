@@ -61,7 +61,7 @@
   },
   "import": {
     "action": "Import…",
-    "drop": "Drop PDF, Word, PowerPoint, Markdown or text files here",
+    "drop": "Drop documents, books, tables or code here: PDF, Word, EPUB, Markdown, CSV, Excel and more",
     "browser": "Import works in the desktop app",
     "importing": "Importing…",
     "summary": {
@@ -72,8 +72,8 @@
     "openLibrary": "Open Library",
     "details": "Details",
     "failure": "{{name}}: {{reason}}",
-    "rejected_one": "{{count}} file skipped: only PDF, Word, PowerPoint, Markdown and text files can be imported",
-    "rejected_other": "{{count}} files skipped: only PDF, Word, PowerPoint, Markdown and text files can be imported",
+    "rejected_one": "{{count}} file skipped: this file type can’t be imported",
+    "rejected_other": "{{count}} files skipped: this file type can’t be imported",
     "link": {
       "open": "Add link…",
       "label": "Web link",
@@ -81,6 +81,19 @@
       "action": "Add link",
       "invalid": "Enter a web address that starts with http:// or https://",
       "note": "Amber downloads the page from this address. Nothing else is sent."
+    },
+    "text": {
+      "open": "Paste text…",
+      "title": "Paste text",
+      "description": "Save text you copied as a source. It stays on this device.",
+      "titleLabel": "Title",
+      "titlePlaceholder": "Title (optional)",
+      "label": "Text",
+      "placeholder": "Paste or type text here",
+      "action": "Import",
+      "tooLarge": "The text is too large. Pasted text can be up to 2 MB.",
+      "count_one": "{{count}} character",
+      "count_other": "{{count}} characters"
     }
   },
   "today": {
@@ -133,7 +146,15 @@
       "txt": "Plain text",
       "docx": "Word document",
       "pptx": "PowerPoint presentation",
-      "web": "Web page"
+      "web": "Web page",
+      "text": "Pasted text",
+      "html": "HTML page",
+      "epub": "E-book",
+      "odt": "OpenDocument text",
+      "odp": "OpenDocument presentation",
+      "rtf": "Rich text",
+      "table": "Spreadsheet",
+      "code": "Source code"
     },
     "view": {
       "label": "View",
@@ -159,9 +180,10 @@
       "not_found": "This file or note couldn’t be found.",
       "permission_denied": "Amber doesn’t have permission to access this.",
       "invalid_path": "This path can’t be used.",
-      "unsupported_format": "Unsupported type. Use PDF, Word, PowerPoint, Markdown or text; a link must lead to a web page or text.",
-      "too_large": "The file or page is too large (files up to 50 MB, web pages up to 5 MB).",
+      "unsupported_format": "Unsupported type. Use a document, web page, e-book, spreadsheet, text or code file; a link must lead to a web page or text.",
+      "too_large": "The file, page or text is too large (files up to 50 MB, web pages up to 5 MB, pasted text up to 2 MB).",
       "invalid_text": "The file isn’t valid UTF-8 text.",
+      "title_too_long": "The title is too long (up to 200 characters).",
       "invalid_pdf": "The PDF couldn’t be read.",
       "no_text": "No text found. A scanned PDF has no text layer.",
       "invalid_note": "The note’s header is damaged.",
@@ -172,7 +194,7 @@
       "invalid_query": "This search can’t be run. Try different words.",
       "worker": "A background task stopped unexpectedly.",
       "unknown": "Something went wrong.",
-      "invalid_document": "The Word or PowerPoint file couldn’t be read. It may be damaged.",
+      "invalid_document": "This document is damaged or not supported.",
       "invalid_url": "This address can’t be used. Only public http and https links work.",
       "fetch": "The page couldn’t be downloaded. Check the address and your connection."
     }
@@ -607,7 +629,15 @@
         "txt": "TXT",
         "docx": "DOCX",
         "pptx": "PPTX",
-        "web": "WEB"
+        "web": "WEB",
+        "text": "TEXT",
+        "html": "HTML",
+        "epub": "EPUB",
+        "odt": "ODT",
+        "odp": "ODP",
+        "rtf": "RTF",
+        "table": "TABLE",
+        "code": "CODE"
       },
       "add": "Add sources",
       "sheetDescription": "Choose what this notebook’s tutor can read.",

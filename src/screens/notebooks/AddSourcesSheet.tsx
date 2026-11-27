@@ -1,4 +1,4 @@
-import { Upload } from 'lucide-react';
+import { ClipboardPaste, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/Badge';
@@ -9,9 +9,10 @@ import { useLibraryStore } from '@/store/library';
 import { useNotebooksStore } from '@/store/notebooks';
 import { AddLinkField } from '../library/AddLinkField';
 import { ImportStatus } from '../library/ImportStatus';
+import { PasteTextDialog } from '../library/PasteTextDialog';
 
 /**
- * Sheet listing the library's documents with checkboxes. "Import files…" and the link field add
+ * Sheet listing the library's documents with checkboxes. "Import files…", "Paste text" and the link field add
  * new ones to the library, and they arrive checked. Done saves the whole selection.
  */
 export function AddSourcesSheet({
@@ -27,6 +28,7 @@ export function AddSourcesSheet({
   const [picked, setPicked] = useState(() => new Set(notebook.sources));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pasting, setPasting] = useState(false);
   const known = useRef(new Set(documents.map((d) => d.id)));
 
   useEffect(() => {
@@ -93,6 +95,13 @@ export function AddSourcesSheet({
             >
               {t('notebooks.sources.import')}
             </Button>
+            <Button
+              disabled={importing}
+              icon={<ClipboardPaste size={14} strokeWidth={1.6} aria-hidden="true" />}
+              onClick={() => setPasting(true)}
+            >
+              {t('import.text.open')}
+            </Button>
             <AddLinkField />
             <ImportStatus align="start" className="empty:hidden" />
           </div>
@@ -108,6 +117,7 @@ export function AddSourcesSheet({
             {t('notebooks.sources.done')}
           </Button>
         </div>
+        {pasting && <PasteTextDialog onClose={() => setPasting(false)} />}
       </DialogContent>
     </Dialog>
   );

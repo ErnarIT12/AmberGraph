@@ -1,21 +1,30 @@
+mod code;
 mod docx;
 mod embed;
+mod epub;
+pub mod formats;
 mod html;
 pub(crate) mod hybrid;
+#[cfg(test)]
+mod import_tests;
 mod index;
 mod model;
 mod notes;
 mod office;
+mod opendoc;
 mod pptx;
+mod rtf;
 mod scan;
 mod search;
 pub mod semantic;
+mod table;
 #[cfg(test)]
 pub(crate) mod tests;
 mod vectors;
 #[cfg(test)]
 mod vectors_tests;
 mod web;
+mod xlsx;
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -35,6 +44,7 @@ pub enum Error {
     UnsupportedFormat,
     TooLarge,
     InvalidText,
+    TitleTooLong,
     InvalidPdf,
     InvalidDocument,
     InvalidUrl,
@@ -279,6 +289,15 @@ pub async fn import_url(app: tauri::AppHandle, url: String) -> Result<notes::Imp
             outcome: notes::Outcome::Failed { error },
         }),
     }
+}
+/// Saves pasted text as a source (kind `text`).
+#[tauri::command]
+pub async fn import_text(
+    app: tauri::AppHandle,
+    title: String,
+    text: String,
+) -> Result<notes::ImportResult> {
+    blocking(app, move |lib| lib.import_text(&title, &text)).await
 }
 #[tauri::command]
 pub async fn list_documents(app: tauri::AppHandle) -> Result<Vec<index::Document>> {

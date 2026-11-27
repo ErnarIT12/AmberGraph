@@ -14,7 +14,39 @@ export function baseName(path: string): string {
 }
 
 /** Only these file types can be imported; the picker and the native drop filter to them. */
-export const DOCUMENT_EXTENSIONS = ['md', 'txt', 'pdf', 'docx', 'pptx'] as const;
+export const DOCUMENT_EXTENSIONS = [
+  'md',
+  'txt',
+  'pdf',
+  'docx',
+  'pptx',
+  'html',
+  'htm',
+  'epub',
+  'odt',
+  'odp',
+  'rtf',
+  'csv',
+  'tsv',
+  'xlsx',
+  'tex',
+  'json',
+  'yaml',
+  'yml',
+  'xml',
+  'py',
+  'js',
+  'ts',
+  'tsx',
+  'jsx',
+  'rs',
+  'c',
+  'cpp',
+  'h',
+  'java',
+  'go',
+  'sql',
+] as const;
 
 /** Splits dropped paths into importable files and the number of others (other types, folders). */
 export function partitionDropped(paths: string[]): { supported: string[]; rejected: number } {

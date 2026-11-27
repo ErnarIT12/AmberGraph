@@ -170,6 +170,50 @@ describe('library store', () => {
     expect(useLibraryStore.getState().importing).toBe(false);
   });
 
+  it('importText sends title and text, refreshes the index and reports the result', async () => {
+    let added = false;
+    const calls = fakeBackend({
+      import_text: () => {
+        added = true;
+        return { path: 'Notes', status: 'imported', document_id: 'a' };
+      },
+      list_documents: () => (added ? [DOC_A] : []),
+      list_skipped: [],
+    });
+    await expect(useLibraryStore.getState().importText('Notes', 'Hello')).resolves.toBe(true);
+    expect(calls[0]).toEqual({ cmd: 'import_text', args: { title: 'Notes', text: 'Hello' } });
+    const state = useLibraryStore.getState();
+    expect(state.lastImport).toEqual({ imported: 1, existing: 0, failed: [] });
+    expect(state.documents).toEqual([DOC_A]);
+    expect(state.importing).toBe(false);
+  });
+
+  it('importText keeps an inline failure and a command-level error apart', async () => {
+    fakeBackend({
+      import_text: { path: 'Notes', status: 'failed', error: 'no_text' },
+      list_documents: [],
+      list_skipped: [],
+    });
+    await expect(useLibraryStore.getState().importText('Notes', ' ')).resolves.toBe(false);
+    expect(useLibraryStore.getState().lastImport?.failed).toEqual([
+      { path: 'Notes', error: 'no_text' },
+    ]);
+
+    fakeBackend({
+      import_text: () => {
+        throw 'too_large';
+      },
+    });
+    await expect(useLibraryStore.getState().importText('', 'x')).resolves.toBe(false);
+    expect(useLibraryStore.getState().importError).toBe('too_large');
+    expect(useLibraryStore.getState().importing).toBe(false);
+  });
+
+  it('importText says it needs the desktop app in a plain browser', async () => {
+    await expect(useLibraryStore.getState().importText('a', 'b')).resolves.toBe(false);
+    expect(useLibraryStore.getState().unavailable).toBe(true);
+  });
+
   it('importUrl says it needs the desktop app in a plain browser', async () => {
     await expect(useLibraryStore.getState().importUrl('https://example.com/a')).resolves.toBe(
       false,

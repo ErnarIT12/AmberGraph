@@ -1127,6 +1127,28 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
           }
           return { path: url, status: existing ? 'existing' : 'imported', document_id: id };
         }
+        case 'import_text': {
+          const text = String(args.text);
+          const title =
+            String(args.title).trim() || text.trim().split('\n')[0].slice(0, 80) || 'Pasted text';
+          const slug = [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36);
+          const id = `text-${slug}`;
+          const existing = documents.some((d) => d.id === id);
+          if (!existing) {
+            documents = [
+              ...documents,
+              {
+                id,
+                title,
+                path: `Sources/${id}.md`,
+                kind: 'text',
+                text: `---\nid: ${id}\ntitle: ${title}\nkind: text\n---\n${text}\n`,
+                source: '',
+              },
+            ];
+          }
+          return { path: title, status: existing ? 'existing' : 'imported', document_id: id };
+        }
         case 'search': {
           const query = String(args.query).toLowerCase();
           return documents.flatMap((doc) => {

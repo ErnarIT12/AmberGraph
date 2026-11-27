@@ -143,6 +143,37 @@ test('a link added in the sheet joins the library and the notebook, checked', as
   ]);
 });
 
+test('pasted text added in the sheet joins the library and the notebook, checked', async ({
+  page,
+}) => {
+  await installFakeTauri(page, { notebooks: { seed: [{ title: 'Calculus' }] } });
+  await page.goto('/');
+  await nav(page, 'Notebooks').click();
+  await page
+    .getByRole('main')
+    .getByRole('button', { name: /Calculus/ })
+    .click();
+  await page.getByRole('button', { name: 'Add sources' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add sources' });
+
+  await sheet.getByRole('button', { name: 'Paste text…' }).click();
+  const paste = page.getByRole('dialog', { name: 'Paste text' });
+  await paste.getByRole('textbox', { name: 'Title' }).fill('My notes');
+  await paste.getByRole('textbox', { name: 'Text' }).fill('Limits first.');
+  await paste.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(paste).toBeHidden();
+  const row = sheet.getByRole('checkbox', { name: /My notes/ });
+  await expect(row).toBeChecked();
+  await expect(sheet.getByText('TEXT', { exact: true })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  const updates = await callsTo(page, 'update_notebook');
+  expect(updates).toHaveLength(1);
+  expect(updates[0]).toMatchObject({
+    id: 'nb-1',
+    patch: { sources: [expect.stringMatching(/^text-/)] },
+  });
+});
+
 test('a question streams an answer with citation chips that open the passage', async ({ page }) => {
   await openNotebook(page, { notebooks: { seed: [CALC] } });
   await expect(page.getByRole('heading', { name: 'What would you like to learn?' })).toBeVisible();

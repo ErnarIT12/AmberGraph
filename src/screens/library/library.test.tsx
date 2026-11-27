@@ -65,11 +65,11 @@ describe('ImportStatus rejected items', () => {
     useLibraryStore.setState({ rejected: 1 });
     const { rerender } = render(<ImportStatus />, { wrapper: TooltipProvider });
     expect(screen.getByRole('status')).toHaveTextContent(
-      '1 file skipped: only PDF, Word, PowerPoint, Markdown and text files can be imported',
+      '1 file skipped: this file type can’t be imported',
     );
     useLibraryStore.setState({ rejected: 2 });
     rerender(<ImportStatus />);
-    expect(screen.getByRole('status')).toHaveTextContent('2 files skipped: only PDF');
+    expect(screen.getByRole('status')).toHaveTextContent('2 files skipped: this file type');
   });
 });
 
@@ -86,7 +86,9 @@ describe('SkippedBanner', () => {
     expect(screen.getByText('2 files were skipped')).toBeInTheDocument();
     expect(screen.getByText('notes/a.md')).toBeInTheDocument();
     expect(
-      screen.getByText('The file or page is too large (files up to 50 MB, web pages up to 5 MB).'),
+      screen.getByText(
+        'The file, page or text is too large (files up to 50 MB, web pages up to 5 MB, pasted text up to 2 MB).',
+      ),
     ).toBeInTheDocument();
   });
 });

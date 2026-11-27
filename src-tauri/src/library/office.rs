@@ -56,7 +56,12 @@ impl<'a> Package<'a> {
 
     /// `dc:title` from docProps/core.xml; unreadable or empty counts as absent.
     pub fn title(&mut self) -> Option<String> {
-        let xml = self.read("docProps/core.xml").ok()??;
+        self.title_in("docProps/core.xml")
+    }
+
+    /// The first `title` element of the XML entry `name`.
+    pub fn title_in(&mut self, name: &str) -> Option<String> {
+        let xml = self.read(name).ok()??;
         let (mut inside, mut title) = (false, String::new());
         walk(&xml, |item| match item {
             Item::Start(tag) => inside = tag.name == "title",

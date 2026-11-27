@@ -34,7 +34,7 @@ fn heading_level(style: &str) -> usize {
         .map_or(0, |n| n.clamp(1, 3))
 }
 
-fn table(rows: &[Vec<String>]) -> Option<String> {
+pub(super) fn table(rows: &[Vec<String>]) -> Option<String> {
     let columns = rows.iter().map(Vec::len).max()?;
     if rows.iter().flatten().all(|cell| cell.is_empty()) {
         return None;

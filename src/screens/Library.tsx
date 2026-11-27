@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { HardDrive, Link, Upload } from 'lucide-react';
+import { ClipboardPaste, HardDrive, Link, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Page } from '@/components/shell/Page';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { ToolbarActions } from '@/components/shell/ToolbarSlot';
 import { ToolbarButton } from '@/components/shell/ToolbarButton';
+import { Button } from '@/components/ui/Button';
 import { DropZone } from '@/components/ui/DropZone';
 import { isDemo } from '@/lib/demo';
 import { DEMO_SOURCES } from '@/lib/demoData';
@@ -15,6 +16,7 @@ import { DocumentList, SearchResults } from './library/DocumentList';
 import { ImportStatus } from './library/ImportStatus';
 import { LibraryGrid, LibraryList } from './library/LibraryItems';
 import { NoteReader } from './library/NoteReader';
+import { PasteTextDialog } from './library/PasteTextDialog';
 import { SearchField } from './library/SearchField';
 import { SkippedBanner } from './library/SkippedBanner';
 import { ViewToggle, type LibraryView } from './library/ViewToggle';
@@ -59,6 +61,7 @@ function LibraryHome({ demo, text, onTextChange }: LibraryHomeProps) {
   const { t } = useTranslation();
   const [view, setView] = useState<LibraryView>('list');
   const [linking, setLinking] = useState(false);
+  const [pasting, setPasting] = useState(false);
   const documents = useLibraryStore((s) => s.documents);
   const skipped = useLibraryStore((s) => s.skipped);
   const searching = useLibraryStore((s) => s.hits !== null);
@@ -105,6 +108,15 @@ function LibraryHome({ demo, text, onTextChange }: LibraryHomeProps) {
     </ToolbarButton>
   );
 
+  const pasteButton = (
+    <ToolbarButton
+      onClick={() => setPasting(true)}
+      icon={<ClipboardPaste size={14} strokeWidth={1.6} aria-hidden="true" />}
+    >
+      {t('import.text.open')}
+    </ToolbarButton>
+  );
+
   if (demo) {
     return (
       <Page width="wide">
@@ -127,6 +139,7 @@ function LibraryHome({ demo, text, onTextChange }: LibraryHomeProps) {
       <ToolbarActions>
         {hasDocuments && <SearchField ref={searchRef} value={text} onChange={onTextChange} />}
         {hasDocuments && linkButton}
+        {hasDocuments && pasteButton}
         {importButton}
       </ToolbarActions>
       <PageHeader
@@ -141,6 +154,15 @@ function LibraryHome({ demo, text, onTextChange }: LibraryHomeProps) {
         <>
           <DropZone dragging={dragging} onImport={pick} className="min-h-56">
             <AddLinkField />
+            <Button
+              onClick={(event) => {
+                event.stopPropagation();
+                setPasting(true);
+              }}
+              icon={<ClipboardPaste size={14} strokeWidth={1.6} aria-hidden="true" />}
+            >
+              {t('import.text.open')}
+            </Button>
             <ImportStatus />
           </DropZone>
           <p className="mt-4 flex items-center gap-2 text-callout text-fg-muted">
@@ -161,6 +183,7 @@ function LibraryHome({ demo, text, onTextChange }: LibraryHomeProps) {
           {searching ? <SearchSection /> : <DocumentList documents={documents} />}
         </>
       )}
+      {pasting && <PasteTextDialog onClose={() => setPasting(false)} />}
     </Page>
   );
 }
