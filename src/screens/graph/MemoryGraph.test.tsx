@@ -106,7 +106,7 @@ describe('MemoryGraph highlight, drag and colour', () => {
   it('draws neutral nodes without memory colour, and no labels except the hovered one', () => {
     const { container } = draw({ memoryColour: false, showLabels: false });
     expect(container.querySelector('.fill-mem-good')).toBeNull();
-    expect(container.querySelector('.fill-tile-neutral')).not.toBeNull();
+    expect(container.querySelector('.fill-fg-faint')).not.toBeNull();
     expect(container.querySelectorAll('text')).toHaveLength(0);
     fireEvent.pointerEnter(node(container, 'n2'));
     expect(container.querySelectorAll('text')).toHaveLength(1);

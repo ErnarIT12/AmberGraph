@@ -196,7 +196,7 @@ const GraphNode = memo(function GraphNode({
           cy={y}
           r={r}
           className={cn(
-            memoryColour ? FILL[level] : 'fill-tile-neutral',
+            memoryColour ? FILL[level] : 'fill-fg-faint',
             hollow ? 'stroke-fg-faint' : 'stroke-border-strong',
           )}
           strokeWidth={(hollow ? 2 : 1.5) * unit}

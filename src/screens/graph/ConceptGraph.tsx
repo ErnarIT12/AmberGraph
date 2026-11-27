@@ -165,6 +165,10 @@ export function ConceptGraph() {
     focusConcept(id);
   };
 
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    document.querySelector<HTMLElement>('[data-graph-settings]')?.focus();
+  };
   const toggleSettings = () => {
     setSelectedId(null);
     setSettingsOpen((open) => !open);
@@ -177,7 +181,7 @@ export function ConceptGraph() {
       close();
     } else if (settingsOpen) {
       event.preventDefault();
-      setSettingsOpen(false);
+      closeSettings();
     }
   };
 
@@ -233,6 +237,7 @@ export function ConceptGraph() {
           label={t('graph.settings.label')}
           icon={<SlidersHorizontal size={16} strokeWidth={1.6} aria-hidden="true" />}
           aria-expanded={settingsOpen}
+          data-graph-settings=""
           onClick={toggleSettings}
         />
       </ToolbarActions>
@@ -283,7 +288,7 @@ export function ConceptGraph() {
           notebooks={notebooks}
           onChange={change}
           onReset={reset}
-          onClose={() => setSettingsOpen(false)}
+          onClose={closeSettings}
         />
       )}
       {selected && (
