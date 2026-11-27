@@ -118,3 +118,14 @@ fn html_files_become_markdown_with_their_title() {
         Error::NoText
     );
 }
+
+#[test]
+fn every_listed_extension_is_dispatched() {
+    for ext in formats::EXTENSIONS {
+        let error = match import_file(&format!("a.{ext}"), b"x").2 {
+            Outcome::Failed { error } => Some(error),
+            _ => None,
+        };
+        assert_ne!(error, Some(Error::UnsupportedFormat), "{ext}");
+    }
+}

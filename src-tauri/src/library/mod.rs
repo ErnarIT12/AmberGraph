@@ -1,3 +1,4 @@
+mod code;
 mod docx;
 mod embed;
 mod epub;

@@ -157,10 +157,11 @@ fn convert(ext: &str, bytes: Vec<u8>) -> Result<Extracted> {
         "xlsx" => isolated(xlsx::extract, Error::InvalidDocument)?,
         "epub" => isolated(epub::extract, Error::InvalidDocument)?,
         "html" | "htm" => isolated(html_file, Error::InvalidDocument)?,
-        _ => {
+        "md" | "txt" => {
             let text = String::from_utf8(bytes).map_err(|_| Error::InvalidText)?;
             (None, text)
         }
+        _ => code::extract(&bytes, ext)?,
     };
     if text.contains('\0') {
         return Err(Error::InvalidText);
