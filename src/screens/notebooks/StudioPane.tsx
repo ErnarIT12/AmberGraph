@@ -1,4 +1,4 @@
-import { Loader2 } from 'lucide-react';
+import { Loader2, StickyNote } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import type { Notebook } from '@/lib/api/notebooks';
@@ -33,6 +33,27 @@ export function StudioPane({ notebook }: { notebook: Notebook }) {
         <p className="text-callout text-fg-muted">{t('notebooks.studio.selectSources')}</p>
       )}
       <ul className="flex flex-col gap-2">
+        <li>
+          <button
+            type="button"
+            onClick={() => useStudioStore.getState().setNotesOpen(true)}
+            className={cn(
+              TILE,
+              'focus-ring transition-colors duration-120 ease-out hover:bg-hover active:bg-active',
+            )}
+          >
+            <StickyNote
+              size={16}
+              strokeWidth={1.6}
+              aria-hidden="true"
+              className="shrink-0 text-accent-icon"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block text-body text-fg">{t('notebooks.notes.title')}</span>
+              <span className="block text-footnote text-fg-muted">{t('notebooks.notes.desc')}</span>
+            </span>
+          </button>
+        </li>
         {STUDIO_KINDS.map((kind) => {
           const Icon = KIND_ICONS[kind];
           const name = t(`notebooks.studio.${kind}`);
