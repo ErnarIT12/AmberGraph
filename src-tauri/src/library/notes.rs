@@ -9,7 +9,10 @@ use uuid::Uuid;
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_IMPORT_PATHS: usize = 1000;
 /// Note kinds written by an import; other frontmatter is treated as a hand-written note.
-pub(super) const KINDS: [&str; 6] = ["md", "txt", "pdf", "docx", "pptx", "web"];
+pub(super) const KINDS: [&str; 14] = [
+    "md", "txt", "pdf", "docx", "pptx", "web", "text", "html", "epub", "odt", "odp", "rtf",
+    "table", "code",
+];
 
 #[derive(Debug, Deserialize, Serialize)]
 pub(super) struct Metadata {
@@ -92,9 +95,7 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if !matches!(kind.as_str(), "md" | "txt" | "pdf" | "docx" | "pptx") {
-        return Err(Error::UnsupportedFormat);
-    }
+    let note_kind = formats::kind(&kind).ok_or(Error::UnsupportedFormat)?;
     if meta.len() > MAX_BYTES {
         return Err(Error::TooLarge);
     }
@@ -125,12 +126,14 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
             std::panic::catch_unwind(|| extract(&bytes)).map_err(|_| Error::InvalidDocument)??;
         title = found;
         text
-    } else {
+    } else if matches!(kind.as_str(), "md" | "txt") {
         let text = String::from_utf8(bytes).map_err(|_| Error::InvalidText)?;
         if text.contains('\0') {
             return Err(Error::InvalidText);
         }
         text
+    } else {
+        return Err(Error::UnsupportedFormat);
     };
     let title = match title {
         Some(title) => title,
@@ -141,7 +144,16 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
             .to_owned(),
     };
     let origin = Origin::File(path);
-    store(db, vault, &digest, hash, kind, title, origin, &text)
+    store(
+        db,
+        vault,
+        &digest,
+        hash,
+        note_kind.into(),
+        title,
+        origin,
+        &text,
+    )
 }
 
 fn existing(db: &Connection, hash: &str) -> Result<Option<Outcome>> {
@@ -158,6 +170,8 @@ fn existing(db: &Connection, hash: &str) -> Result<Option<Outcome>> {
 enum Origin {
     File(PathBuf),
     Url(String),
+    /// Pasted text has no source.
+    Pasted,
 }
 
 /// A web page fetched by `web::fetch`, saved like any other source.
@@ -184,6 +198,55 @@ fn import_page(db: &mut Connection, vault: &Path, page: &web::Page) -> Result<Ou
     store(db, vault, &digest, hash, "web".into(), title, origin, &text)
 }
 
+const MAX_PASTED_BYTES: usize = 2 * 1024 * 1024;
+const MAX_TITLE_CHARS: usize = 200;
+const DERIVED_TITLE_CHARS: usize = 80;
+
+/// Pasted text saved as a source. Line endings are normalised before hashing, so the same
+/// text pasted twice is one document.
+fn import_pasted(db: &mut Connection, vault: &Path, title: &str, text: &str) -> Result<Outcome> {
+    if text.len() > MAX_PASTED_BYTES {
+        return Err(Error::TooLarge);
+    }
+    if text.contains('\0') {
+        return Err(Error::InvalidText);
+    }
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(Error::NoText);
+    }
+    let clean = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = clean(title);
+    let title = if title.is_empty() {
+        let first = text.lines().map(clean).find(|l| !l.is_empty());
+        first
+            .unwrap_or_default()
+            .chars()
+            .take(DERIVED_TITLE_CHARS)
+            .collect()
+    } else if title.chars().count() > MAX_TITLE_CHARS {
+        return Err(Error::InvalidText);
+    } else {
+        title
+    };
+    let digest = Sha256::digest(text.as_bytes());
+    let hash = format!("{digest:x}");
+    if let Some(outcome) = existing(db, &hash)? {
+        return Ok(outcome);
+    }
+    store(
+        db,
+        vault,
+        &digest,
+        hash,
+        "text".into(),
+        title,
+        Origin::Pasted,
+        text,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn store(
     db: &mut Connection,
@@ -200,6 +263,7 @@ fn store(
     let (source_path, source_url) = match origin {
         Origin::File(path) => (Some(path), None),
         Origin::Url(url) => (None, Some(url)),
+        Origin::Pasted => (None, None),
     };
     let meta = Metadata {
         id: uuid::Builder::from_custom_bytes(id_bytes).into_uuid(),
@@ -244,6 +308,18 @@ impl Library {
         let paths = [PathBuf::from(url)];
         let mut results = self.with_index(&vault, |db| {
             self.import_batch(&vault, db, &paths, &|db, _| import_page(db, &vault, page))
+        })?;
+        results.pop().ok_or(Error::Worker)
+    }
+
+    /// Saves pasted text as a source.
+    pub(super) fn import_text(&self, title: &str, text: &str) -> Result<ImportResult> {
+        let vault = self.vault()?;
+        let paths = [PathBuf::from(title)];
+        let mut results = self.with_index(&vault, |db| {
+            self.import_batch(&vault, db, &paths, &|db, _| {
+                import_pasted(db, &vault, title, text)
+            })
         })?;
         results.pop().ok_or(Error::Worker)
     }

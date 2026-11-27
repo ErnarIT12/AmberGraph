@@ -1,7 +1,10 @@
 mod docx;
 mod embed;
+pub mod formats;
 mod html;
 pub(crate) mod hybrid;
+#[cfg(test)]
+mod import_tests;
 mod index;
 mod model;
 mod notes;
@@ -279,6 +282,15 @@ pub async fn import_url(app: tauri::AppHandle, url: String) -> Result<notes::Imp
             outcome: notes::Outcome::Failed { error },
         }),
     }
+}
+/// Saves pasted text as a source (kind `text`).
+#[tauri::command]
+pub async fn import_text(
+    app: tauri::AppHandle,
+    title: String,
+    text: String,
+) -> Result<notes::ImportResult> {
+    blocking(app, move |lib| lib.import_text(&title, &text)).await
 }
 #[tauri::command]
 pub async fn list_documents(app: tauri::AppHandle) -> Result<Vec<index::Document>> {
