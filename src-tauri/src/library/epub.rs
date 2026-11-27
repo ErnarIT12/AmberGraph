@@ -53,19 +53,26 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
         if text.is_empty() {
             continue;
         }
-        if !out.is_empty() {
-            out.push_str("\n\n");
-        }
-        if let (Some(t), false) = (chapter_title, text.starts_with('#')) {
-            out.push_str(&format!("## {t}\n\n"));
-        }
-        out.push_str(&text);
-        if out.len() as u64 > MAX_BYTES {
-            return Err(Error::TooLarge);
-        }
+        append(&mut out, chapter_title, &text, MAX_BYTES)?;
     }
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     Ok(((!title.is_empty()).then_some(title), out))
+}
+
+/// Adds a chapter, checking the size first so `out` never grows past `cap`.
+fn append(out: &mut String, title: Option<String>, text: &str, cap: u64) -> Result<()> {
+    let heading = match title {
+        Some(t) if !text.starts_with('#') => format!("## {t}\n\n"),
+        _ => String::new(),
+    };
+    let gap = if out.is_empty() { 0 } else { 2 };
+    if (out.len() + gap + heading.len() + text.len()) as u64 > cap {
+        return Err(Error::TooLarge);
+    }
+    out.push_str(&"\n".repeat(gap));
+    out.push_str(&heading);
+    out.push_str(text);
+    Ok(())
 }
 
 /// `href` (percent-encoded, relative to `dir`) as an archive path. Absolute references and
@@ -175,6 +182,20 @@ mod tests {
             ),
         ]);
         assert_eq!(failure("x.epub", &book), Error::InvalidDocument);
+    }
+
+    #[test]
+    fn chapters_past_the_cap_are_refused_before_they_are_added() {
+        let mut out = String::new();
+        append(&mut out, None, "12345", 12).unwrap();
+        assert_eq!(
+            append(&mut out, Some("T".into()), "x", 12),
+            Err(Error::TooLarge)
+        );
+        assert_eq!(out, "12345");
+        append(&mut out, None, "123456", 12).unwrap_err();
+        append(&mut out, None, "12345", 12).unwrap();
+        assert_eq!(out, "12345\n\n12345");
     }
 
     #[test]
