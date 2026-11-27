@@ -1,13 +1,14 @@
-import { BookmarkPlus, Sparkles } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { BookmarkPlus, Sparkles, X } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import type { Notebook, Turn } from '@/lib/api/notebooks';
 import { STUDIO_KINDS } from '@/lib/api/studio';
 import { formatShortDate } from '@/lib/date';
 import { useNotebooksStore } from '@/store/notebooks';
 import { useStudioStore } from '@/store/studio';
-import { appendNote, noteEntry, topicOf } from './noteEntry';
+import { noteEntry, topicOf } from './noteEntry';
 import { KIND_ICONS } from './studio/kinds';
 
 type Notice = { kind: 'saved' | 'error'; key: string };
@@ -28,26 +29,47 @@ export function MessageActions({
   const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!notice) return;
+    // Only success fades; an error stays until the next try or until it is dismissed.
+    if (notice?.kind !== 'saved') return;
     const timer = setTimeout(() => setNotice(null), 4000);
     return () => clearTimeout(timer);
   }, [notice]);
 
   const save = async () => {
+    setNotice(null);
     const date = formatShortDate(new Date(), i18n.language);
-    const next = appendNote(notebook.notes, noteEntry(date, question, turn.text, turn.sources));
-    if (next === null) return setNotice({ kind: 'error', key: 'notebooks.actions.tooLong' });
-    const error = await useNotebooksStore.getState().update(notebook.id, { notes: next });
+    const entry = noteEntry(date, question, turn.text, turn.sources, t('notebooks.notes.sources'));
+    // The store reads the notes when its turn comes, so two quick saves both land.
+    const error = await useNotebooksStore.getState().addNote(notebook.id, entry);
     setNotice(
       error ? { kind: 'error', key: error } : { kind: 'saved', key: 'notebooks.actions.saved' },
     );
+  };
+
+  const closeMenu = (refocus: boolean) => {
+    setMenu(false);
+    if (refocus) root.current?.querySelector<HTMLElement>('[aria-haspopup]')?.focus();
+  };
+
+  const onMenuKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape' && menu) {
+      event.stopPropagation();
+      closeMenu(true);
+      return;
+    }
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (!step || !menu) return;
+    event.preventDefault();
+    const items = [...(root.current?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    items[(at + step + items.length) % items.length]?.focus();
   };
 
   return (
     <div
       ref={root}
       className="mt-2 flex flex-wrap items-center gap-2"
-      onKeyDown={(event) => event.key === 'Escape' && setMenu(false)}
+      onKeyDown={onMenuKey}
       onBlur={(event) => {
         if (!root.current?.contains(event.relatedTarget)) setMenu(false);
       }}
@@ -113,6 +135,13 @@ export function MessageActions({
         >
           {t(notice.key)}
         </p>
+      )}
+      {notice?.kind === 'error' && (
+        <IconButton
+          label={t('common.close')}
+          icon={<X size={14} strokeWidth={1.8} aria-hidden="true" />}
+          onClick={() => setNotice(null)}
+        />
       )}
     </div>
   );

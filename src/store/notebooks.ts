@@ -18,6 +18,7 @@ import {
   type TutorEvent,
 } from '@/lib/api/notebooks';
 import { isTauri } from '@/lib/tauri';
+import { appendNote } from '@/screens/notebooks/noteEntry';
 import { noneSelected } from '@/screens/notebooks/selection';
 import { useAppStore } from './app';
 
@@ -76,6 +77,8 @@ interface NotebooksState {
   create: (title: string, goal?: string, examDate?: string | null) => Promise<Notebook | null>;
   /** Switches sources on or off at once; reverts and returns an i18n key if it fails. */
   setExcluded: (id: string, excluded: string[]) => Promise<string | null>;
+  /** Appends an entry to the notebook's notes, one at a time; resolves with an i18n error key or null. */
+  addNote: (id: string, entry: string) => Promise<string | null>;
   /** Resolves with an i18n error key, or null on success. */
   update: (id: string, patch: NotebookPatch) => Promise<string | null>;
   open: (id: string) => Promise<void>;
@@ -94,6 +97,7 @@ let loadSeq = 0;
 // queue of patches.
 const latest = new Map<string, string[]>();
 const confirmed = new Map<string, string[]>();
+const noteChains = new Map<string, Promise<string | null>>();
 const queued = new Map<string, number>();
 const chains = new Map<string, Promise<string | null>>();
 
@@ -203,6 +207,17 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
         return error;
       });
       chains.set(id, run);
+      return run;
+    },
+
+    addNote: (id, entry) => {
+      const run = (noteChains.get(id) ?? Promise.resolve()).then(async () => {
+        const notes = get().notebooks.find((n) => n.id === id)?.notes ?? '';
+        const next = appendNote(notes, entry);
+        if (next === null) return 'notebooks.actions.tooLong';
+        return get().update(id, { notes: next });
+      });
+      noteChains.set(id, run);
       return run;
     },
 
