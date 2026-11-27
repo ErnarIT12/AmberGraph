@@ -326,7 +326,18 @@ test('in a narrow window Studio is reached through the Chat | Studio switch', as
   await panes.getByRole('radio', { name: 'Studio' }).click();
   await expect(studio(page).getByRole('button', { name: /^Quiz/ })).toBeVisible();
   await generate(page, 'Quiz', 'New quiz');
-  // The new item opens in place of the chat.
+  // The new item opens in place of the chat, and focus stays inside it.
+  await expect(studio(page)).toBeHidden();
+  await expect(
+    page.locator('section[aria-labelledby="studio-item-title"]').locator(':focus'),
+  ).toHaveCount(1);
+  // The item's row is hidden behind the chat, so Back lands on the composer.
+  await back(page);
+  await expect(page.getByRole('textbox', { name: 'Ask about your sources' })).toBeFocused();
+  // The switch toggles back and forth.
+  await panes.getByRole('radio', { name: 'Studio' }).click();
+  await expect(studio(page)).toBeVisible();
+  await panes.getByRole('radio', { name: 'Chat' }).click();
   await expect(studio(page)).toBeHidden();
 });
 
@@ -335,4 +346,16 @@ test('Back to chat puts focus on the item that was open', async ({ page }) => {
   await generate(page, 'Quiz', 'New quiz');
   await back(page);
   await expect(studio(page).locator('[data-item-id]').first()).toBeFocused();
+});
+
+test('a palette opened with nothing focused closes cleanly', async ({ page }) => {
+  await openNotebook(page);
+  await page.evaluate('document.activeElement?.blur()');
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(errors).toEqual([]);
 });
