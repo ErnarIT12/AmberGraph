@@ -1,5 +1,6 @@
 //! What Amber asks the model for concepts, and how the answer is read.
 
+use super::json_repair::repair_backslashes;
 use serde_json::Value;
 
 pub const SYSTEM: &str = r#"You help a student turn study material into concepts for spaced-repetition learning.
@@ -109,7 +110,8 @@ pub fn json_value(answer: &str) -> Option<Value> {
     } else {
         answer.rfind(']')?
     };
-    serde_json::from_str(answer.get(open..=close)?).ok()
+    // LaTeX backslashes are repaired first: `\theta` would otherwise parse as a tab and `theta`.
+    serde_json::from_str(&repair_backslashes(answer.get(open..=close)?)).ok()
 }
 
 /// Reads a model answer: JSON that is an object with a `concepts` list or a bare list.
@@ -129,6 +131,14 @@ mod tests {
 
     fn titles(raw: &[Raw]) -> Vec<&str> {
         raw.iter().map(|r| r.title.as_str()).collect()
+    }
+
+    #[test]
+    fn json_value_keeps_latex_whether_or_not_it_was_doubled() {
+        let doubled = json_value(r#"{"t":"$\\theta \\times$"}"#).unwrap();
+        let bare = json_value(r#"{"t":"$\theta \times$"}"#).unwrap();
+        assert_eq!(doubled["t"], r"$\theta \times$");
+        assert_eq!(bare["t"], r"$\theta \times$");
     }
 
     #[test]

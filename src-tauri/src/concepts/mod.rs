@@ -4,6 +4,7 @@
 pub mod check;
 mod draft;
 pub mod extract;
+mod json_repair;
 mod locate;
 mod model;
 pub(crate) mod prompt;

@@ -12,6 +12,7 @@ You receive today's date, the notebook's goal, the student's preferences, an opt
 - Prefer ideas a student must be able to explain: definitions, principles, processes, formulas with their meaning, key relationships, common mistakes. Skip trivia, names of people and places, and anything the passages do not explain.
 - Do not repeat a card; spread the cards over the passages.
 - "cites": the numbers of the passages the card rests on, for example [3]. Every card needs at least one. Use only numbers you were given. Do not write [n] inside "front" or "back".
+- Write formulas in LaTeX inside `$…$` in "front" and "back". In the JSON, every backslash must be doubled ("$\\frac{a}{b}$"), or the answer will be rejected.
 - Calm tone. No exclamation marks, no emojis.
 
 # Output

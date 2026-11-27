@@ -626,6 +626,12 @@
       "empty": "Nothing yet. The tutor learns how you like to study as you talk.",
       "forget": "Forget: {{text}}"
     },
+    "code": {
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Couldn't copy",
+      "copyCode": "Copy code"
+    },
     "chat": {
       "label": "Chat",
       "list": "Chats",

@@ -6,6 +6,7 @@ import { notebookErrorKey } from '@/lib/api/notebooks';
 import { checkQuizAnswer, type QuizQuestion, type StudioItem } from '@/lib/api/studio';
 import { cn } from '@/lib/cn';
 import { useStudioStore } from '@/store/studio';
+import { InlineMarkdown } from '../Markdown';
 import { Cites } from './Cites';
 import {
   advance,
@@ -86,7 +87,7 @@ function Question({ item, index, last, onResult, onNext }: QuestionProps) {
     <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
       <h3 ref={prompt} tabIndex={-1} className="text-title2 text-fg outline-none">
         <span className="sr-only">{t('notebooks.item.quiz.question')}: </span>
-        {question.prompt}
+        <InlineMarkdown text={question.prompt} />
       </h3>
       {choice ? (
         <fieldset className="flex flex-col gap-2" disabled={done}>
@@ -115,7 +116,9 @@ function Question({ item, index, last, onResult, onNext }: QuestionProps) {
                   checked={picked === i}
                   onChange={() => setPicked(i)}
                 />
-                <span className="min-w-0 flex-1">{option}</span>
+                <span className="min-w-0 flex-1">
+                  <InlineMarkdown text={option} />
+                </span>
                 {right && (
                   <span className="inline-flex shrink-0 items-center gap-1 text-callout text-success">
                     <Check size={14} strokeWidth={2} aria-hidden="true" />
@@ -174,11 +177,13 @@ function Question({ item, index, last, onResult, onNext }: QuestionProps) {
             {!choice && question.answer && (
               <p className="text-body text-fg">
                 <span className="text-fg-muted">{t('notebooks.item.quiz.expected')} </span>
-                {question.answer}
+                <InlineMarkdown text={question.answer} />
               </p>
             )}
             {question.explanation && (
-              <p className="font-serif text-reading text-fg">{question.explanation}</p>
+              <p className="font-serif text-reading text-fg">
+                <InlineMarkdown text={question.explanation} />
+              </p>
             )}
             <Cites cites={question.cites} sources={item.sources} />
           </>

@@ -6,6 +6,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import type { StudioItem } from '@/lib/api/studio';
 import { cn } from '@/lib/cn';
 import { useStudioStore } from '@/store/studio';
+import { InlineMarkdown } from '../Markdown';
 import { Cites } from './Cites';
 import { flip, mark, move, newDeck, tally, togglePick, type Mark } from './flashcards';
 
@@ -74,11 +75,15 @@ export function FlashcardsPlayer({ item }: { item: CardsItem }) {
         >
           <span className={face} aria-hidden={deck.flipped}>
             <span className="text-footnote text-fg-muted">{t('notebooks.item.cards.front')}</span>
-            <span className="font-serif text-title3 font-normal text-fg">{current.front}</span>
+            <span className="font-serif text-title3 font-normal text-fg">
+              <InlineMarkdown text={current.front} />
+            </span>
           </span>
           <span className={cn(face, 'rotate-y-180')} aria-hidden={!deck.flipped}>
             <span className="text-footnote text-fg-muted">{t('notebooks.item.cards.back')}</span>
-            <span className="font-serif text-reading text-fg">{current.back}</span>
+            <span className="font-serif text-reading text-fg">
+              <InlineMarkdown text={current.back} />
+            </span>
           </span>
         </button>
       </div>

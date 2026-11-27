@@ -53,15 +53,214 @@ describe('parseMarkdown', () => {
 
   it('keeps code fences verbatim, also while the fence is still open', () => {
     expect(parseMarkdown('```py\nx = [1]\n**no**\n```\nafter')).toEqual([
-      { type: 'code', text: 'x = [1]\n**no**' },
+      { type: 'code', text: 'x = [1]\n**no**', lang: 'py' },
       { type: 'paragraph', children: [{ type: 'text', text: 'after' }] },
     ]);
-    expect(parseMarkdown('```\nunfinished')).toEqual([{ type: 'code', text: 'unfinished' }]);
+    expect(parseMarkdown('```\nunfinished')).toEqual([
+      { type: 'code', text: 'unfinished', lang: '' },
+    ]);
   });
 
   it('treats HTML as plain text', () => {
     expect(parseMarkdown('<script>alert(1)</script>')).toEqual([
       { type: 'paragraph', children: [{ type: 'text', text: '<script>alert(1)</script>' }] },
+    ]);
+  });
+});
+
+const m = (text: string) => ({ type: 'math', text });
+const t = (text: string) => ({ type: 'text', text });
+
+describe('inline math', () => {
+  it('reads $…$ and \\(…\\) as formulas', () => {
+    expect(parseInline('Let $x^2$ and \\(a_i\\) be')).toEqual([
+      t('Let '),
+      m('x^2'),
+      t(' and '),
+      m('a_i'),
+      t(' be'),
+    ]);
+  });
+
+  it('keeps prices as text', () => {
+    expect(parseInline('It costs $5 and $10 today')).toEqual([t('It costs $5 and $10 today')]);
+    expect(parseInline('$5 or $x$')).toEqual([t('$5 or '), m('x')]);
+    expect(parseInline('a $ b $ c')).toEqual([t('a $ b $ c')]);
+    expect(parseInline('$x $5')).toEqual([t('$x $5')]);
+  });
+
+  it('treats an escaped dollar as a literal', () => {
+    expect(parseInline('pay \\$5 and \\$6')).toEqual([t('pay $5 and $6')]);
+    expect(parseInline('$a\\$b$')).toEqual([m('a\\$b')]);
+  });
+
+  it('does not look inside code spans and does not parse math content', () => {
+    expect(parseInline('`$x$` and $a *b* [1]$')).toEqual([
+      { type: 'code', text: '$x$' },
+      t(' and '),
+      m('a *b* [1]'),
+    ]);
+    expect(parseInline('`a $ b` then $c$')).toEqual([
+      { type: 'code', text: 'a $ b' },
+      t(' then '),
+      m('c'),
+    ]);
+  });
+
+  it('keeps citations next to math', () => {
+    expect(parseInline('$E=mc^2$ [2]')).toEqual([
+      m('E=mc^2'),
+      t(' '),
+      { type: 'cite', numbers: [2] },
+    ]);
+    expect(parseInline('**$x$**')).toEqual([{ type: 'strong', children: [m('x')] }]);
+  });
+
+  it('leaves unterminated delimiters as text', () => {
+    expect(parseInline('so $x + 1')).toEqual([t('so $x + 1')]);
+    expect(parseInline('so \\(x + 1')).toEqual([t('so \\(x + 1')]);
+    expect(parseInline('$$x')).toEqual([t('$$x')]);
+  });
+
+  it('reads an inline $$…$$', () => {
+    expect(parseInline('see $$a+b$$ here')).toEqual([t('see '), m('a+b'), t(' here')]);
+  });
+});
+
+describe('long lines', () => {
+  it('parses 100 KB of unclosed openers quickly and keeps the text', () => {
+    for (const unit of ['x \\( ', 'x **a ', 'x $a ']) {
+      const text = unit.repeat(Math.ceil(100_000 / unit.length));
+      const start = performance.now();
+      const nodes = parseInline(text);
+      expect(performance.now() - start).toBeLessThan(100);
+      expect(nodes.map((n) => (n.type === 'text' ? n.text : '')).join('')).toBe(text);
+    }
+  });
+
+  it('still reads formatting inside a long paragraph', () => {
+    const nodes = parseInline(`${'word '.repeat(600)}**bold** and $x$`);
+    expect(nodes.some((n) => n.type === 'strong')).toBe(true);
+    expect(nodes.some((n) => n.type === 'math')).toBe(true);
+  });
+});
+
+describe('display math', () => {
+  it('reads a one-line $$…$$ paragraph', () => {
+    expect(parseMarkdown('$$ \\int_0^1 x\\,dx $$')).toEqual([
+      { type: 'math', text: '\\int_0^1 x\\,dx' },
+    ]);
+  });
+
+  it('reads multi-line $$ and \\[ blocks and keeps the text around', () => {
+    expect(parseMarkdown('Before\n$$\na = b\n  + c\n$$\nAfter')).toEqual([
+      { type: 'paragraph', children: [t('Before')] },
+      { type: 'math', text: 'a = b\n  + c' },
+      { type: 'paragraph', children: [t('After')] },
+    ]);
+    expect(parseMarkdown('\\[\n\\frac{1}{2}\n\\]')).toEqual([
+      { type: 'math', text: '\\frac{1}{2}' },
+    ]);
+    expect(parseMarkdown('\\[x^2\\]')).toEqual([{ type: 'math', text: 'x^2' }]);
+  });
+
+  it('never parses markdown inside a formula', () => {
+    expect(parseMarkdown('$$\n# a *b* [1]\n- c\n$$')).toEqual([
+      { type: 'math', text: '# a *b* [1]\n- c' },
+    ]);
+  });
+
+  it('keeps $$ inside a code fence verbatim', () => {
+    expect(parseMarkdown('```\n$$ x $$\n```')).toEqual([
+      { type: 'code', text: '$$ x $$', lang: '' },
+    ]);
+  });
+
+  it('treats an unterminated or empty block as text', () => {
+    expect(parseMarkdown('$$\nx = 1')).toEqual([{ type: 'paragraph', children: [t('$$\nx = 1')] }]);
+    expect(parseMarkdown('$$$$')).toEqual([{ type: 'paragraph', children: [t('$$$$')] }]);
+  });
+
+  it('treats $$x$$ followed by prose as an inline formula', () => {
+    expect(parseMarkdown('$$x$$ is big')).toEqual([
+      { type: 'paragraph', children: [m('x'), t(' is big')] },
+    ]);
+  });
+});
+
+describe('tables', () => {
+  it('reads header, alignment and inline cells', () => {
+    const [table] = parseMarkdown(
+      '| Term | Value | Note |\n|:--|:-:|--:|\n| **a** | $x^2$ | `c` |\n| b | 2 [1] | |',
+    );
+    expect(table).toEqual({
+      type: 'table',
+      align: ['left', 'center', 'right'],
+      header: [[t('Term')], [t('Value')], [t('Note')]],
+      rows: [
+        [[{ type: 'strong', children: [t('a')] }], [m('x^2')], [{ type: 'code', text: 'c' }]],
+        [[t('b')], [t('2 '), { type: 'cite', numbers: [1] }], []],
+      ],
+    });
+  });
+
+  it('tolerates missing outer pipes and no alignment markers', () => {
+    expect(parseMarkdown('a | b\n--- | ---\n1 | 2')).toEqual([
+      {
+        type: 'table',
+        align: [null, null],
+        header: [[t('a')], [t('b')]],
+        rows: [[[t('1')], [t('2')]]],
+      },
+    ]);
+  });
+
+  it('keeps pipes inside math, code and escapes within one cell', () => {
+    const [table] = parseMarkdown('| f | g |\n|---|---|\n| $|x|$ | `a|b` \\| c |');
+    expect(table).toMatchObject({
+      rows: [[[m('|x|')], [{ type: 'code', text: 'a|b' }, t(' | c')]]],
+    });
+  });
+
+  it('pads short rows, drops extra cells and ends at a blank line', () => {
+    const blocks = parseMarkdown('| a | b |\n|---|---|\n| 1 |\n| 1 | 2 | 3 |\n\nafter');
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]).toMatchObject({
+      rows: [
+        [[t('1')], []],
+        [[t('1')], [t('2')]],
+      ],
+    });
+  });
+
+  it('needs a matching alignment row, otherwise it is text', () => {
+    expect(parseMarkdown('| a | b |\n|---|')[0]?.type).toBe('paragraph');
+    expect(parseMarkdown('| a | b |\n| x | y |')[0]?.type).toBe('paragraph');
+    expect(parseMarkdown('a\n---')[0]?.type).toBe('paragraph');
+  });
+
+  it('caps columns and rows', () => {
+    const cols = 60;
+    const row = `|${Array.from({ length: cols }, () => ' x ').join('|')}|`;
+    const sep = `|${Array.from({ length: cols }, () => '---').join('|')}|`;
+    const body = Array.from({ length: 520 }, () => row).join('\n');
+    const [table] = parseMarkdown(`${row}\n${sep}\n${body}`);
+    if (table?.type !== 'table') throw new Error('no table');
+    expect(table.header).toHaveLength(50);
+    expect(table.align).toHaveLength(50);
+    expect(table.rows).toHaveLength(500);
+    expect(table.rows[0]).toHaveLength(50);
+  });
+
+  it('keeps prices in cells as cells', () => {
+    const [table] = parseMarkdown('| Item | Price | Old |\n|---|---|---|\n| tea | $5 | $10 |');
+    expect(table).toMatchObject({ rows: [[[t('tea')], [t('$5')], [t('$10')]]] });
+  });
+
+  it('interrupts a paragraph', () => {
+    expect(parseMarkdown('intro\n| a |\n|---|\n| 1 |').map((b) => b.type)).toEqual([
+      'paragraph',
+      'table',
     ]);
   });
 });

@@ -131,3 +131,22 @@ test('Make in Studio switches to the Studio pane in a narrow window', async ({ p
   await page.keyboard.press('Escape');
   await expect(studio(page)).toBeVisible();
 });
+
+test('formulas, tables and code render, and the code copies', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openNotebook(page);
+  await ask(page, 'Show me the formula');
+
+  await expect(log(page).locator('.katex').first()).toBeVisible();
+  await expect(log(page).locator('.katex-display')).toHaveCount(1);
+  await expect(log(page)).not.toContainText('$$');
+
+  await expect(log(page).getByRole('columnheader')).toHaveText(['Function', 'Derivative']);
+  await expect(log(page).getByRole('row')).toHaveCount(3);
+
+  await log(page).getByRole('button', { name: 'Copy code' }).click();
+  await expect(log(page).getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(1);
+  expect(await page.evaluate<string>('navigator.clipboard.readText()')).toContain(
+    'def slope(f, a, h=1e-6):',
+  );
+});

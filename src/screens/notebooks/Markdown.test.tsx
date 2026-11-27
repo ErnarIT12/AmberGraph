@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import '@/i18n';
 import type { Source } from '@/lib/api/notebooks';
@@ -82,5 +82,48 @@ describe('Markdown', () => {
   it('hides the tutor memory note', () => {
     show('Good.\n<preference>likes examples</preference>');
     expect(screen.queryByText(/likes examples/)).toBeNull();
+  });
+
+  it('typesets formulas with KaTeX and keeps the source out of view', async () => {
+    const { container } = show('Let $x^2$ be.\n\n$$\\frac{a}{b}$$');
+    await waitFor(() => expect(container.querySelectorAll('.katex')).toHaveLength(2));
+    expect(container.querySelector('.katex-display')).not.toBeNull();
+    expect(container).not.toHaveTextContent('$$');
+  });
+
+  it('shows the source of a formula KaTeX rejects', async () => {
+    await import('@/lib/katexRender');
+    const { container } = show('Bad $\\notacommand{x}$ here');
+    await waitFor(() => expect(container.querySelector('code')).not.toBeNull());
+    expect(container.querySelector('.katex')).toBeNull();
+  });
+
+  it('does not run HTML inside a formula', async () => {
+    const { container } = show('$\\text{<img src=x onerror=alert(1)>}$');
+    await waitFor(() => expect(container.querySelector('.katex')).not.toBeNull());
+    expect(container.querySelector('img')).toBeNull();
+  });
+
+  it('renders a table with real header cells, alignment and a scroll wrapper', () => {
+    const { container } = show('| Term | Value |\n|:--|--:|\n| a | **1** |\n| b | `2` [2] |');
+    expect(screen.getAllByRole('columnheader').map((th) => th.getAttribute('scope'))).toEqual([
+      'col',
+      'col',
+    ]);
+    expect(screen.getAllByRole('columnheader')[1]).toHaveStyle({ textAlign: 'right' });
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(container.querySelector('td strong')).toHaveTextContent('1');
+    expect(container.querySelector('table')?.parentElement).toHaveClass('overflow-x-auto');
+    expect(screen.getByRole('button', { name: 'Source 2: Calculus notes' })).toBeInTheDocument();
+  });
+
+  it('labels a code block with its language and copies it', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const { container } = show('```python\nprint(1)\n```');
+    expect(container).toHaveTextContent('python');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+    expect(writeText).toHaveBeenCalledWith('print(1)');
+    expect(await screen.findByRole('status')).toHaveTextContent('Copied');
   });
 });
