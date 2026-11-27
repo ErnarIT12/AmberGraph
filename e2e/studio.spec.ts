@@ -91,6 +91,7 @@ test('each kind is generated from its tile, opens in place of the chat, and Back
     .filter({ has: page.getByRole('button', { name: /^Delete/ }) });
   await expect(made).toHaveCount(5);
   await expect(made.first()).toContainText('The chain rule');
+  await expect(made.first()).toContainText(/Theory notes · /);
   await studio(page).getByRole('button', { name: 'Delete The chain rule' }).click();
   await expect(made).toHaveCount(4);
   expect(await callsTo(page, 'delete_studio_item')).toHaveLength(1);
