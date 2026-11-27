@@ -15,24 +15,34 @@ English · [Русский](README.ru.md) · [Қазақша](README.kk.md)
 ![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-orange)
 ![Built with Tauri 2](https://img.shields.io/badge/built%20with-Tauri%202-24C8DB)
 
-<img src="docs/screenshots/graph-dark-en.png" alt="Memory graph coloured by memory strength" width="880">
+<img src="docs/screenshots/notebook-chat-light-en.png" alt="A notebook: tutor answer with source citations and the Studio column" width="880">
 
 </div>
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/concepts-review-light-ru.png" alt="Reviewing concepts next to the source"></td>
-    <td><img src="docs/screenshots/session-retain-dark-en.png" alt="Learning session, Retain step"></td>
+    <td><img src="docs/screenshots/studio-quiz-dark-ru.png" alt="Studio quiz"></td>
+    <td><img src="docs/screenshots/studio-mindmap-light-kk.png" alt="Studio mind map"></td>
   </tr>
   <tr>
+    <td><img src="docs/screenshots/graph-dark-en.png" alt="Memory graph coloured by memory strength"></td>
+    <td><img src="docs/screenshots/concepts-review-light-ru.png" alt="Reviewing concepts next to the source"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/session-retain-dark-en.png" alt="Learning session, Retain step"></td>
     <td><img src="docs/screenshots/today-demo-dark-en.png" alt="Today screen"></td>
-    <td><img src="docs/screenshots/settings-ai-light-en.png" alt="Settings, AI models"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img width="50%" src="docs/screenshots/settings-ai-light-en.png" alt="Settings, AI models"></td>
   </tr>
 </table>
 
 ## What Amber does
 
+- **Notebooks with an AI tutor.** One notebook per subject: pick its sources, set a goal and an exam date, and chat with a tutor that cites your sources. Click a citation to open the exact passage. The tutor learns your preferences, such as short answers, and you can see and edit them.
+- **Studio.** Generate a quiz, flashcards, a mind map, a study plan or theory notes from a notebook. Everything stays in the notebook.
 - **Library.** Import Markdown, TXT, PDF, Word (.docx) and PowerPoint (.pptx) files by dialog or drag and drop, or add a web link. Full-text search works in English, Russian and Kazakh.
+- **Hybrid search.** Full-text search is combined with local multilingual embeddings, so a question finds the right passage even in different words or another language. The embedding model runs on your device and is off until you download it: private by default.
 - **Concepts with verified quotes.** The model suggests concepts from a source. Each comes with a verbatim quote that Amber finds in the text. You review them next to the source, and confirmed concepts become Markdown files linked for Obsidian.
 - **Memory graph.** A learning path from foundations to advanced concepts, coloured by memory strength. Click a concept to open its source passage.
 - **Learning sessions.** Recall, Explain, Connect, Retain. The model checks your explanation against your own source and hints without giving the answer away. FSRS schedules every concept.
@@ -42,8 +52,8 @@ English · [Русский](README.ru.md) · [Қазақша](README.kk.md)
 
 ### Coming next
 
-- Notebooks: one per subject, with a tutor chat that cites your sources.
-- Studio: quiz, flashcards, mind map and study plan generated from a notebook.
+- Signed installers: macOS notarization and Windows code signing.
+- More providers: YandexGPT, GigaChat and llama.cpp.
 
 Roadmap and open work: [GitHub Issues](https://github.com/ErnarIT12/AmberGraph/issues).
 

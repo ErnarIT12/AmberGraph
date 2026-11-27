@@ -5,7 +5,7 @@ Shared guide for every AI agent (Codex, Claude, others). Read fully each session
 ## Project
 - Amber: local-first AI learning desktop app (Tauri 2). AGPL-3.0, copyright Ernar (@ErnarIT12).
 - Learning loop: Recall → Explain → Connect → Retain (FSRS spaced repetition on a concept graph with source citations).
-- UI languages: EN / RU / KZ. LLMs: BYOK, local (Ollama/LM Studio/llama.cpp), YandexGPT/GigaChat.
+- UI languages: EN / RU / KZ. LLMs: BYOK (OpenAI, Anthropic, Gemini, xAI, DeepSeek, OpenRouter), local (Ollama, LM Studio); planned: YandexGPT, GigaChat, llama.cpp.
 - Notes are plain Markdown in the user's vault; the index is rebuildable.
 
 ## Repo map
@@ -16,7 +16,7 @@ Shared guide for every AI agent (Codex, Claude, others). Read fully each session
 - `.claude/` Claude agents and skills (own `amber-*` skills, plus vendored third-party skills listed in `.claude/skills/THIRD_PARTY.md`) · `assets/` brand
 
 ## Commands (pnpm)
-`dev` · `build` · `preview` · `tauri` · `typecheck` · `lint` · `format` · `test` (vitest) · `test:e2e` (playwright, always `--trace off`) · `check` (typecheck+lint+test)
+`dev` · `build` · `preview` · `tauri` · `typecheck` · `lint` · `format` · `test` (vitest) · `test:e2e` (playwright, always `--trace off`) · `check` (typecheck+lint+test) · `screenshots` (regenerates `docs/screenshots/`)
 Rust: `cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings`
 
 ## Code conventions
