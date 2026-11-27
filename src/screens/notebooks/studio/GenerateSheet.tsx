@@ -7,6 +7,7 @@ import { TextField } from '@/components/ui/TextField';
 import type { Notebook } from '@/lib/api/notebooks';
 import type { StudioKind } from '@/lib/api/studio';
 import { useStudioStore } from '@/store/studio';
+import { noneSelected } from '../selection';
 import { Field } from '../Field';
 import { ModelNote } from '../ModelNote';
 
@@ -19,7 +20,7 @@ export function GenerateSheet({ kind, notebook }: { kind: StudioKind; notebook: 
   const [topic, setTopic] = useState('');
   const [count, setCount] = useState(DEFAULT_COUNT);
   const counted = kind === 'quiz' || kind === 'flashcards';
-  const noSources = notebook.sources.length === 0;
+  const noSources = notebook.sources.length === 0 || noneSelected(notebook);
   const ready = !noSources && (kind !== 'theory' || topic.trim() !== '');
 
   const submit = (event: FormEvent) => {
@@ -67,7 +68,13 @@ export function GenerateSheet({ kind, notebook }: { kind: StudioKind; notebook: 
               </Field>
             )}
             {noSources ? (
-              <p className="text-callout text-fg-muted">{t('notebooks.studio.sheet.noSources')}</p>
+              <p className="text-callout text-fg-muted">
+                {t(
+                  noneSelected(notebook)
+                    ? 'notebooks.studio.selectSources'
+                    : 'notebooks.studio.sheet.noSources',
+                )}
+              </p>
             ) : (
               <ModelNote />
             )}

@@ -73,6 +73,8 @@ interface NotebooksState {
   setCreating: (creating: boolean) => void;
   load: () => Promise<void>;
   create: (title: string, goal?: string, examDate?: string | null) => Promise<Notebook | null>;
+  /** Switches sources on or off at once; reverts and returns an i18n key if it fails. */
+  setExcluded: (id: string, excluded: string[]) => Promise<string | null>;
   /** Resolves with an i18n error key, or null on success. */
   update: (id: string, patch: NotebookPatch) => Promise<string | null>;
   open: (id: string) => Promise<void>;
@@ -170,6 +172,17 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
       } catch (error) {
         return notebookErrorKey(error);
       }
+    },
+
+    setExcluded: async (id, excluded) => {
+      const before = get().notebooks.find((n) => n.id === id);
+      if (!before) return null;
+      replace({ ...before, excluded_sources: excluded });
+      const error = await get().update(id, { excluded_sources: excluded });
+      // Only undo our own change: a newer toggle has already replaced it.
+      const now = get().notebooks.find((n) => n.id === id);
+      if (error && now?.excluded_sources === excluded) replace(before);
+      return error;
     },
 
     open: async (id) => {

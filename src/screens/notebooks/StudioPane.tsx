@@ -5,6 +5,7 @@ import type { Notebook } from '@/lib/api/notebooks';
 import { STUDIO_KINDS } from '@/lib/api/studio';
 import { cn } from '@/lib/cn';
 import { useStudioStore } from '@/store/studio';
+import { noneSelected } from './selection';
 import { GenerateSheet } from './studio/GenerateSheet';
 import { ItemList } from './studio/ItemList';
 import { KIND_ICONS } from './studio/kinds';
@@ -18,6 +19,7 @@ export function StudioPane({ notebook }: { notebook: Notebook }) {
   const generating = useStudioStore((s) => s.generating);
   const sheet = useStudioStore((s) => s.sheet);
   const error = useStudioStore((s) => s.error);
+  const blocked = noneSelected(notebook);
   return (
     <section
       aria-labelledby="studio-title"
@@ -26,6 +28,9 @@ export function StudioPane({ notebook }: { notebook: Notebook }) {
       <h2 id="studio-title" className="text-headline text-fg">
         {t('notebooks.studio.title')}
       </h2>
+      {blocked && (
+        <p className="text-callout text-fg-muted">{t('notebooks.studio.selectSources')}</p>
+      )}
       <ul className="flex flex-col gap-2">
         {STUDIO_KINDS.map((kind) => {
           const Icon = KIND_ICONS[kind];
@@ -57,7 +62,7 @@ export function StudioPane({ notebook }: { notebook: Notebook }) {
             <li key={kind}>
               <button
                 type="button"
-                disabled={generating !== null}
+                disabled={generating !== null || blocked}
                 onClick={() => useStudioStore.getState().setSheet(kind)}
                 className={cn(
                   TILE,

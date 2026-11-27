@@ -11,6 +11,7 @@ import { useNotebooksStore } from '@/store/notebooks';
 import { KIND_ICONS } from '../library/kindIcons';
 import { AddSourcesSheet } from './AddSourcesSheet';
 import { SearchStatus } from './SearchStatus';
+import { selectedSources, toggleAll, toggleExcluded } from './selection';
 
 /** The notebook's sources: open one in the Library, or take it out of the notebook. */
 export function SourcesPane({ notebook }: { notebook: Notebook }) {
@@ -18,6 +19,11 @@ export function SourcesPane({ notebook }: { notebook: Notebook }) {
   const documents = useLibraryStore((s) => s.documents);
   const update = useNotebooksStore((s) => s.update);
   const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const selected = selectedSources(notebook);
+
+  const setExcluded = async (excluded: string[]) =>
+    setError(await useNotebooksStore.getState().setExcluded(notebook.id, excluded));
 
   useEffect(() => {
     if (!isDemo()) void useLibraryStore.getState().load();
@@ -29,6 +35,28 @@ export function SourcesPane({ notebook }: { notebook: Notebook }) {
         <h2 id="sources-title" className="text-headline text-fg">
           {t('notebooks.sources.title')}
         </h2>
+        {notebook.sources.length > 0 && (
+          <div className="-mt-1 flex items-center justify-between gap-2">
+            <p role="status" className="text-footnote text-fg-muted">
+              {t('notebooks.sources.selected', {
+                selected: selected.length,
+                total: notebook.sources.length,
+              })}
+            </p>
+            <Button variant="plain" size="sm" onClick={() => void setExcluded(toggleAll(notebook))}>
+              {t(
+                selected.length === 0
+                  ? 'notebooks.sources.selectAll'
+                  : 'notebooks.sources.clearAll',
+              )}
+            </Button>
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="text-callout text-danger">
+            {t(error)}
+          </p>
+        )}
         {notebook.sources.length === 0 ? (
           <p className="text-callout text-fg-muted">{t('notebooks.sources.empty')}</p>
         ) : (
@@ -42,11 +70,18 @@ export function SourcesPane({ notebook }: { notebook: Notebook }) {
                   key={id}
                   className="group -mx-2 flex items-center gap-1 rounded-control hover:bg-hover"
                 >
+                  <input
+                    type="checkbox"
+                    aria-label={title}
+                    checked={!notebook.excluded_sources.includes(id)}
+                    onChange={() => void setExcluded(toggleExcluded(notebook, id))}
+                    className="focus-ring ml-2 size-4 shrink-0 accent-accent"
+                  />
                   <button
                     type="button"
                     disabled={!doc}
                     onClick={() => void useLibraryStore.getState().openNote(id)}
-                    className="focus-ring flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-control px-2 text-left"
+                    className="focus-ring flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-control px-1 text-left"
                   >
                     <Icon
                       size={16}

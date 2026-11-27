@@ -647,7 +647,10 @@
       "sheetDescription": "Choose what this notebook’s tutor can read.",
       "libraryEmpty": "Your library is empty. Import files to begin.",
       "import": "Import files…",
-      "done": "Done"
+      "done": "Done",
+      "selected": "{{selected}} of {{total}} selected",
+      "selectAll": "Select all",
+      "clearAll": "Clear all"
     },
     "back": "All notebooks",
     "goal": {
@@ -683,7 +686,8 @@
         "exam": "Help me prepare for my exam",
         "topics": "Make a list of topics I need to know",
         "hardest": "Explain the hardest topic simply"
-      }
+      },
+      "selectSources": "Select at least one source"
     },
     "model": {
       "cloud": "Passages from your sources go to {{provider}} · {{model}}",
@@ -728,7 +732,8 @@
       "made": "Made in this notebook",
       "delete": "Delete {{title}}",
       "back": "Back to chat",
-      "meta": "{{kind}} · {{date}}"
+      "meta": "{{kind}} · {{date}}",
+      "selectSources": "Select at least one source"
     },
     "error": {
       "unknown": "Something went wrong.",

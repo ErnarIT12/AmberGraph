@@ -2,20 +2,23 @@ import { ArrowUp, Square } from 'lucide-react';
 import { useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
+import type { Notebook } from '@/lib/api/notebooks';
 import { useNotebooksStore } from '@/store/notebooks';
 import { ModelNote } from './ModelNote';
+import { noneSelected } from './selection';
 
 export interface ComposerHandle {
   focus: () => void;
 }
 
 /** Message box: Enter sends, Shift+Enter starts a new line. Becomes Stop while the tutor answers. */
-export function Composer({ ref }: { ref?: Ref<ComposerHandle> }) {
+export function Composer({ notebook, ref }: { notebook: Notebook; ref?: Ref<ComposerHandle> }) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);
   const sending = useNotebooksStore((s) => s.sending);
   const sendError = useNotebooksStore((s) => s.sendError);
+  const blocked = noneSelected(notebook);
   useImperativeHandle(ref, () => ({ focus: () => field.current?.focus() }));
 
   const grow = (el: HTMLTextAreaElement) => {
@@ -24,7 +27,7 @@ export function Composer({ ref }: { ref?: Ref<ComposerHandle> }) {
   };
 
   const submit = () => {
-    if (!text.trim() || sending) return;
+    if (!text.trim() || sending || blocked) return;
     void useNotebooksStore.getState().send(text);
     setText('');
     if (field.current) field.current.style.height = 'auto';
@@ -68,7 +71,7 @@ export function Composer({ ref }: { ref?: Ref<ComposerHandle> }) {
         ) : (
           <Button
             variant="prominent"
-            disabled={!text.trim()}
+            disabled={!text.trim() || blocked}
             icon={<ArrowUp size={16} strokeWidth={2} aria-hidden="true" />}
             onClick={submit}
           >
@@ -77,6 +80,9 @@ export function Composer({ ref }: { ref?: Ref<ComposerHandle> }) {
         )}
       </div>
       <div className="mt-2 min-h-4">
+        {blocked && (
+          <p className="mb-1 text-footnote text-fg-muted">{t('notebooks.chat.selectSources')}</p>
+        )}
         <ModelNote />
       </div>
     </div>
