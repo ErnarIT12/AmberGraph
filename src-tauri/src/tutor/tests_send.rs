@@ -115,7 +115,15 @@ impl World {
         mode: Option<Mode>,
     ) -> (super::Result<ChatSummary>, Vec<TutorEvent>) {
         let events = Mutex::new(Vec::new());
-        let prepared = match prepare(&self.lib, notebook, chat, message, source_ids, mode) {
+        let prepared = match prepare(
+            &self.lib,
+            notebook,
+            chat,
+            message,
+            source_ids,
+            mode,
+            &self._temp.path().join("reviews-v1"),
+        ) {
             Ok(prepared) => prepared,
             Err(e) => return (Err(e), vec![]),
         };

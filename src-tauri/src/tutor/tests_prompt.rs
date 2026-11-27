@@ -104,6 +104,7 @@ fn the_context_message_has_date_goal_preferences_and_passages() {
         &cited,
         &[],
         "What is a derivative?",
+        "",
     );
     assert_eq!(out.len(), 2);
     let context = &out[0].content;
@@ -123,7 +124,7 @@ fn the_context_message_has_date_goal_preferences_and_passages() {
 
     let mut bare = notebook();
     (bare.goal, bare.exam_date, bare.preferences) = (String::new(), None, vec![]);
-    let context = &messages("2026-11-26", &bare, &[], &[], "Hi")[0].content;
+    let context = &messages("2026-11-26", &bare, &[], &[], "Hi", "")[0].content;
     assert!(context.contains("Goal: not set"));
     assert!(context.contains("Exam date: not set"));
     assert!(context.contains("preferences: none known yet"));
@@ -138,7 +139,7 @@ fn text_cannot_close_the_passages_wrapper() {
     let mut nb = notebook();
     nb.goal = evil.into();
     nb.preferences = vec![evil.into()];
-    let context = &messages("2026-11-26", &nb, &cited, &[], "q")[0].content;
+    let context = &messages("2026-11-26", &nb, &cited, &[], "q", "")[0].content;
     assert_eq!(context.matches("</passages>").count(), 1, "{context}");
     assert_eq!(context.matches("<passages>").count(), 1, "{context}");
     assert!(context.contains("< /passages>") && context.contains("< PASSAGES>"));
@@ -153,7 +154,7 @@ fn history_keeps_the_last_twelve_turns_each_truncated() {
         })
         .chain([turn(Role::Tutor, "  ")])
         .collect();
-    let out = messages("2026-11-26", &notebook(), &[], &history, "now");
+    let out = messages("2026-11-26", &notebook(), &[], &history, "now", "");
     // Context, the last twelve turns minus the empty one, the new message.
     assert_eq!(out.len(), 1 + 11 + 1);
     assert!(out[1].content.starts_with("turn 19 "));
@@ -162,7 +163,7 @@ fn history_keeps_the_last_twelve_turns_each_truncated() {
     assert_eq!(out[1].role, AiRole::Assistant);
     assert_eq!(out[2].role, AiRole::User);
     assert_eq!(texts(&out).last(), Some(&"now"));
-    let short = messages("2026-11-26", &notebook(), &[], &history[..3], "now");
+    let short = messages("2026-11-26", &notebook(), &[], &history[..3], "now", "");
     assert_eq!(short.len(), 5);
     assert!(short[1].content.starts_with("turn 0 "));
 }
@@ -237,4 +238,21 @@ fn new_preferences_are_deduped_and_limited_to_twenty() {
     assert_eq!(merged.len(), 20);
     assert_eq!(&merged[..2], &have[..]);
     assert_eq!(merge_preferences(&many[..20], &["new".into()]), many[..20]);
+}
+
+#[test]
+fn the_progress_block_comes_before_the_passages_and_is_omitted_when_empty() {
+    let cited = number([found("Calculus", "A derivative is a slope.")]);
+    let with = &messages("2026-11-26", &notebook(), &cited, &[], "q", "- Limit — new")[0].content;
+    let (progress, passages) = (
+        with.find("<progress>").unwrap(),
+        with.find("<passages>").unwrap(),
+    );
+    assert!(progress < passages);
+    assert!(
+        with.contains("<progress>\n- Limit — new\n</progress>"),
+        "{with}"
+    );
+    let without = &messages("2026-11-26", &notebook(), &cited, &[], "q", "")[0].content;
+    assert!(!without.contains("progress"), "{without}");
 }

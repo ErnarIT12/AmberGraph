@@ -107,8 +107,9 @@ fn safe(text: &str) -> String {
     defuse(text, "passages")
 }
 
-/// Today's date, the goal, the preferences and the numbered passages, as one message.
-fn context(today: &str, notebook: &Notebook, cited: &[Cited]) -> String {
+/// Today's date, the goal, the preferences, the progress block and the numbered passages,
+/// as one message.
+fn context(today: &str, notebook: &Notebook, cited: &[Cited], progress: &str) -> String {
     let mut out = format!("Today: {today}\n");
     out.push_str(&format!(
         "Goal: {}\n",
@@ -128,6 +129,11 @@ fn context(today: &str, notebook: &Notebook, cited: &[Cited]) -> String {
         for preference in &notebook.preferences {
             out.push_str(&format!("- {}\n", safe(preference)));
         }
+    }
+    if !progress.is_empty() {
+        out.push_str(&format!(
+            "\nThe student's memory of this notebook's concepts.\n<progress>\n{progress}\n</progress>\n"
+        ));
     }
     if cited.is_empty() {
         out.push_str("\nNo passages from the notebook's sources match this message.");
@@ -153,9 +159,10 @@ pub fn messages(
     cited: &[Cited],
     history: &[Turn],
     message: &str,
+    progress: &str,
 ) -> Vec<Message> {
     let say = |role, content: String| Message { role, content };
-    let mut out = vec![say(AiRole::User, context(today, notebook, cited))];
+    let mut out = vec![say(AiRole::User, context(today, notebook, cited, progress))];
     let from = history.len().saturating_sub(MAX_HISTORY);
     for turn in &history[from..] {
         let text = cut(turn.text.trim(), MAX_TURN);

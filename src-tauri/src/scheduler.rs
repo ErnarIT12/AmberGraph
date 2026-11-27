@@ -209,7 +209,7 @@ fn journal(
     })
 }
 
-fn directory<R: tauri::Runtime>(
+pub(crate) fn directory<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<std::path::PathBuf, SchedulerError> {
     use tauri::Manager;
@@ -309,13 +309,17 @@ const MAX_MEMORY_BATCH: usize = 5_000;
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct ConceptMemory {
-    id: Uuid,
-    retrievability: Option<f32>,
-    due: Option<u64>,
-    reviews: u32,
+    pub(crate) id: Uuid,
+    pub(crate) retrievability: Option<f32>,
+    pub(crate) due: Option<u64>,
+    pub(crate) reviews: u32,
 }
 
-fn memory_at(dir: &Path, ids: &[Uuid], now: u64) -> Result<Vec<ConceptMemory>, SchedulerError> {
+pub(crate) fn memory_at(
+    dir: &Path,
+    ids: &[Uuid],
+    now: u64,
+) -> Result<Vec<ConceptMemory>, SchedulerError> {
     if ids.len() > MAX_MEMORY_BATCH {
         return Err(SchedulerError::InvalidInput);
     }

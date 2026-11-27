@@ -5,12 +5,15 @@
 
 use super::chats::{self, ChatSummary, Mode, Role, Source, Turn};
 use super::notebook::{self, vault_of};
+use super::progress;
 use super::prompt::{self, Preferences};
 use super::{calendar, Error, NotebookPatch, Result, TutorError};
 use crate::ai::{self, ChatRequest, Engine, Message, StopReason};
+use crate::concepts::{self, Concept};
 use crate::library::{hybrid, Library};
+use crate::scheduler;
 use serde::Serialize;
-use std::{future::Future, sync::Arc};
+use std::{future::Future, path::Path, sync::Arc};
 use tauri::{ipc::Channel, State};
 use uuid::Uuid;
 
@@ -61,6 +64,24 @@ fn head(text: &str, bytes: usize) -> &str {
     &text[..text.floor_char_boundary(bytes)]
 }
 
+/// The student's memory of the concepts anchored in `sources`; empty when there is none or
+/// anything fails (the tutor works without it).
+fn progress_of(vault: &Path, reviews: &Path, sources: &[Uuid], passages: &[Source]) -> String {
+    let Ok(all) = concepts::store::load_all(vault) else {
+        return String::new();
+    };
+    let concepts: Vec<Concept> = all
+        .into_iter()
+        .filter(|c| c.sources.iter().any(|a| sources.contains(&a.note)))
+        .collect();
+    let ids: Vec<Uuid> = concepts.iter().map(|c| c.id).collect();
+    let now = calendar::now();
+    match scheduler::memory_at(reviews, &ids, now) {
+        Ok(memory) => progress::block(&concepts, &memory, passages, now),
+        Err(_) => String::new(),
+    }
+}
+
 /// Searches the notebook's sources for the message (and the one before it, for context)
 /// and builds the request. Call inside `blocking`.
 pub(super) fn prepare(
@@ -70,6 +91,7 @@ pub(super) fn prepare(
     message: &str,
     source_ids: Option<&[Uuid]>,
     mode: Option<Mode>,
+    reviews: &Path,
 ) -> Result<Prepared> {
     let message = message.trim();
     if message.is_empty() || message.chars().count() > MAX_MESSAGE {
@@ -96,7 +118,16 @@ pub(super) fn prepare(
     } else {
         prompt::cite(hybrid::retrieve(lib, &query, Some(&sources), LIMIT)?)
     };
-    let messages = prompt::messages(&calendar::today(), &notebook, &cited, &history, message);
+    let passages: Vec<Source> = cited.iter().map(|c| c.source.clone()).collect();
+    let progress = progress_of(&vault, reviews, &sources, &passages);
+    let messages = prompt::messages(
+        &calendar::today(),
+        &notebook,
+        &cited,
+        &history,
+        message,
+        &progress,
+    );
     Ok(Prepared {
         notebook: notebook_id,
         chat: chat_id.map(str::to_owned),
@@ -247,6 +278,7 @@ pub async fn tutor_send(
     if request_id.is_empty() || request_id.len() > 128 {
         return Err(TutorError::InvalidInput.into());
     }
+    let reviews = scheduler::directory(&app).map_err(|_| crate::library::Error::Io)?;
     let prepared = crate::library::blocking(app.clone(), move |lib| {
         Ok(prepare(
             lib,
@@ -255,6 +287,7 @@ pub async fn tutor_send(
             &message,
             source_ids.as_deref(),
             mode,
+            &reviews,
         ))
     })
     .await??;
