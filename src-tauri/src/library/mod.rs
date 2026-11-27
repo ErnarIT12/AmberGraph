@@ -25,6 +25,7 @@ mod vectors;
 mod vectors_tests;
 mod web;
 mod xlsx;
+mod youtube;
 
 use serde::{Deserialize, Serialize};
 use std::{
