@@ -40,7 +40,12 @@ function DialogBody({
       <DialogPrimitive.Overlay className="fixed inset-0 z-40 animate-fade-in bg-scrim" />
       <DialogPrimitive.Content
         onCloseAutoFocus={(event) => {
-          if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) {
+          const visible =
+            opener instanceof HTMLElement &&
+            opener !== document.body &&
+            opener.isConnected &&
+            opener.getClientRects().length > 0;
+          if (visible) {
             event.preventDefault();
             opener.focus();
           }
