@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FocusEvent,
@@ -122,13 +123,16 @@ export function GraphCanvas({
       at.y > box.height - REVEAL_MARGIN;
     if (hidden) setView({ zoom: view.zoom, pan: panToPoint(point, viewBox, box, view.zoom) });
   };
+  // The reveal effect runs only for a new request (or the first measure) yet needs the latest view.
+  const bringRef = useRef(bringIntoView);
+  useLayoutEffect(() => {
+    bringRef.current = bringIntoView;
+  });
 
   useEffect(() => {
     if (!reveal || handled.current === reveal || size.width === 0) return;
     handled.current = reveal;
-    bringIntoView(reveal.id);
-    // bringIntoView reads the current view; only a new request (or the first measure) runs it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    bringRef.current(reveal.id);
   }, [reveal, size.width]);
 
   // React's own wheel listener is passive, and pinch and Ctrl+scroll need preventDefault.

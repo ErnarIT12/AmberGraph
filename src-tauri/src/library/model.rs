@@ -193,7 +193,7 @@ static SHARED: Mutex<Option<Arc<E5>>> = Mutex::new(None);
 
 /// The loaded model, kept for the process so a query does not pay the load each time.
 pub fn shared(dir: &Path) -> Result<Arc<E5>> {
-    let mut slot = SHARED.lock().map_err(|_| Error::Model)?;
+    let mut slot = crate::sync::lock(&SHARED);
     if let Some(model) = &*slot {
         return Ok(model.clone());
     }

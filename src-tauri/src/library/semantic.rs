@@ -2,7 +2,10 @@
 use super::embed::{Embedder, Kind};
 use super::hybrid::{self, ScoredHit};
 use super::*;
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{
+    atomic::{AtomicBool, Ordering::SeqCst},
+    Mutex,
+};
 use tauri::ipc::Channel;
 
 /// Chunks embedded per library-lock cycle.
@@ -49,6 +52,32 @@ impl Running {
 impl Drop for Running {
     fn drop(&mut self) {
         self.0.store(false, SeqCst);
+    }
+}
+
+/// Makes "is a run active" and "store a cancel" one step relative to the end of a run.
+static GATE: Mutex<()> = Mutex::new(());
+
+/// Ends a run: clears its cancel request and releases the run in one step under `GATE`, so a
+/// cancel cannot slip in after the clear and stop the next run.
+struct EndRun {
+    running: Option<Running>,
+    cancel: &'static AtomicBool,
+}
+
+impl Drop for EndRun {
+    fn drop(&mut self) {
+        let _gate = crate::sync::lock(&GATE);
+        self.cancel.store(false, SeqCst);
+        drop(self.running.take());
+    }
+}
+
+/// Asks the run to stop. With no run active there is nothing to cancel, so nothing is stored.
+fn request_cancel(active: &AtomicBool, cancel: &AtomicBool) {
+    let _gate = crate::sync::lock(&GATE);
+    if active.load(SeqCst) {
+        cancel.store(true, SeqCst);
     }
 }
 
@@ -129,9 +158,11 @@ pub async fn download_embedding_model(
 #[tauri::command]
 pub async fn index_embeddings(app: tauri::AppHandle, on_progress: Channel<Event>) -> Result<()> {
     let running = Running::start(&EMBEDDING)?;
-    CANCEL.store(false, SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
-        let _running = running;
+        let _end = EndRun {
+            running: Some(running),
+            cancel: &CANCEL,
+        };
         let lib = open(&app)?;
         let model = model::shared(&lib.models_dir())?;
         let finished = run(&lib, &*model, &CANCEL, |event| {
@@ -148,7 +179,7 @@ pub async fn index_embeddings(app: tauri::AppHandle, on_progress: Channel<Event>
 
 #[tauri::command]
 pub fn cancel_embeddings() {
-    CANCEL.store(true, SeqCst);
+    request_cancel(&EMBEDDING, &CANCEL);
 }
 
 /// Hybrid (lexical + semantic) search over all notes or only `document_ids`.
@@ -219,6 +250,33 @@ mod tests {
         assert_eq!(s.chunks_embedded, BATCH as u64);
         assert!(run(&lib, &Fake, &AtomicBool::new(false), |_| ()).unwrap());
         assert_eq!(status(&lib).unwrap().chunks_embedded, (BATCH * 2) as u64);
+    }
+
+    #[test]
+    fn cancel_is_kept_from_the_moment_a_run_is_claimed_and_cleared_when_it_ends() {
+        static ACTIVE: AtomicBool = AtomicBool::new(false);
+        static CANCEL: AtomicBool = AtomicBool::new(false);
+        request_cancel(&ACTIVE, &CANCEL);
+        assert!(
+            !CANCEL.load(SeqCst),
+            "idle cancel must not outlive the call"
+        );
+        let running = Running::start(&ACTIVE).unwrap();
+        request_cancel(&ACTIVE, &CANCEL);
+        assert!(
+            CANCEL.load(SeqCst),
+            "cancel right after the claim is honoured"
+        );
+        drop(EndRun {
+            running: Some(running),
+            cancel: &CANCEL,
+        });
+        assert!(!CANCEL.load(SeqCst) && !ACTIVE.load(SeqCst));
+        request_cancel(&ACTIVE, &CANCEL);
+        assert!(
+            !CANCEL.load(SeqCst),
+            "a cancel after the run ended is dropped"
+        );
     }
 
     #[test]
