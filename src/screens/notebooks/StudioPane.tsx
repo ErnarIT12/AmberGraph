@@ -1,5 +1,5 @@
 import { Brain, Loader2, StickyNote } from 'lucide-react';
-import { useEffect, type ComponentType } from 'react';
+import { useEffect, useMemo, type ComponentType } from 'react';
 import type { LucideProps } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
@@ -53,20 +53,35 @@ function Tile({
 /** "Review (N)": N concepts of this notebook's active sources are due; opens the session. */
 function ReviewTile({ notebook }: { notebook: Notebook }) {
   const { t } = useTranslation();
-  const { concepts, memory } = useConceptsStore();
+  const concepts = useConceptsStore((s) => s.concepts);
+  const memory = useConceptsStore((s) => s.memory);
   const now = useNow() / 1000;
   useEffect(() => {
     if (!isDemo()) void useSessionStore.getState().refresh();
   }, []);
-  const scoped = inSources(concepts, selectedSources(notebook));
-  const queue = buildQueue(scoped, memory, now);
+  const sourceKey = selectedSources(notebook).join(',');
+  const scoped = useMemo(
+    () => inSources(concepts, sourceKey ? sourceKey.split(',') : []),
+    [concepts, sourceKey],
+  );
+  const queue = useMemo(() => buildQueue(scoped, memory, now), [scoped, memory, now]);
+  // The label counts what the session would hold: due first, else the new ones.
+  const title =
+    queue.due === 0 && queue.fresh > 0
+      ? t('notebooks.studio.reviewNew', { count: queue.fresh })
+      : t('notebooks.studio.review', { count: queue.due });
   return (
     <Tile
       icon={Brain}
-      title={t('notebooks.studio.review', { count: queue.due })}
+      title={title}
       hint={t('notebooks.studio.desc.review')}
       disabled={queue.items.length === 0}
-      onClick={() => useSessionStore.getState().open(scoped.map((c) => c.id))}
+      onClick={() => {
+        // A session already open for this notebook is on screen: resume it, never restart it.
+        if (useSessionStore.getState().scope === null) {
+          useSessionStore.getState().open(scoped.map((c) => c.id));
+        }
+      }}
     />
   );
 }
@@ -95,6 +110,7 @@ export function StudioPane({
           {t('notebooks.studio.title')}
         </h2>
         <CollapseButton
+          panel="studio"
           side="right"
           label={t('notebooks.studio.collapse')}
           onClick={onCollapse}

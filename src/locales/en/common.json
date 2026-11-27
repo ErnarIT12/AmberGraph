@@ -703,7 +703,8 @@
       "selectSources": "Select at least one source",
       "review": "Review ({{count}})",
       "collapse": "Collapse Studio",
-      "expand": "Show Studio"
+      "expand": "Show Studio",
+      "reviewNew": "Review ({{count}} new)"
     },
     "error": {
       "unknown": "Something went wrong.",

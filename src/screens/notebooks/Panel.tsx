@@ -16,15 +16,25 @@ export function Panel({ className, ...props }: ComponentProps<'div'>) {
   );
 }
 
+/** After a panel folds or opens its button is replaced: hand focus to the new one. */
+export function focusToggle(panel: string) {
+  requestAnimationFrame(() =>
+    document.querySelector<HTMLElement>(`[data-panel-toggle="${panel}"]`)?.focus(),
+  );
+}
+
 const ICON = { size: 16, strokeWidth: 1.6, 'aria-hidden': true } as const;
 
 /** Collapse button in a panel's header. `className` can hide it where the panel cannot collapse. */
 export function CollapseButton({
+  panel,
   side,
   label,
   onClick,
   className,
 }: {
+  /** Names the panel, so focus can find the button that replaces this one. */
+  panel: string;
   side: 'left' | 'right';
   label: string;
   onClick: () => void;
@@ -34,7 +44,7 @@ export function CollapseButton({
   return (
     <IconButton
       label={label}
-      aria-expanded="true"
+      data-panel-toggle={panel}
       icon={<Icon {...ICON} />}
       onClick={onClick}
       className={className}
@@ -44,11 +54,13 @@ export function CollapseButton({
 
 /** What a collapsed panel leaves behind: a slim rail with the button that brings it back. */
 export function Rail({
+  panel,
   side,
   label,
   onExpand,
   children,
 }: {
+  panel: string;
   side: 'left' | 'right';
   label: string;
   onExpand: () => void;
@@ -60,7 +72,7 @@ export function Rail({
     <div className="flex h-full flex-col items-center gap-3 py-3">
       <IconButton
         label={label}
-        aria-expanded="false"
+        data-panel-toggle={panel}
         icon={<Icon {...ICON} />}
         onClick={onExpand}
       />

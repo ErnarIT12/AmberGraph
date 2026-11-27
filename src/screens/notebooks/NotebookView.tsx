@@ -11,7 +11,7 @@ import { NotesView } from './NotesView';
 import { SourcesPane } from './SourcesPane';
 import { StudioPane } from './StudioPane';
 import { ReviewSession } from '../review/ReviewSession';
-import { Panel, Rail } from './Panel';
+import { focusToggle, Panel, Rail } from './Panel';
 import { ItemView } from './studio/ItemView';
 
 /**
@@ -76,12 +76,22 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
         <div className="flex min-h-0 flex-1 gap-(--shell-gap)">
           <Panel className={cn('shrink-0', sourcesOpen ? 'w-75' : 'w-12')}>
             {sourcesOpen ? (
-              <SourcesPane notebook={notebook} onCollapse={() => setSourcesOpen(false)} />
+              <SourcesPane
+                notebook={notebook}
+                onCollapse={() => {
+                  setSourcesOpen(false);
+                  focusToggle('sources');
+                }}
+              />
             ) : (
               <Rail
+                panel="sources"
                 side="left"
                 label={t('notebooks.sources.expand')}
-                onExpand={() => setSourcesOpen(true)}
+                onExpand={() => {
+                  setSourcesOpen(true);
+                  focusToggle('sources');
+                }}
               >
                 {t('notebooks.sources.title')}
               </Rail>
@@ -108,12 +118,22 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
             )}
           >
             {studioOpen ? (
-              <StudioPane notebook={notebook} onCollapse={() => setStudioOpen(false)} />
+              <StudioPane
+                notebook={notebook}
+                onCollapse={() => {
+                  setStudioOpen(false);
+                  focusToggle('studio');
+                }}
+              />
             ) : (
               <Rail
+                panel="studio"
                 side="right"
                 label={t('notebooks.studio.expand')}
-                onExpand={() => setStudioOpen(true)}
+                onExpand={() => {
+                  setStudioOpen(true);
+                  focusToggle('studio');
+                }}
               >
                 {t('notebooks.studio.title')}
               </Rail>

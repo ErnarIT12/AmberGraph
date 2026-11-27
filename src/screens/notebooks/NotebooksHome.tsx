@@ -20,8 +20,9 @@ export function NotebooksHome() {
   const open = useNotebooksStore((s) => s.open);
   const setCreating = useNotebooksStore((s) => s.setCreating);
   const create = () => setCreating(true);
-  // Back from a notebook, the chats it just got show up.
+  // Back from a notebook, what changed in it (updated date, new chats) shows up.
   useEffect(() => {
+    void useNotebooksStore.getState().load();
     void useNotebooksStore.getState().loadRecent();
   }, []);
   const shown = filterNotebooks(notebooks, query);

@@ -99,6 +99,8 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 /** Bumped whenever the concept changes or the session ends: answers of old requests are dropped. */
 let token = 0;
+/** Bumped when the session screen opens or closes: a start that began before it is void. */
+let screen = 0;
 let refreshing: Promise<void> | null = null;
 
 export const useSessionStore = create<SessionState>((set, get) => {
@@ -186,22 +188,27 @@ export const useSessionStore = create<SessionState>((set, get) => {
 
     open: (scope) => {
       token += 1;
+      screen += 1;
       set({ scope, status: 'idle', summary: null });
     },
 
     close: () => {
       token += 1;
+      screen += 1;
       set({ scope: null, status: 'idle', summary: null, starting: false });
     },
 
     start: async () => {
       if (get().starting || get().status === 'running') return false;
       set({ starting: true });
+      const mine = screen;
       try {
         const ai = useAiStore.getState();
         if (!ai.loaded) await ai.load();
         if (!useLibraryStore.getState().loaded) void useLibraryStore.getState().load();
         await get().refresh();
+        // Closed while loading: nothing to start.
+        if (mine !== screen) return false;
         const { concepts: all, memory } = useConceptsStore.getState();
         const { scope } = get();
         const concepts = scope ? all.filter((c) => scope.includes(c.id)) : all;
@@ -212,7 +219,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
         set({ before: unlockedNew(concepts, memory).map((c) => c.id) });
         return true;
       } finally {
-        set({ starting: false });
+        if (mine === screen) set({ starting: false });
       }
     },
 

@@ -254,6 +254,14 @@ describe('a session', () => {
     expect(state().items.map((i) => `${i.id}:${i.kind}`)).toEqual(['b:due', 'c:new']);
   });
 
+  it('does not start when it is closed while the concepts load', async () => {
+    state().open(['a']);
+    const pending = state().start();
+    state().close();
+    expect(await pending).toBe(false);
+    expect(state()).toMatchObject({ status: 'idle', scope: null, starting: false });
+  });
+
   it('has nothing to start when no concept of the scope is waiting', async () => {
     state().open(['zzz']);
     expect(await state().start()).toBe(false);

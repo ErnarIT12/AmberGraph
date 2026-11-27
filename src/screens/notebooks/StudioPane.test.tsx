@@ -78,6 +78,23 @@ describe('StudioPane Review tile', () => {
     expect(useSessionStore.getState()).toMatchObject({ scope: ['a', 'b'], status: 'idle' });
   });
 
+  it('labels a notebook with only new concepts "N new" and enables it', () => {
+    useConceptsStore.setState({
+      concepts: [concept('a', 'calc'), concept('b', 'calc')],
+      memory: {},
+    });
+    show();
+    expect(screen.getByRole('button', { name: 'Review (2 new)' })).toBeEnabled();
+  });
+
+  it('does not restart a session that is already open', () => {
+    useConceptsStore.setState({ concepts: [concept('a', 'calc')], memory: { a: due('a') } });
+    useSessionStore.getState().open(['a']);
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Review (1)' }));
+    expect(useSessionStore.getState().scope).toEqual(['a']);
+  });
+
   it('follows the concepts as they load', () => {
     show();
     act(() =>

@@ -35,7 +35,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   useShellShortcuts();
   const route = useAppStore((s) => s.route);
-  const inNotebook = useNotebooksStore((s) => s.openId !== null) && route === 'notebooks';
+  // The notebook view needs the notebook itself; until it is in the list, home (with its bar) shows.
+  const inNotebook =
+    useNotebooksStore((s) => s.notebooks.some((n) => n.id === s.openId)) && route === 'notebooks';
   const [slot, setSlot] = useState<HTMLElement | null>(null);
 
   return (

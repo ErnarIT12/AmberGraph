@@ -48,6 +48,7 @@ export function SourcesPane({
             {t('notebooks.sources.title')}
           </h2>
           <CollapseButton
+            panel="sources"
             side="left"
             label={t('notebooks.sources.collapse')}
             onClick={onCollapse}
