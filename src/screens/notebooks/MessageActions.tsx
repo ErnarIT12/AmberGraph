@@ -46,7 +46,7 @@ export function MessageActions({
   return (
     <div
       ref={root}
-      className="relative mt-2 flex flex-wrap items-center gap-2"
+      className="mt-2 flex flex-wrap items-center gap-2"
       onKeyDown={(event) => event.key === 'Escape' && setMenu(false)}
       onBlur={(event) => {
         if (!root.current?.contains(event.relatedTarget)) setMenu(false);
@@ -73,8 +73,9 @@ export function MessageActions({
       {menu && (
         <ul
           role="menu"
+          ref={(el) => el?.scrollIntoView({ block: 'nearest' })}
           aria-label={t('notebooks.actions.studio')}
-          className="absolute left-0 top-full z-10 mt-1 w-56 rounded-card border-[0.5px] border-border bg-elevated p-1 shadow-pane"
+          className="max-w-56 basis-full rounded-card border-[0.5px] border-border bg-elevated p-1 shadow-pane"
         >
           {STUDIO_KINDS.map((kind) => {
             const Icon = KIND_ICONS[kind];

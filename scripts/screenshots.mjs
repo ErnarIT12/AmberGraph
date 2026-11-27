@@ -135,12 +135,12 @@ async function openNotebook({ page, nav }) {
   await page.waitForTimeout(500);
 }
 
-/** Generates one Studio kind from its tile (index in the Studio column). */
+/** Generates one Studio kind from its tile (index among the five generators; Notes is the first tile). */
 async function generate({ page, t }, tile) {
   await page
     .getByRole('region', { name: t.notebooks.studio.title })
     .locator('button')
-    .nth(tile)
+    .nth(tile + 1)
     .click();
   await page
     .getByRole('dialog')
