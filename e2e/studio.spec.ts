@@ -270,6 +270,16 @@ test('theory notes read as a long article with citation chips', async ({ page })
   );
 });
 
+test('theory notes typeset formulas and tables', async ({ page }) => {
+  await openNotebook(page);
+  await generate(page, 'Theory notes', 'New theory notes', 'The chain rule');
+  const article = page.getByRole('article');
+  await expect(article.locator('.katex').first()).toBeVisible();
+  await expect(article.locator('.katex-display')).toHaveCount(1);
+  await expect(article).not.toContainText('$$');
+  await expect(article.getByRole('columnheader')).toHaveText(['Function', 'Derivative']);
+});
+
 test('Stop ends generation without an error or an item', async ({ page }) => {
   await openNotebook(page, { notebooks: { seed: [CALC], studio: { hold: true } } });
   await studio(page).getByRole('button', { name: /^Quiz/ }).click();

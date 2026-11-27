@@ -4,7 +4,7 @@ import { cn } from '@/lib/cn';
 import { CitationChip } from './CitationChip';
 import { CodeBlock } from './CodeBlock';
 import { MathBlock, MathSpan } from './Math';
-import { parseMarkdown, stripPreferences, type Inline } from './parseMarkdown';
+import { parseInline, parseMarkdown, stripPreferences, type Inline } from './parseMarkdown';
 
 function renderInline(nodes: Inline[], sources: Source[]): ReactNode[] {
   return nodes.map((node, index) => {
@@ -42,6 +42,11 @@ function renderInline(nodes: Inline[], sources: Source[]): ReactNode[] {
         );
     }
   });
+}
+
+/** One line of model-written text (a question, an option, a card side) with formulas and emphasis. */
+export function InlineMarkdown({ text }: { text: string }) {
+  return <>{renderInline(parseInline(text), [])}</>;
 }
 
 /**

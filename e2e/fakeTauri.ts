@@ -796,17 +796,52 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
               2,
             ),
           ];
-      const parts = russian
-        ? [
-            'Производная — это **скорость изменения** функции [1]. ',
-            'Подумайте об этом так:\n\n- скорость автомобиля в момент времени [2]\n- наклон касательной\n\n',
-            'Как бы вы объяснили это своими словами?',
-          ]
-        : [
-            'A **derivative** measures how fast a function changes [1]. ',
-            'Two things to remember:\n\n- it is the slope of the tangent line [2]\n- it is built from a `limit`\n\n',
-            'Can you say it in your own words?',
-          ];
+      // A demo answer with formulas, a table and code, for the math e2e and the screenshots.
+      const lang = russian ? (/[әғқңөұүһі]/i.test(message) ? 'kk' : 'ru') : 'en';
+      const FORMULA = {
+        en: [
+          'The derivative of $f$ at $a$ is a limit [1]:',
+          'Common rules',
+          'Function',
+          'Derivative',
+          'Can you say it in your own words?',
+        ],
+        ru: [
+          'Производная $f$ в точке $a$ — это предел [1]:',
+          'Основные правила',
+          'Функция',
+          'Производная',
+          'Как бы вы объяснили это своими словами?',
+        ],
+        kk: [
+          '$f$ функциясының $a$ нүктесіндегі туындысы — шек [1]:',
+          'Негізгі ережелер',
+          'Функция',
+          'Туынды',
+          'Мұны өз сөзіңізбен қалай түсіндірер едіңіз?',
+        ],
+      }[lang];
+      const formulaParts = [
+        `${FORMULA[0]}\n\n`,
+        String.raw`$$f'(a)=\lim_{h\to 0}\frac{f(a+h)-f(a)}{h}$$` + `\n\n`,
+        `**${FORMULA[1]}** [2]\n\n| ${FORMULA[2]} | ${FORMULA[3]} |\n|:--|:-:|\n`,
+        String.raw`| $x^n$ | $nx^{n-1}$ |` + `\n` + String.raw`| $\sin x$ | $\cos x$ |` + `\n\n`,
+        '```python\ndef slope(f, a, h=1e-6):\n    return (f(a + h) - f(a)) / h\n```\n\n',
+        FORMULA[4],
+      ];
+      const parts = /formula|формул/i.test(message)
+        ? formulaParts
+        : russian
+          ? [
+              'Производная — это **скорость изменения** функции [1]. ',
+              'Подумайте об этом так:\n\n- скорость автомобиля в момент времени [2]\n- наклон касательной\n\n',
+              'Как бы вы объяснили это своими словами?',
+            ]
+          : [
+              'A **derivative** measures how fast a function changes [1]. ',
+              'Two things to remember:\n\n- it is the slope of the tangent line [2]\n- it is built from a `limit`\n\n',
+              'Can you say it in your own words?',
+            ];
       if (/short/i.test(message)) {
         parts.push('\n<preference>prefers short sessions</preference>');
         if (!nb.preferences.includes('prefers short sessions')) {
@@ -965,10 +1000,32 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
           markdown:
             '## What it is\n\nThe derivative measures how fast a function changes [1]. ' +
             'It is built from a **limit**.\n\n## Geometry\n\n- It is the slope of the tangent line [2]\n' +
-            '- A steeper line means faster change\n',
+            '- A steeper line means faster change\n\n## Formulas\n\n' +
+            String.raw`For $f(x)=x^2$ the slope at $x=a$ is $2a$. In general:` +
+            '\n\n' +
+            String.raw`$$f'(a)=\lim_{h\to 0}\frac{f(a+h)-f(a)}{h}$$` +
+            '\n\n| Function | Derivative |\n|:--|:-:|\n' +
+            String.raw`| $x^n$ | $nx^{n-1}$ |` +
+            '\n' +
+            String.raw`| $\sin x$ | $\cos x$ |` +
+            '\n',
         },
       };
       const ru = {
+        theory: {
+          title: topic ?? 'Производная',
+          markdown:
+            '## Что это\n\nПроизводная показывает, как быстро меняется функция [1]. ' +
+            'Это наклон касательной [2].\n\n## Формулы\n\n' +
+            String.raw`Для $f(x)=x^2$ наклон в точке $x=a$ равен $2a$. В общем случае:` +
+            '\n\n' +
+            String.raw`$$f'(a)=\lim_{h\to 0}\frac{f(a+h)-f(a)}{h}$$` +
+            '\n\n| Функция | Производная |\n|:--|:-:|\n' +
+            String.raw`| $x^n$ | $nx^{n-1}$ |` +
+            '\n' +
+            String.raw`| $\sin x$ | $\cos x$ |` +
+            '\n',
+        },
         quiz: {
           questions: [
             {
@@ -1002,6 +1059,20 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         },
       };
       const kk = {
+        theory: {
+          title: topic ?? 'Туынды',
+          markdown:
+            '## Бұл не\n\nТуынды функцияның қаншалықты жылдам өзгеретінін көрсетеді [1]. ' +
+            'Бұл жанаманың көлбеуі [2].\n\n## Формулалар\n\n' +
+            String.raw`$f(x)=x^2$ үшін $x=a$ нүктесіндегі көлбеу $2a$ тең. Жалпы жағдайда:` +
+            '\n\n' +
+            String.raw`$$f'(a)=\lim_{h\to 0}\frac{f(a+h)-f(a)}{h}$$` +
+            '\n\n| Функция | Туынды |\n|:--|:-:|\n' +
+            String.raw`| $x^n$ | $nx^{n-1}$ |` +
+            '\n' +
+            String.raw`| $\sin x$ | $\cos x$ |` +
+            '\n',
+        },
         flashcards: {
           cards: [
             { front: 'Туынды', back: 'Функцияның нүктедегі өзгеру жылдамдығы.', cites: [1] },
