@@ -20,9 +20,11 @@ use uuid::Uuid;
 const MAX_MESSAGE: usize = 8000;
 /// Passages sent along with a message.
 const LIMIT: usize = 10;
-/// Bytes of the message and of the previous one used as the search query (the limit is 2048).
+/// Bytes of the message and of the previous turns used as the search query (the limit is 2048).
 const QUERY_MESSAGE: usize = 1500;
 const QUERY_PREVIOUS: usize = 500;
+/// Bytes of the tutor's last answer added to the query, so "explain the second point" finds it.
+const QUERY_ANSWER: usize = 600;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -107,10 +109,12 @@ pub(super) fn prepare(
         .unwrap_or_default();
     let history = chat.map_or_else(Vec::new, |c| c.turns);
     let previous = history.iter().rev().find(|t| t.role == Role::User);
+    let answer = history.iter().rev().find(|t| t.role == Role::Tutor);
     let query = format!(
-        "{}\n{}",
+        "{}\n{}\n{}",
         head(message, QUERY_MESSAGE),
-        previous.map_or("", |t| head(&t.text, QUERY_PREVIOUS))
+        previous.map_or("", |t| head(&t.text, QUERY_PREVIOUS)),
+        answer.map_or("", |t| head(&t.text, QUERY_ANSWER))
     );
     let sources = notebook::active_sources(&notebook, source_ids)?;
     let cited = if sources.is_empty() {

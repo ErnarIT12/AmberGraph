@@ -511,3 +511,30 @@ async fn the_mode_picks_the_prompt_and_sticks_to_the_chat() {
     assert_eq!(w.request(2)[0].1, system(Mode::Tutor));
     assert_eq!(chats::list(&w.vault, w.calc).unwrap()[0].mode, Mode::Tutor);
 }
+
+#[tokio::test]
+async fn a_follow_up_also_searches_with_the_last_answer() {
+    let w = world(
+        streaming(&["The second point is the Silk Road trade."]),
+        true,
+    )
+    .await;
+    let both = NotebookPatch {
+        sources: Some(vec![w.calc_doc, w.history_doc]),
+        ..Default::default()
+    };
+    update(&w.vault, w.calc, both).unwrap();
+    let first = w
+        .say(w.calc, None, "What is a derivative?", "r1")
+        .await
+        .0
+        .unwrap();
+    let (_, events) = w
+        .say(w.calc, Some(&first.id), "explain the second point", "r2")
+        .await;
+    assert!(
+        matches!(&events[0], TutorEvent::Sources { items }
+            if items.iter().any(|s| s.document_id == w.history_doc)),
+        "{events:?}"
+    );
+}
