@@ -131,17 +131,41 @@ fn http_client(host: Option<&str>, addrs: &[SocketAddr]) -> Result<Client> {
 /// Downloads `raw`, following at most five redirects, each checked like the first request.
 /// `public_only` is off only in tests, which talk to a local server.
 pub(super) async fn fetch(raw: &str, public_only: bool) -> Result<Page> {
+    fetch_with(
+        raw,
+        "text/html, text/plain;q=0.9",
+        &["text/html", "text/plain"],
+        None,
+        public_only,
+    )
+    .await
+}
+
+/// `fetch` for other media types: `accept` is sent as is, `allowed_mimes` lists what may come
+/// back, and `language` (letters and hyphens only) becomes `Accept-Language`. GET only, with
+/// every guard of `fetch`.
+pub(super) async fn fetch_with(
+    raw: &str,
+    accept: &str,
+    allowed_mimes: &[&str],
+    language: Option<&str>,
+    public_only: bool,
+) -> Result<Page> {
+    if language
+        .is_some_and(|l| l.is_empty() || !l.chars().all(|c| c.is_ascii_alphabetic() || c == '-'))
+    {
+        return Err(Error::Fetch);
+    }
     let mut url = parse_url(raw, public_only)?;
     tokio::time::timeout(TIMEOUT, async {
         for _ in 0..=MAX_REDIRECTS {
             let addrs = resolve(&url, public_only).await?;
             let client = http_client(url.domain(), &addrs)?;
-            let response = client
-                .get(url.clone())
-                .header(header::ACCEPT, "text/html, text/plain;q=0.9")
-                .send()
-                .await
-                .map_err(|_| Error::Fetch)?;
+            let mut request = client.get(url.clone()).header(header::ACCEPT, accept);
+            if let Some(language) = language {
+                request = request.header(header::ACCEPT_LANGUAGE, language);
+            }
+            let response = request.send().await.map_err(|_| Error::Fetch)?;
             let status = response.status();
             if status.is_redirection() {
                 let next = response
@@ -162,11 +186,11 @@ pub(super) async fn fetch(raw: &str, public_only: bool) -> Result<Page> {
                 .unwrap_or("")
                 .to_ascii_lowercase();
             let (mime, params) = content_type.split_once(';').unwrap_or((&content_type, ""));
-            let plain = match mime.trim() {
-                "text/html" => false,
-                "text/plain" => true,
-                _ => return Err(Error::UnsupportedFormat),
-            };
+            let mime = mime.trim();
+            if !allowed_mimes.contains(&mime) {
+                return Err(Error::UnsupportedFormat);
+            }
+            let mime = mime.to_owned();
             let charset = params
                 .split(';')
                 .find_map(|p| p.trim().strip_prefix("charset="))
@@ -189,7 +213,7 @@ pub(super) async fn fetch(raw: &str, public_only: bool) -> Result<Page> {
                 url,
                 bytes,
                 charset,
-                plain,
+                plain: mime == "text/plain",
             });
         }
         Err(Error::Fetch) // too many redirects
@@ -499,6 +523,90 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn fetch_with_widens_only_the_media_types_asked_for() {
+        let json = |path| {
+            (
+                path,
+                200,
+                "Content-Type: application/json; charset=utf-8\r\n".into(),
+                b"{}".to_vec(),
+            )
+        };
+        let base = serve(vec![
+            json("/j"),
+            (
+                "/x",
+                200,
+                "Content-Type: text/xml\r\n".into(),
+                b"<a/>".to_vec(),
+            ),
+            html("/h", "<p>hi</p>"),
+            redirect("/r", "http://127.0.0.1:1/j"),
+        ])
+        .await;
+        let get = |path: &str, mimes: &'static [&'static str], lang| {
+            let url = format!("{base}{path}");
+            async move { fetch_with(&url, "*/*", mimes, lang, false).await }
+        };
+        let page = get("/j", &["application/json"], None).await.unwrap();
+        assert_eq!((page.plain, page.bytes.as_slice()), (false, &b"{}"[..]));
+        assert!(get("/x", &["text/xml"], None).await.is_ok());
+        assert_eq!(
+            get("/j", &["text/xml"], None).await.err(),
+            Some(Error::UnsupportedFormat)
+        );
+        assert_eq!(
+            get("/h", &["application/json"], None).await.err(),
+            Some(Error::UnsupportedFormat)
+        );
+        assert_eq!(
+            fetch(&format!("{base}/j"), false).await.err(),
+            Some(Error::UnsupportedFormat)
+        );
+        assert_eq!(
+            get("/j", &["application/json"], Some("en\r\nX: y"))
+                .await
+                .err(),
+            Some(Error::Fetch)
+        );
+        assert!(get("/j", &["application/json"], Some("ru")).await.is_ok());
+        // Guards still apply: production mode refuses a local server.
+        let url = format!("{base}/j");
+        assert_eq!(
+            fetch_with(&url, "*/*", &["application/json"], None, true)
+                .await
+                .err(),
+            Some(Error::InvalidUrl)
+        );
+    }
+
+    #[tokio::test]
+    async fn fetch_with_sends_accept_language() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 8192];
+            let n = socket.read(&mut buf).await.unwrap();
+            let head = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+            let body = if head.contains("accept-language: kk") {
+                "yes"
+            } else {
+                "no"
+            };
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(reply.as_bytes()).await.unwrap();
+        });
+        let page = fetch_with(&url, "text/plain", &["text/plain"], Some("kk"), false)
+            .await
+            .unwrap();
+        assert_eq!(page.bytes, b"yes");
+    }
+
     #[test]
     fn decodes_header_meta_and_default_charsets() {
         let ru = "<p>Привет, мир</p>";
@@ -577,5 +685,103 @@ mod tests {
                 error: Error::NoText
             }
         ));
+    }
+
+    #[tokio::test]
+    async fn imports_a_youtube_transcript_once() {
+        use super::super::youtube;
+        let player = |status: &str, tracks: &str| {
+            format!(
+                "<html><script>var ytInitialPlayerResponse = {{\"playabilityStatus\":{{\"status\":\"{status}\"}},\
+                 \"videoDetails\":{{\"title\":\"Свет и тень\",\"author\":\"Канал\"}},\
+                 \"captions\":{{\"playerCaptionsTracklistRenderer\":{{\"captionTracks\":[{tracks}]}}}}}};</script></html>"
+            )
+        };
+        let track = |lang: &str, path: &str, kind: &str| {
+            format!("{{\"baseUrl\":\"{path}\",\"languageCode\":\"{lang}\"{kind}}}")
+        };
+        let json = |path: &'static str, body: &str| {
+            (
+                path,
+                200,
+                "Content-Type: application/json; charset=UTF-8\r\n".into(),
+                body.as_bytes().to_vec(),
+            )
+        };
+        let manual = track("ru", "/api/timedtext?v=dQw4w9WgXcQ&lang=ru", "");
+        let auto = track(
+            "en",
+            "/api/timedtext?v=dQw4w9WgXcQ&lang=en",
+            ",\"kind\":\"asr\"",
+        );
+        let evil = track("ru", "https://evil.example/api/timedtext?v=x", "");
+        let base = serve(vec![
+            html("/watch?v=dQw4w9WgXcQ&hl=ru", &player("OK", &format!("{auto},{manual}"))),
+            json(
+                "/api/timedtext?v=dQw4w9WgXcQ&lang=ru&fmt=json3",
+                r#"{"events":[{"tStartMs":1000,"segs":[{"utf8":"Лучи"},{"utf8":" падают"}]},{"tStartMs":75000,"segs":[{"utf8":"Тень"}]}]}"#,
+            ),
+            json("/api/timedtext?v=dQw4w9WgXcQ&lang=en&fmt=json3", "{\"events\":[]}"),
+            html("/watch?v=aaaaaaaaaaa&hl=ru", &player("LOGIN_REQUIRED", &manual)),
+            html("/watch?v=bbbbbbbbbbb&hl=ru", &player("OK", "")),
+            html("/watch?v=ccccccccccc&hl=ru", &player("OK", &evil)),
+            html("/watch?v=ddddddddddd&hl=ru", &player("OK", &auto.replace("dQw4w9WgXcQ", "ddddddddddd"))),
+            json("/api/timedtext?v=ddddddddddd&lang=en&fmt=json3", "{\"events\":[]}"),
+            html("/watch?v=ggggggggggg&hl=ru", &player("OK", &manual.replace("dQw4w9WgXcQ", "ggggggggggg"))),
+            (
+                "/api/timedtext?v=ggggggggggg&lang=ru&fmt=json3",
+                200,
+                String::new(),
+                Vec::new(),
+            ),
+            html("/watch?v=eeeeeeeeeee&hl=ru", "<html>consent</html>"),
+        ])
+        .await;
+        let get = |id: &'static str| {
+            let base = base.clone();
+            async move { youtube::fetch_transcript(id, "ru", &base, false).await }
+        };
+        for (id, error) in [
+            ("aaaaaaaaaaa", Error::NoTranscript),
+            ("bbbbbbbbbbb", Error::NoTranscript),
+            ("ccccccccccc", Error::NoTranscript),
+            ("ddddddddddd", Error::NoTranscript),
+            ("ggggggggggg", Error::NoTranscript),
+            ("eeeeeeeeeee", Error::Fetch),
+            ("fffffffffff", Error::Fetch),
+        ] {
+            assert_eq!(get(id).await.err(), Some(error), "{id}");
+        }
+        let video = get("dQw4w9WgXcQ").await.unwrap();
+        let (_temp, lib) = setup();
+        let url = "https://youtu.be/dQw4w9WgXcQ";
+        let first = lib.import_transcript(url, &video).unwrap();
+        let Outcome::Imported { document_id } = first.outcome else {
+            panic!("{:?}", first.outcome);
+        };
+        let again = lib.import_transcript(url, &video).unwrap();
+        assert!(
+            matches!(again.outcome, Outcome::Existing { .. }),
+            "{:?}",
+            again.outcome
+        );
+        assert!(
+            matches!(again.outcome, Outcome::Existing { document_id: ref id } if *id == document_id)
+        );
+        let vault = lib.vault().unwrap();
+        let db = lib.connection(&vault).unwrap();
+        let docs = index::list(&db).unwrap();
+        assert_eq!(docs.len(), 1);
+        assert_eq!(
+            (docs[0].title.as_str(), docs[0].kind.as_str()),
+            ("Свет и тень", "youtube")
+        );
+        assert_eq!(search::find(&db, "лучи", 5).unwrap().len(), 1);
+        let note = lib.read(document_id.parse().unwrap()).unwrap();
+        assert!(note.contains("source_url: https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+        assert!(note.contains("kind: youtube"));
+        assert!(note.contains("---\nКанал\n\n## [00:01]"));
+        assert!(!note.contains("# Свет и тень"));
+        assert!(note.contains("## [00:01]\n\nЛучи падают\n\n## [01:15]\n\nТень"));
     }
 }

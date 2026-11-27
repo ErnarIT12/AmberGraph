@@ -7,6 +7,7 @@ import { ToolbarActions } from '@/components/shell/ToolbarSlot';
 import { ToolbarButton } from '@/components/shell/ToolbarButton';
 import { Button } from '@/components/ui/Button';
 import { prepareNote, segmentNote, type NoteMark } from '@/lib/noteText';
+import { videoIdOf } from '@/lib/youtube';
 import { useConceptsStore } from '@/store/concepts';
 import { useLibraryStore, type OpenNote } from '@/store/library';
 import { ConceptChips } from './concepts/ConceptChips';
@@ -50,6 +51,14 @@ export function NoteReader({ note }: { note: OpenNote }) {
     void loadConcepts();
     return reset;
   }, [note.id]);
+
+  const isVideo = useLibraryStore((s) =>
+    s.documents.some((d) => d.id === note.id && d.kind === 'youtube'),
+  );
+  const videoId = useMemo(
+    () => (isVideo && note.text !== null ? videoIdOf(note.text) : null),
+    [isVideo, note.text],
+  );
 
   const view = useMemo(
     () => (note.text === null ? null : prepareNote(note.text, note.citation)),
@@ -152,6 +161,7 @@ export function NoteReader({ note }: { note: OpenNote }) {
               selectedId={selectedKey}
               flashId={flashId}
               titles={titles}
+              videoId={videoId}
               onSelect={(id) => useConceptsStore.getState().select(id, 'text')}
             />
           )}

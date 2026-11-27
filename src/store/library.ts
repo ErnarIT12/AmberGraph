@@ -17,6 +17,7 @@ import {
   type SearchHit,
   type SkippedNote,
 } from '@/lib/api/library';
+import i18n from '@/i18n';
 import { isTauri } from '@/lib/tauri';
 import type { TextRange } from '@/lib/noteText';
 import { useAppStore } from './app';
@@ -167,7 +168,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
         importing: true,
       });
       try {
-        const result = await importPage(url);
+        const result = await importPage(url, i18n.language);
         await refreshIndex();
         const summary = summarizeImport(result ? [result] : []);
         set({ lastImport: summary });

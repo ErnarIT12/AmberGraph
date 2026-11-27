@@ -15,6 +15,7 @@ const KNOWN_ERRORS: Record<LibraryError, true> = {
   invalid_url: true,
   fetch: true,
   no_text: true,
+  no_transcript: true,
   invalid_note: true,
   conflicting_id: true,
   io: true,

@@ -236,9 +236,45 @@ test('a web link is validated, imported once and shown with the Web page kind', 
     page.getByText('http://localhost:3000/private: This address can’t be used'),
   ).toBeVisible();
   expect(await callsTo(page, 'import_url')).toEqual([
-    { url: 'https://example.com/article' },
-    { url: 'https://example.com/article' },
-    { url: 'http://localhost:3000/private' },
+    { url: 'https://example.com/article', lang: 'en' },
+    { url: 'https://example.com/article', lang: 'en' },
+    { url: 'http://localhost:3000/private', lang: 'en' },
+  ]);
+});
+
+test('a YouTube link is imported, read with timestamp links, and a video without subtitles fails clearly', async ({
+  page,
+}) => {
+  await start(page);
+  await nav(page, 'Library').click();
+  const field = page.getByRole('textbox', { name: 'Web link' });
+  await field.fill('https://youtu.be/dQw4w9WgXcQ');
+  await field.press('Enter');
+  await expect(page.getByRole('status')).toContainText('1 imported');
+  const row = page.getByRole('main').getByRole('button', { name: /Light and shadow/ });
+  await expect(row).toContainText('YouTube video');
+  expect(await callsTo(page, 'import_url')).toEqual([
+    { url: 'https://youtu.be/dQw4w9WgXcQ', lang: 'en' },
+  ]);
+
+  await page.getByRole('banner').getByRole('button', { name: 'Add link…' }).click();
+  const second = page.getByRole('textbox', { name: 'Web link' });
+  await second.fill('https://www.youtube.com/watch?v=nosubtitle0');
+  await second.press('Enter');
+  await expect(page.getByRole('status')).toContainText('1 failed');
+  await page.getByText('Details').click();
+  await expect(page.getByText('no subtitles Amber can use')).toBeVisible();
+
+  await row.click();
+  const article = page.getByRole('article');
+  await expect(article).toContainText('Sunlight reaches the leaves.');
+  const link = article.getByRole('link', { name: 'Open on YouTube at 01:15' });
+  await expect(link).toHaveAttribute('href', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=75s');
+  await link.click();
+  await article.getByRole('link', { name: 'Open on YouTube at 1:02:03' }).click();
+  expect(await callsTo(page, 'plugin:opener|open_url')).toEqual([
+    { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=75s' },
+    { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3723s' },
   ]);
 });
 

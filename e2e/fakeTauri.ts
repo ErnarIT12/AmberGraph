@@ -1109,9 +1109,26 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
           if (/localhost|127\.0\.0\.1/.test(url)) {
             return { path: url, status: 'failed', error: 'invalid_url' };
           }
-          const id = `web-${url.replace(/\W+/g, '-')}`;
+          const yt = /(?:youtu\.be\/|youtube\.com\/watch\?v=)([\w-]{11})/.exec(url)?.[1];
+          if (yt === 'nosubtitle0') return { path: url, status: 'failed', error: 'no_transcript' };
+          const id = yt ? `youtube-${yt}` : `web-${url.replace(/\W+/g, '-')}`;
           const existing = documents.some((d) => d.id === id);
-          if (!existing) {
+          if (yt && !existing) {
+            const title = 'Light and shadow';
+            const source = `https://www.youtube.com/watch?v=${yt}`;
+            const text = `Channel\n\n## [00:00]\n\nSunlight reaches the leaves.\n\n## [01:15]\n\nShadows grow longer at dusk.\n\n## [1:02:03]\n\nThe lesson ends.\n`;
+            documents = [
+              ...documents,
+              {
+                id,
+                title,
+                path: `Sources/${id}.md`,
+                kind: 'youtube',
+                text: `---\nid: ${id}\ntitle: ${title}\nsource_url: ${source}\nkind: youtube\n---\n${text}`,
+                source,
+              },
+            ];
+          } else if (!existing) {
             const title = 'Example article';
             documents = [
               ...documents,

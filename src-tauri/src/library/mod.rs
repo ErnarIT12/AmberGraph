@@ -25,6 +25,7 @@ mod vectors;
 mod vectors_tests;
 mod web;
 mod xlsx;
+mod youtube;
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -50,6 +51,7 @@ pub enum Error {
     InvalidUrl,
     Fetch,
     NoText,
+    NoTranscript,
     InvalidNote,
     ConflictingId,
     Io,
@@ -281,7 +283,26 @@ pub async fn import_files(
 }
 /// Fetches a web page (outside the library lock) and saves it as a source.
 #[tauri::command]
-pub async fn import_url(app: tauri::AppHandle, url: String) -> Result<notes::ImportResult> {
+pub async fn import_url(
+    app: tauri::AppHandle,
+    url: String,
+    lang: Option<String>,
+) -> Result<notes::ImportResult> {
+    if let Some(id) = youtube::video_id(&url) {
+        let lang = lang.filter(|l| {
+            (2..=8).contains(&l.len()) && l.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
+        });
+        let lang = lang.as_deref().unwrap_or("en");
+        return match youtube::fetch_transcript(&id, lang, youtube::ORIGIN, true).await {
+            Ok(transcript) => {
+                blocking(app, move |lib| lib.import_transcript(&url, &transcript)).await
+            }
+            Err(error) => Ok(notes::ImportResult {
+                path: url.into(),
+                outcome: notes::Outcome::Failed { error },
+            }),
+        };
+    }
     match web::fetch(&url, true).await {
         Ok(page) => blocking(app, move |lib| lib.import_url(&url, &page)).await,
         Err(error) => Ok(notes::ImportResult {

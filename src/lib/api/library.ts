@@ -15,6 +15,7 @@ export type LibraryError =
   | 'invalid_url'
   | 'fetch'
   | 'no_text'
+  | 'no_transcript'
   | 'invalid_note'
   | 'conflicting_id'
   | 'io'
@@ -41,7 +42,8 @@ export interface LibraryDocument {
     | 'odp'
     | 'rtf'
     | 'table'
-    | 'code';
+    | 'code'
+    | 'youtube';
 }
 
 export type ImportResult = { path: string } & (
@@ -74,8 +76,9 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T | n
 export const getVault = () => call<string>('get_vault');
 export const setVault = (path: string) => call<string>('set_vault', { path });
 export const importFiles = (paths: string[]) => call<ImportResult[]>('import_files', { paths });
-/** Downloads a web page and saves it as a source. Failures come back inline, like files. */
-export const importUrl = (url: string) => call<ImportResult>('import_url', { url });
+/** Downloads a web page (or a YouTube transcript, in `lang` when offered) and saves it as a source. Failures come back inline, like files. */
+export const importUrl = (url: string, lang: string) =>
+  call<ImportResult>('import_url', { url, lang });
 /** Saves pasted text as a source. An empty title is allowed; the backend uses the first line. */
 export const importText = (title: string, text: string) =>
   call<ImportResult>('import_text', { title, text });
