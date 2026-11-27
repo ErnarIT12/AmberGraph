@@ -687,7 +687,14 @@
         "topics": "Make a list of topics I need to know",
         "hardest": "Explain the hardest topic simply"
       },
-      "selectSources": "Select at least one source"
+      "selectSources": "Select at least one source",
+      "mode": {
+        "label": "Answer style",
+        "tutor": "Tutor",
+        "reference": "Reference",
+        "tutorHint": "Asks questions and guides you to the answer. Applies from your next message.",
+        "referenceHint": "Answers directly from your sources. Applies from your next message."
+      }
     },
     "model": {
       "cloud": "Passages from your sources go to {{provider}} · {{model}}",
