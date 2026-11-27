@@ -17,6 +17,8 @@ pub(super) struct Page {
     pub bytes: Vec<u8>,
     pub charset: Option<String>,
     pub plain: bool,
+    /// Lower-case media type without parameters.
+    pub mime: String,
 }
 
 /// Only globally routable addresses pass. IPv6 forms that carry an IPv4 address (mapped,
@@ -131,17 +133,41 @@ fn http_client(host: Option<&str>, addrs: &[SocketAddr]) -> Result<Client> {
 /// Downloads `raw`, following at most five redirects, each checked like the first request.
 /// `public_only` is off only in tests, which talk to a local server.
 pub(super) async fn fetch(raw: &str, public_only: bool) -> Result<Page> {
+    fetch_with(
+        raw,
+        "text/html, text/plain;q=0.9",
+        &["text/html", "text/plain"],
+        None,
+        public_only,
+    )
+    .await
+}
+
+/// `fetch` for other media types: `accept` is sent as is, `allowed_mimes` lists what may come
+/// back, and `language` (letters and hyphens only) becomes `Accept-Language`. GET only, with
+/// every guard of `fetch`.
+pub(super) async fn fetch_with(
+    raw: &str,
+    accept: &str,
+    allowed_mimes: &[&str],
+    language: Option<&str>,
+    public_only: bool,
+) -> Result<Page> {
+    if language
+        .is_some_and(|l| l.is_empty() || !l.chars().all(|c| c.is_ascii_alphabetic() || c == '-'))
+    {
+        return Err(Error::Fetch);
+    }
     let mut url = parse_url(raw, public_only)?;
     tokio::time::timeout(TIMEOUT, async {
         for _ in 0..=MAX_REDIRECTS {
             let addrs = resolve(&url, public_only).await?;
             let client = http_client(url.domain(), &addrs)?;
-            let response = client
-                .get(url.clone())
-                .header(header::ACCEPT, "text/html, text/plain;q=0.9")
-                .send()
-                .await
-                .map_err(|_| Error::Fetch)?;
+            let mut request = client.get(url.clone()).header(header::ACCEPT, accept);
+            if let Some(language) = language {
+                request = request.header(header::ACCEPT_LANGUAGE, language);
+            }
+            let response = request.send().await.map_err(|_| Error::Fetch)?;
             let status = response.status();
             if status.is_redirection() {
                 let next = response
@@ -162,11 +188,11 @@ pub(super) async fn fetch(raw: &str, public_only: bool) -> Result<Page> {
                 .unwrap_or("")
                 .to_ascii_lowercase();
             let (mime, params) = content_type.split_once(';').unwrap_or((&content_type, ""));
-            let plain = match mime.trim() {
-                "text/html" => false,
-                "text/plain" => true,
-                _ => return Err(Error::UnsupportedFormat),
-            };
+            let mime = mime.trim();
+            if !allowed_mimes.contains(&mime) {
+                return Err(Error::UnsupportedFormat);
+            }
+            let mime = mime.to_owned();
             let charset = params
                 .split(';')
                 .find_map(|p| p.trim().strip_prefix("charset="))
@@ -189,7 +215,8 @@ pub(super) async fn fetch(raw: &str, public_only: bool) -> Result<Page> {
                 url,
                 bytes,
                 charset,
-                plain,
+                plain: mime == "text/plain",
+                mime,
             });
         }
         Err(Error::Fetch) // too many redirects
@@ -499,6 +526,93 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn fetch_with_widens_only_the_media_types_asked_for() {
+        let json = |path| {
+            (
+                path,
+                200,
+                "Content-Type: application/json; charset=utf-8\r\n".into(),
+                b"{}".to_vec(),
+            )
+        };
+        let base = serve(vec![
+            json("/j"),
+            (
+                "/x",
+                200,
+                "Content-Type: text/xml\r\n".into(),
+                b"<a/>".to_vec(),
+            ),
+            html("/h", "<p>hi</p>"),
+            redirect("/r", "http://127.0.0.1:1/j"),
+        ])
+        .await;
+        let get = |path: &str, mimes: &'static [&'static str], lang| {
+            let url = format!("{base}{path}");
+            async move { fetch_with(&url, "*/*", mimes, lang, false).await }
+        };
+        let page = get("/j", &["application/json"], None).await.unwrap();
+        assert_eq!(
+            (page.mime.as_str(), page.plain, page.bytes.as_slice()),
+            ("application/json", false, &b"{}"[..])
+        );
+        assert!(get("/x", &["text/xml"], None).await.is_ok());
+        assert_eq!(
+            get("/j", &["text/xml"], None).await.err(),
+            Some(Error::UnsupportedFormat)
+        );
+        assert_eq!(
+            get("/h", &["application/json"], None).await.err(),
+            Some(Error::UnsupportedFormat)
+        );
+        assert_eq!(
+            fetch(&format!("{base}/j"), false).await.err(),
+            Some(Error::UnsupportedFormat)
+        );
+        assert_eq!(
+            get("/j", &["application/json"], Some("en\r\nX: y"))
+                .await
+                .err(),
+            Some(Error::Fetch)
+        );
+        assert!(get("/j", &["application/json"], Some("ru")).await.is_ok());
+        // Guards still apply: production mode refuses a local server.
+        let url = format!("{base}/j");
+        assert_eq!(
+            fetch_with(&url, "*/*", &["application/json"], None, true)
+                .await
+                .err(),
+            Some(Error::InvalidUrl)
+        );
+    }
+
+    #[tokio::test]
+    async fn fetch_with_sends_accept_language() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 8192];
+            let n = socket.read(&mut buf).await.unwrap();
+            let head = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+            let body = if head.contains("accept-language: kk") {
+                "yes"
+            } else {
+                "no"
+            };
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(reply.as_bytes()).await.unwrap();
+        });
+        let page = fetch_with(&url, "text/plain", &["text/plain"], Some("kk"), false)
+            .await
+            .unwrap();
+        assert_eq!(page.bytes, b"yes");
+    }
+
     #[test]
     fn decodes_header_meta_and_default_charsets() {
         let ru = "<p>Привет, мир</p>";
@@ -508,6 +622,7 @@ mod tests {
             bytes,
             charset: charset.map(str::to_owned),
             plain: false,
+            mime: "text/html".into(),
         };
         assert_eq!(decode(&page(cp1251.to_vec(), Some("windows-1251"))), ru);
         let mut meta = b"<meta charset=\"windows-1251\">".to_vec();
