@@ -163,9 +163,15 @@ fn convert(ext: &str, bytes: Vec<u8>) -> Result<Extracted> {
         }
         _ => code::extract(&bytes, ext)?,
     };
-    if text.contains('\0') {
+    // Extracted text may carry stray NULs; raw text files with one are not text.
+    let raw = matches!(ext, "md" | "txt" | "csv" | "tsv") || formats::kind(ext) == Some("code");
+    let text = if !text.contains('\0') {
+        text
+    } else if raw {
         return Err(Error::InvalidText);
-    }
+    } else {
+        text.replace('\0', "")
+    };
     if !matches!(ext, "md" | "txt") && text.trim().is_empty() {
         return Err(Error::NoText);
     }

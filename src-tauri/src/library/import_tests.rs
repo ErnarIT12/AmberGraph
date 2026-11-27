@@ -129,3 +129,14 @@ fn every_listed_extension_is_dispatched() {
         assert_ne!(error, Some(Error::UnsupportedFormat), "{ext}");
     }
 }
+
+#[test]
+fn nul_is_stripped_from_extracted_text_but_rejects_raw_text() {
+    let (_temp, lib, outcome) = import_file("a.rtf", b"{\\rtf1 a\\'00b}");
+    assert!(note_of(&lib, &outcome).ends_with("ab"));
+    let (_temp, lib, outcome) = import_file("a.html", b"<body><p>x\0y</p></body>");
+    assert!(note_of(&lib, &outcome).ends_with("xy"));
+    for name in ["a.md", "a.txt", "a.csv", "a.tsv", "a.py"] {
+        assert_eq!(failure(name, b"a\0b"), Error::InvalidText, "{name}");
+    }
+}
