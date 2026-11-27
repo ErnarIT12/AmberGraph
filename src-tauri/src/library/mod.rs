@@ -288,10 +288,6 @@ pub async fn import_url(
     url: String,
     lang: Option<String>,
 ) -> Result<notes::ImportResult> {
-    let failed = |error| notes::ImportResult {
-        path: url.clone().into(),
-        outcome: notes::Outcome::Failed { error },
-    };
     if let Some(id) = youtube::video_id(&url) {
         let lang = lang.filter(|l| {
             (2..=8).contains(&l.len()) && l.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
@@ -301,7 +297,10 @@ pub async fn import_url(
             Ok(transcript) => {
                 blocking(app, move |lib| lib.import_transcript(&url, &transcript)).await
             }
-            Err(error) => Ok(failed(error)),
+            Err(error) => Ok(notes::ImportResult {
+                path: url.into(),
+                outcome: notes::Outcome::Failed { error },
+            }),
         };
     }
     match web::fetch(&url, true).await {
