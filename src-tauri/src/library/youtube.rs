@@ -1,5 +1,6 @@
 //! YouTube transcripts: the video id from a link, the unofficial watch-page and `timedtext`
-//! data, and the Markdown note built from it. Pure functions; fetching lives in `notes.rs`.
+//! data, and the Markdown note built from it. Fetching goes through `web::fetch_with`, so every network guard applies.
+use super::{web, Error, Result};
 use reqwest::Url;
 use serde_json::Value;
 
@@ -164,10 +165,10 @@ pub(super) fn pick_track<'a>(tracks: &'a [Track], ui_lang: &str) -> Option<&'a T
         .or_else(|| find(None, true))
 }
 
-/// A caption address that stays on `origin` (scheme, host and port) and on `/api/timedtext`,
+/// A caption address (absolute, or relative to `origin`) that stays on `origin` (scheme, host and port) and on `/api/timedtext`,
 /// switched to the `json3` format.
 pub(super) fn caption_url(raw: &str, origin: &Url) -> Option<Url> {
-    let url = Url::parse(raw).ok()?;
+    let url = origin.join(raw).ok()?;
     if url.scheme() != origin.scheme()
         || url.host_str() != origin.host_str()
         || url.port_or_known_default() != origin.port_or_known_default()
@@ -276,7 +277,7 @@ pub(super) fn to_markdown(
     }
     out.push_str(&format!("{url}\n"));
     let mut block: Option<(u64, String)> = None;
-    let mut flush = |out: &mut String, block: Option<(u64, String)>| {
+    let flush = |out: &mut String, block: Option<(u64, String)>| {
         if let Some((start, text)) = block {
             let escaped = if text.starts_with('#') { "\\" } else { "" };
             out.push_str(&format!("\n## [{}]\n\n{escaped}{text}\n", timestamp(start)));
@@ -303,6 +304,70 @@ pub(super) fn to_markdown(
     }
     flush(&mut out, block);
     out
+}
+
+/// A video's transcript, ready to be saved.
+pub(super) struct Transcript {
+    pub id: String,
+    pub title: String,
+    pub markdown: String,
+    /// The caption document as received: what duplicates are detected on.
+    pub raw: Vec<u8>,
+}
+
+/// Watch page and captions of video `id` from `origin` (`ORIGIN` outside tests). A video that
+/// cannot be played or has no usable captions is `NoTranscript`; a page without player data
+/// (a consent screen, say) is `Fetch`.
+pub(super) async fn fetch_transcript(
+    id: &str,
+    lang: &str,
+    origin: &str,
+    public_only: bool,
+) -> Result<Transcript> {
+    let origin_url = Url::parse(origin).map_err(|_| Error::InvalidUrl)?;
+    let page = web::fetch_with(
+        &format!("{origin}/watch?v={id}&hl={lang}"),
+        "text/html",
+        &["text/html"],
+        Some(lang),
+        public_only,
+    )
+    .await?;
+    let player = player_response(&web::decode(&page)).ok_or(Error::Fetch)?;
+    let info = details(&player);
+    if !info.playable {
+        return Err(Error::NoTranscript);
+    }
+    let tracks = tracks(&player);
+    let track = pick_track(&tracks, lang).ok_or(Error::NoTranscript)?;
+    let url = caption_url(&track.url, &origin_url).ok_or(Error::NoTranscript)?;
+    let captions = web::fetch_with(
+        url.as_str(),
+        "application/json",
+        &["application/json"],
+        None,
+        public_only,
+    )
+    .await?;
+    let segments = parse_json3(&web::decode_bytes(
+        &captions.bytes,
+        captions.charset.as_deref(),
+    ));
+    if segments.is_empty() {
+        return Err(Error::NoTranscript);
+    }
+    let title = if info.title.is_empty() {
+        format!("YouTube {id}")
+    } else {
+        info.title
+    };
+    let markdown = to_markdown(&title, &info.channel, &watch_url(id), &segments);
+    Ok(Transcript {
+        id: id.to_owned(),
+        title,
+        markdown,
+        raw: captions.bytes,
+    })
 }
 
 #[cfg(test)]
@@ -438,6 +503,11 @@ mod tests {
         );
         let plain = caption_url("https://www.youtube.com/api/timedtext", &origin).unwrap();
         assert_eq!(plain.query(), Some("fmt=json3"));
+        let relative = caption_url("/api/timedtext?v=a", &origin).unwrap();
+        assert_eq!(
+            relative.as_str(),
+            "https://www.youtube.com/api/timedtext?v=a&fmt=json3"
+        );
         for bad in [
             "http://www.youtube.com/api/timedtext?v=a",
             "https://youtube.com/api/timedtext?v=a",
@@ -446,7 +516,7 @@ mod tests {
             "https://user@www.youtube.com/api/timedtext?v=a",
             "https://www.youtube.com/other?v=a",
             "https://evil.com/api/timedtext",
-            "/api/timedtext?v=a",
+            "//evil.com/api/timedtext?v=a",
         ] {
             assert!(caption_url(bad, &origin).is_none(), "{bad}");
         }

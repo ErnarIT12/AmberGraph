@@ -9,9 +9,9 @@ use uuid::Uuid;
 pub(super) const MAX_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_IMPORT_PATHS: usize = 1000;
 /// Note kinds written by an import; other frontmatter is treated as a hand-written note.
-pub(super) const KINDS: [&str; 14] = [
+pub(super) const KINDS: [&str; 15] = [
     "md", "txt", "pdf", "docx", "pptx", "web", "text", "html", "epub", "odt", "odp", "rtf",
-    "table", "code",
+    "table", "code", "youtube",
 ];
 
 /// A converted file: its own title, if any, and its Markdown.
@@ -224,6 +224,27 @@ fn import_page(db: &mut Connection, vault: &Path, page: &web::Page) -> Result<Ou
     store(db, vault, &digest, hash, "web".into(), title, origin, &text)
 }
 
+/// A YouTube transcript from `youtube::fetch_transcript`, saved as a `youtube` source.
+fn import_video(db: &mut Connection, vault: &Path, video: &youtube::Transcript) -> Result<Outcome> {
+    let digest = Sha256::digest(&video.raw);
+    let hash = format!("{digest:x}");
+    if let Some(outcome) = existing(db, &hash)? {
+        return Ok(outcome);
+    }
+    let origin = Origin::Url(youtube::watch_url(&video.id));
+    let title = video.title.clone();
+    store(
+        db,
+        vault,
+        &digest,
+        hash,
+        "youtube".into(),
+        title,
+        origin,
+        &video.markdown,
+    )
+}
+
 const MAX_PASTED_BYTES: usize = 2 * 1024 * 1024;
 const MAX_TITLE_CHARS: usize = 200;
 const DERIVED_TITLE_CHARS: usize = 80;
@@ -334,6 +355,20 @@ impl Library {
         let paths = [PathBuf::from(url)];
         let mut results = self.with_index(&vault, |db| {
             self.import_batch(&vault, db, &paths, &|db, _| import_page(db, &vault, page))
+        })?;
+        results.pop().ok_or(Error::Worker)
+    }
+
+    /// Saves a fetched YouTube transcript; `url` is what the user asked for.
+    pub(super) fn import_transcript(
+        &self,
+        url: &str,
+        video: &youtube::Transcript,
+    ) -> Result<ImportResult> {
+        let vault = self.vault()?;
+        let paths = [PathBuf::from(url)];
+        let mut results = self.with_index(&vault, |db| {
+            self.import_batch(&vault, db, &paths, &|db, _| import_video(db, &vault, video))
         })?;
         results.pop().ok_or(Error::Worker)
     }

@@ -17,8 +17,6 @@ pub(super) struct Page {
     pub bytes: Vec<u8>,
     pub charset: Option<String>,
     pub plain: bool,
-    /// Lower-case media type without parameters.
-    pub mime: String,
 }
 
 /// Only globally routable addresses pass. IPv6 forms that carry an IPv4 address (mapped,
@@ -216,7 +214,6 @@ pub(super) async fn fetch_with(
                 bytes,
                 charset,
                 plain: mime == "text/plain",
-                mime,
             });
         }
         Err(Error::Fetch) // too many redirects
@@ -553,10 +550,7 @@ mod tests {
             async move { fetch_with(&url, "*/*", mimes, lang, false).await }
         };
         let page = get("/j", &["application/json"], None).await.unwrap();
-        assert_eq!(
-            (page.mime.as_str(), page.plain, page.bytes.as_slice()),
-            ("application/json", false, &b"{}"[..])
-        );
+        assert_eq!((page.plain, page.bytes.as_slice()), (false, &b"{}"[..]));
         assert!(get("/x", &["text/xml"], None).await.is_ok());
         assert_eq!(
             get("/j", &["text/xml"], None).await.err(),
@@ -622,7 +616,6 @@ mod tests {
             bytes,
             charset: charset.map(str::to_owned),
             plain: false,
-            mime: "text/html".into(),
         };
         assert_eq!(decode(&page(cp1251.to_vec(), Some("windows-1251"))), ru);
         let mut meta = b"<meta charset=\"windows-1251\">".to_vec();
@@ -692,5 +685,93 @@ mod tests {
                 error: Error::NoText
             }
         ));
+    }
+
+    #[tokio::test]
+    async fn imports_a_youtube_transcript_once() {
+        use super::super::youtube;
+        let player = |status: &str, tracks: &str| {
+            format!(
+                "<html><script>var ytInitialPlayerResponse = {{\"playabilityStatus\":{{\"status\":\"{status}\"}},\
+                 \"videoDetails\":{{\"title\":\"Свет и тень\",\"author\":\"Канал\"}},\
+                 \"captions\":{{\"playerCaptionsTracklistRenderer\":{{\"captionTracks\":[{tracks}]}}}}}};</script></html>"
+            )
+        };
+        let track = |lang: &str, path: &str, kind: &str| {
+            format!("{{\"baseUrl\":\"{path}\",\"languageCode\":\"{lang}\"{kind}}}")
+        };
+        let json = |path: &'static str, body: &str| {
+            (
+                path,
+                200,
+                "Content-Type: application/json; charset=UTF-8\r\n".into(),
+                body.as_bytes().to_vec(),
+            )
+        };
+        let manual = track("ru", "/api/timedtext?v=dQw4w9WgXcQ&lang=ru", "");
+        let auto = track(
+            "en",
+            "/api/timedtext?v=dQw4w9WgXcQ&lang=en",
+            ",\"kind\":\"asr\"",
+        );
+        let evil = track("ru", "https://evil.example/api/timedtext?v=x", "");
+        let base = serve(vec![
+            html("/watch?v=dQw4w9WgXcQ&hl=ru", &player("OK", &format!("{auto},{manual}"))),
+            json(
+                "/api/timedtext?v=dQw4w9WgXcQ&lang=ru&fmt=json3",
+                r#"{"events":[{"tStartMs":1000,"segs":[{"utf8":"Лучи"},{"utf8":" падают"}]},{"tStartMs":75000,"segs":[{"utf8":"Тень"}]}]}"#,
+            ),
+            json("/api/timedtext?v=dQw4w9WgXcQ&lang=en&fmt=json3", "{\"events\":[]}"),
+            html("/watch?v=aaaaaaaaaaa&hl=ru", &player("LOGIN_REQUIRED", &manual)),
+            html("/watch?v=bbbbbbbbbbb&hl=ru", &player("OK", "")),
+            html("/watch?v=ccccccccccc&hl=ru", &player("OK", &evil)),
+            html("/watch?v=ddddddddddd&hl=ru", &player("OK", &auto.replace("dQw4w9WgXcQ", "ddddddddddd"))),
+            json("/api/timedtext?v=ddddddddddd&lang=en&fmt=json3", "{\"events\":[]}"),
+            html("/watch?v=eeeeeeeeeee&hl=ru", "<html>consent</html>"),
+        ])
+        .await;
+        let get = |id: &'static str| {
+            let base = base.clone();
+            async move { youtube::fetch_transcript(id, "ru", &base, false).await }
+        };
+        for (id, error) in [
+            ("aaaaaaaaaaa", Error::NoTranscript),
+            ("bbbbbbbbbbb", Error::NoTranscript),
+            ("ccccccccccc", Error::NoTranscript),
+            ("ddddddddddd", Error::NoTranscript),
+            ("eeeeeeeeeee", Error::Fetch),
+            ("fffffffffff", Error::Fetch),
+        ] {
+            assert_eq!(get(id).await.err(), Some(error), "{id}");
+        }
+        let video = get("dQw4w9WgXcQ").await.unwrap();
+        let (_temp, lib) = setup();
+        let url = "https://youtu.be/dQw4w9WgXcQ";
+        let first = lib.import_transcript(url, &video).unwrap();
+        let Outcome::Imported { document_id } = first.outcome else {
+            panic!("{:?}", first.outcome);
+        };
+        let again = lib.import_transcript(url, &video).unwrap();
+        assert!(
+            matches!(again.outcome, Outcome::Existing { .. }),
+            "{:?}",
+            again.outcome
+        );
+        assert!(
+            matches!(again.outcome, Outcome::Existing { document_id: ref id } if *id == document_id)
+        );
+        let vault = lib.vault().unwrap();
+        let db = lib.connection(&vault).unwrap();
+        let docs = index::list(&db).unwrap();
+        assert_eq!(docs.len(), 1);
+        assert_eq!(
+            (docs[0].title.as_str(), docs[0].kind.as_str()),
+            ("Свет и тень", "youtube")
+        );
+        assert_eq!(search::find(&db, "лучи", 5).unwrap().len(), 1);
+        let note = lib.read(document_id.parse().unwrap()).unwrap();
+        assert!(note.contains("source_url: https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+        assert!(note.contains("kind: youtube"));
+        assert!(note.contains("## [00:01]\n\nЛучи падают\n\n## [01:15]\n\nТень"));
     }
 }
