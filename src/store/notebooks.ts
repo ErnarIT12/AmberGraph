@@ -18,6 +18,7 @@ import {
   type TutorEvent,
 } from '@/lib/api/notebooks';
 import { isTauri } from '@/lib/tauri';
+import { noneSelected } from '@/screens/notebooks/selection';
 import { useAppStore } from './app';
 
 /** The tutor's answer while it streams. */
@@ -89,6 +90,12 @@ interface NotebooksState {
 // Each send and each chat load takes a number; results of an older one are dropped.
 let runSeq = 0;
 let loadSeq = 0;
+// Per notebook: the newest requested exclusion list, the last one the backend accepted, and the
+// queue of patches.
+const latest = new Map<string, string[]>();
+const confirmed = new Map<string, string[]>();
+const queued = new Map<string, number>();
+const chains = new Map<string, Promise<string | null>>();
 
 export const useNotebooksStore = create<NotebooksState>((set, get) => {
   /** Leaves the running reply behind: its events and result no longer reach the state. */
@@ -175,14 +182,28 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     },
 
     setExcluded: async (id, excluded) => {
-      const before = get().notebooks.find((n) => n.id === id);
-      if (!before) return null;
-      replace({ ...before, excluded_sources: excluded });
-      const error = await get().update(id, { excluded_sources: excluded });
-      // Only undo our own change: a newer toggle has already replaced it.
-      const now = get().notebooks.find((n) => n.id === id);
-      if (error && now?.excluded_sources === excluded) replace(before);
-      return error;
+      const current = get().notebooks.find((n) => n.id === id);
+      if (!current) return null;
+      if (!queued.get(id)) confirmed.set(id, current.excluded_sources);
+      queued.set(id, (queued.get(id) ?? 0) + 1);
+      latest.set(id, excluded);
+      replace({ ...current, excluded_sources: excluded });
+      // One patch at a time per notebook, so a slow one never lands after a newer one.
+      const run = (chains.get(id) ?? Promise.resolve()).then(async () => {
+        const error =
+          latest.get(id) === excluded
+            ? await get().update(id, { excluded_sources: excluded })
+            : null;
+        queued.set(id, (queued.get(id) ?? 1) - 1);
+        if (!error) confirmed.set(id, excluded);
+        else if (latest.get(id) === excluded) {
+          const now = get().notebooks.find((n) => n.id === id);
+          if (now) replace({ ...now, excluded_sources: confirmed.get(id) ?? [] });
+        }
+        return error;
+      });
+      chains.set(id, run);
+      return run;
     },
 
     open: async (id) => {
@@ -236,6 +257,11 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
       const text = message.trim();
       const { openId, chatId, sending, mode } = get();
       if (!text || !openId || sending) return;
+      const nb = get().notebooks.find((n) => n.id === openId);
+      if (nb && noneSelected(nb)) {
+        set({ sendError: 'notebooks.chat.selectSources' });
+        return;
+      }
       const run = ++runSeq;
       const requestId = newRequestId();
       set((s) => ({

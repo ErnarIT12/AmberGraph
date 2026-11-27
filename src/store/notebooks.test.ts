@@ -138,6 +138,47 @@ describe('notebooks store', () => {
     });
   });
 
+  it('serialises quick source toggles so the newest list always wins', async () => {
+    const sent: string[][] = [];
+    const releases: Array<() => void> = [];
+    mockIPC((cmd, rawArgs) => {
+      const args = rawArgs as Record<string, unknown> | undefined;
+      if (cmd === 'list_notebooks') return [NOTEBOOK];
+      if (cmd !== 'update_notebook') return null;
+      const patch = args?.patch as { excluded_sources: string[] };
+      sent.push(patch.excluded_sources);
+      return new Promise((resolve) =>
+        releases.push(() => resolve({ ...NOTEBOOK, excluded_sources: patch.excluded_sources })),
+      );
+    });
+    const store = useNotebooksStore.getState();
+    await store.load();
+    const first = store.setExcluded('nb', ['calc']);
+    await tick();
+    const second = store.setExcluded('nb', []);
+    await tick();
+    // The second waits for the first.
+    expect(sent).toEqual([['calc']]);
+    releases[0]?.();
+    await first;
+    await tick();
+    expect(sent).toEqual([['calc'], []]);
+    releases[1]?.();
+    await second;
+    expect(useNotebooksStore.getState().notebooks[0]?.excluded_sources).toEqual([]);
+  });
+
+  it('refuses to send when every source is switched off', async () => {
+    const backend = fakeBackend();
+    useNotebooksStore.setState({
+      notebooks: [{ ...NOTEBOOK, excluded_sources: ['calc'] }],
+      openId: 'nb',
+    });
+    await useNotebooksStore.getState().send('Hi');
+    expect(backend.callsTo('tutor_send')).toHaveLength(0);
+    expect(useNotebooksStore.getState().sendError).toBe('notebooks.chat.selectSources');
+  });
+
   it('patches excluded sources through update', async () => {
     const backend = fakeBackend();
     await useNotebooksStore.getState().load();
