@@ -3,11 +3,10 @@
 Shared guide for every AI agent (Codex, Claude, others). Read fully each session.
 
 ## Project
-- Amber: local-first AI learning desktop app (Tauri 2). Repo is private until release; AGPL-3.0, copyright Ernar (@ErnarIT12).
+- Amber: local-first AI learning desktop app (Tauri 2). AGPL-3.0, copyright Ernar (@ErnarIT12).
 - Learning loop: Recall → Explain → Connect → Retain (FSRS spaced repetition on a concept graph with source citations).
 - UI languages: EN / RU / KZ. LLMs: BYOK, local (Ollama/LM Studio/llama.cpp), YandexGPT/GigaChat.
 - Notes are plain Markdown in the user's vault; the index is rebuildable.
-- LearnHarness (AGPL) is reference only: never copy its code, prompts or assets.
 
 ## Repo map
 - `src/` React 19 + Vite + TS strict (Tailwind v4, zustand, i18next). `src/locales/{en,ru,kk}/common.json`
