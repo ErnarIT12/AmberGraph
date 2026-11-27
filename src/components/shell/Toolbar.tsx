@@ -65,13 +65,13 @@ export function Toolbar({ slotRef }: { slotRef: (node: HTMLDivElement | null) =>
       >
         {title}
       </p>
-      <div className="absolute right-4 top-2 flex items-center gap-2">
-        <div ref={slotRef} className="flex items-center gap-2" />
+      <div className="pointer-events-none absolute inset-x-4 top-2 flex items-center justify-end gap-2">
+        <div ref={slotRef} className="pointer-events-auto flex min-w-0 items-center gap-2" />
         <button
           type="button"
           onClick={() => setPaletteOpen(true)}
           aria-label={t('header.palette.open')}
-          className="focus-ring glass-chip flex h-8 items-center gap-2 rounded-full pl-3 pr-2 text-callout text-fg-muted transition-colors duration-120 ease-out hover:bg-hover hover:text-fg"
+          className="focus-ring glass-chip pointer-events-auto flex h-8 shrink-0 items-center gap-2 rounded-full pl-3 pr-2 text-callout text-fg-muted transition-colors duration-120 ease-out hover:bg-hover hover:text-fg"
         >
           <Command {...ICON} size={14} />
           <span className="hidden sm:inline">{t('header.palette.label')}</span>

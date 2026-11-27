@@ -14,7 +14,7 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
 ) {
   const { t } = useTranslation();
   return (
-    <div className="focus-ring-within glass-chip flex h-8 w-52 items-center gap-2 rounded-full pl-3 pr-1.5 text-fg-muted">
+    <div className="focus-ring-within glass-chip flex h-8 w-52 min-w-28 shrink items-center gap-2 rounded-full pl-3 pr-1.5 text-fg-muted">
       <Search size={14} strokeWidth={1.6} aria-hidden="true" className="shrink-0" />
       <input
         ref={ref}
