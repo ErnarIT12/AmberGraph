@@ -63,14 +63,18 @@ test('language switches to Russian and Kazakh from Settings', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Жаңа дәптер' }).first()).toBeVisible();
 });
 
-test('appearance follows the system by default and can be set from Settings', async ({ page }) => {
+test('appearance starts light and can be set from Settings, Auto follows the system', async ({
+  page,
+}) => {
   const html = page.locator('html');
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.reload();
-  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expect(html).toHaveAttribute('data-theme', 'light');
 
   await nav(page, 'Settings').click();
   await page.getByRole('button', { name: 'Appearance' }).click();
+  await page.getByRole('radio', { name: 'Auto' }).click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
   await page.getByRole('radio', { name: 'Light' }).click();
   await expect(html).toHaveAttribute('data-theme', 'light');
   await page.reload();

@@ -445,3 +445,24 @@ test('the top-bar search is gone inside a notebook; Graph and Settings are in it
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Calculus' })).toBeVisible();
 });
+
+test('Paste text… in the Sources panel opens the dialog and the text joins the notebook', async ({
+  page,
+}) => {
+  await openNotebook(page, { notebooks: { seed: [{ title: 'Calculus' }] } });
+  const sources = page.getByRole('region', { name: 'Sources' });
+  await sources.getByRole('button', { name: 'Paste text…' }).click();
+  const paste = page.getByRole('dialog', { name: 'Paste text' });
+  await expect(paste).toBeVisible();
+  await paste.getByRole('textbox', { name: 'Title' }).fill('My notes');
+  await paste.getByRole('textbox', { name: 'Text' }).fill('Limits first.');
+  await paste.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(paste).toBeHidden();
+  await expect(sources.getByRole('checkbox', { name: /My notes/ })).toBeChecked();
+  const updates = await callsTo(page, 'update_notebook');
+  expect(updates).toHaveLength(1);
+  expect(updates[0]).toMatchObject({
+    id: 'nb-1',
+    patch: { sources: [expect.stringMatching(/^text-/)] },
+  });
+});
