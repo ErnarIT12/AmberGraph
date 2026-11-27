@@ -18,8 +18,10 @@ const TREE_KEYS: readonly string[] = [
   'Home',
   'End',
 ];
-/** A big tree is drawn no smaller than this; the rest is panned to. */
-const MIN_SCALE = 0.7;
+/** Labels stay at their 13px size at least; a big tree is panned to rather than shrunk. */
+const MIN_SCALE = 1;
+/** A small tree fills the pane, but is not blown up past this. */
+const MAX_SCALE = 1.5;
 /** Space around the drawing, in px. */
 const MARGIN = 16;
 const REVEAL_MARGIN = 48;
@@ -85,7 +87,7 @@ function Node({ node, tabStop, onFocus, onToggle }: NodeProps) {
         y={cy}
         textAnchor="middle"
         dominantBaseline="central"
-        className={cn('select-none fill-fg text-[13px]', root && 'font-semibold')}
+        className={cn('select-none fill-fg text-callout', root && 'font-semibold')}
       >
         {node.label}
         {node.label !== node.title && <title>{node.title}</title>}
@@ -128,7 +130,7 @@ function Canvas({ layout, label, onFold }: CanvasProps) {
   const drag = useRef<{ x: number; y: number; pan: Pan; moved: boolean } | null>(null);
 
   const fit = Math.min(
-    1,
+    MAX_SCALE,
     (size.width - 2 * MARGIN) / layout.width,
     (size.height - 2 * MARGIN) / layout.height,
   );
