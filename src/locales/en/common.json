@@ -81,6 +81,19 @@
       "action": "Add link",
       "invalid": "Enter a web address that starts with http:// or https://",
       "note": "Amber downloads the page from this address. Nothing else is sent."
+    },
+    "text": {
+      "open": "Paste text…",
+      "title": "Paste text",
+      "description": "Save text you copied as a source. It stays on this device.",
+      "titleLabel": "Title",
+      "titlePlaceholder": "Title (optional)",
+      "label": "Text",
+      "placeholder": "Paste or type text here",
+      "action": "Import",
+      "tooLarge": "The text is too large. Pasted text can be up to 2 MB.",
+      "count_one": "{{count}} character",
+      "count_other": "{{count}} characters"
     }
   },
   "today": {
