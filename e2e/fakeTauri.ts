@@ -394,9 +394,10 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       ['g-vec', 'Vectors', [], 'Limits', 0.3, 0],
       ['g-mat', 'Matrices', [], 'Limits', null, 0],
     ];
-    const anchorIn = (quote: string) => ({
-      note: 'calc',
-      path: 'Sources/calc.md',
+    // Vectors and Matrices come from the lecture, the rest from the calculus notes.
+    const anchorIn = (quote: string, note = 'calc') => ({
+      note,
+      path: `Sources/${note}.md`,
       quote,
       start: NOTE_A.indexOf(quote),
       end: NOTE_A.indexOf(quote) + quote.length,
@@ -408,7 +409,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         aliases: [],
         definition: `${title} is explained in the calculus notes.`,
         requires,
-        sources: [anchorIn(quote)],
+        sources: [anchorIn(quote, id === 'g-vec' || id === 'g-mat' ? 'lec' : 'calc')],
         path: `Concepts/${title}.md`,
       }));
     }

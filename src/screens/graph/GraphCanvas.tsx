@@ -60,6 +60,10 @@ interface GraphCanvasProps {
   notices?: ReactNode;
   /** A click on the empty background. */
   onBackgroundClick?: () => void;
+  /** Fit was asked for: the owner may measure the nodes again and pass a fresh `viewBox`. */
+  onFit?: () => void;
+  /** Show the memory legend (off while nodes are not coloured by memory). */
+  legend?: boolean;
   /** Renders the graph; `unit` is graph units per screen px, `labelAll` asks for every label. */
   children: (scale: { unit: number; labelAll: boolean }) => ReactNode;
 }
@@ -75,6 +79,8 @@ export function GraphCanvas({
   panelOpen = false,
   notices,
   onBackgroundClick,
+  onFit,
+  legend = true,
   children,
 }: GraphCanvasProps) {
   const [view, setView] = useState<View>({ zoom: ZOOM_FIT, pan: { x: 0, y: 0 } });
@@ -89,7 +95,7 @@ export function GraphCanvas({
 
   // Panel open or a narrow canvas collapses the legend to a chip; a click on it overrides that.
   const forced = panelOpen || size.width < LEGEND_BREAKPOINT;
-  const legendOpen = legendChoice?.forced === forced ? legendChoice.open : !forced;
+  const legendOpen = legend && (legendChoice?.forced === forced ? legendChoice.open : !forced);
   const inset = {
     left: LABEL_PAD + (legendOpen && !forced ? LEGEND_SPACE + LABEL_PAD : 0),
     right: LABEL_PAD + (panelOpen ? panelWidth() + PANEL_GAP + LABEL_PAD : 0),
@@ -163,12 +169,14 @@ export function GraphCanvas({
     return () => el.removeEventListener('wheel', onWheel);
   }, [inset.left, box.width, box.height]);
 
-  const onZoom = (zoom: number) =>
+  const onZoom = (zoom: number) => {
+    if (zoom === ZOOM_FIT) onFit?.();
     setView((v) =>
       zoom === ZOOM_FIT
         ? { zoom, pan: { x: 0, y: 0 } }
         : { zoom, pan: zoomAround(v.pan, v.zoom, zoom, { x: 0, y: 0 }) },
     );
+  };
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
@@ -258,14 +266,16 @@ export function GraphCanvas({
         </div>
       </div>
       {notices && <div className="absolute left-4 top-4 max-w-72">{notices}</div>}
-      <GraphLegend
-        expanded={legendOpen}
-        onToggle={() => setLegendChoice({ forced, open: !legendOpen })}
-        className="absolute bottom-4 left-4"
-      />
+      {legend && (
+        <GraphLegend
+          expanded={legendOpen}
+          onToggle={() => setLegendChoice({ forced, open: !legendOpen })}
+          className="absolute bottom-4 left-4"
+        />
+      )}
       <ZoomControls
         zoom={view.zoom}
-        panned={view.pan.x !== 0 || view.pan.y !== 0}
+        panned={view.pan.x !== 0 || view.pan.y !== 0 || !!onFit}
         onChange={onZoom}
         className="absolute bottom-4 transition-[right] duration-280 ease-spring"
         style={{ right: panelOpen ? panelWidth() + PANEL_GAP : 16 }}
