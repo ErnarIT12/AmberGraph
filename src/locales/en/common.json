@@ -607,7 +607,9 @@
       "done": "Done",
       "selected": "{{selected}} of {{total}} selected",
       "selectAll": "Select all",
-      "clearAll": "Clear all"
+      "clearAll": "Clear all",
+      "collapse": "Collapse sources",
+      "expand": "Show sources"
     },
     "back": "All notebooks",
     "goal": {
@@ -699,7 +701,9 @@
       "back": "Back to chat",
       "meta": "{{kind}} · {{date}}",
       "selectSources": "Select at least one source",
-      "review": "Review ({{count}})"
+      "review": "Review ({{count}})",
+      "collapse": "Collapse Studio",
+      "expand": "Show Studio"
     },
     "error": {
       "unknown": "Something went wrong.",

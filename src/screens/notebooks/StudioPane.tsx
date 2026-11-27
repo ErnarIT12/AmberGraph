@@ -12,6 +12,7 @@ import { useNow } from '@/screens/graph/useNow';
 import { useConceptsStore } from '@/store/concepts';
 import { useSessionStore } from '@/store/session';
 import { useStudioStore } from '@/store/studio';
+import { CollapseButton } from './Panel';
 import { noneSelected, selectedSources } from './selection';
 import { GenerateSheet } from './studio/GenerateSheet';
 import { ItemList } from './studio/ItemList';
@@ -72,7 +73,13 @@ function ReviewTile({ notebook }: { notebook: Notebook }) {
 }
 
 /** Generators, notes and the review session as a compact grid, then what was made here. */
-export function StudioPane({ notebook }: { notebook: Notebook }) {
+export function StudioPane({
+  notebook,
+  onCollapse,
+}: {
+  notebook: Notebook;
+  onCollapse: () => void;
+}) {
   const { t } = useTranslation();
   const generating = useStudioStore((s) => s.generating);
   const sheet = useStudioStore((s) => s.sheet);
@@ -84,9 +91,17 @@ export function StudioPane({ notebook }: { notebook: Notebook }) {
       aria-labelledby="studio-title"
       className="flex h-full flex-col gap-4 overflow-y-auto p-4"
     >
-      <h2 id="studio-title" className="text-headline text-fg">
-        {t('notebooks.studio.title')}
-      </h2>
+      <div className="flex items-center justify-between">
+        <h2 id="studio-title" className="text-headline text-fg">
+          {t('notebooks.studio.title')}
+        </h2>
+        <CollapseButton
+          side="right"
+          label={t('notebooks.studio.collapse')}
+          onClick={onCollapse}
+          className="hidden @min-[1040px]:inline-flex"
+        />
+      </div>
       {blocked && (
         <p className="text-callout text-fg-muted">{t('notebooks.studio.selectSources')}</p>
       )}

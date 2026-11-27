@@ -39,7 +39,7 @@ function renderInline(nodes: Inline[], sources: Source[]): ReactNode[] {
 
 /**
  * The tutor's words as React elements: bold, lists, headings, code and `[n]` citation chips.
- * `reading` sets them as a long read (Literata 16/1.65) instead of chat text.
+ * `reading` sets them in the serif face as a long read instead of the chat's sans.
  */
 export function Markdown({
   text,
@@ -52,12 +52,7 @@ export function Markdown({
 }) {
   const blocks = parseMarkdown(stripPreferences(text));
   return (
-    <div
-      className={cn(
-        'max-w-[68ch] text-fg',
-        reading ? 'font-serif text-reading' : 'text-body leading-6',
-      )}
-    >
+    <div className={cn('max-w-[68ch] text-fg', reading ? 'font-serif text-chat' : 'text-chat')}>
       {blocks.map((block, index) => {
         switch (block.type) {
           case 'paragraph':

@@ -1,5 +1,5 @@
-import { File, Plus, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ClipboardPaste, File, Plus, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -9,16 +9,27 @@ import { isDemo } from '@/lib/demo';
 import { useLibraryStore } from '@/store/library';
 import { useNotebooksStore } from '@/store/notebooks';
 import { KIND_ICONS } from '../library/kindIcons';
+import { PasteTextDialog } from '../library/PasteTextDialog';
 import { AddSourcesSheet } from './AddSourcesSheet';
+import { CollapseButton } from './Panel';
 import { SearchStatus } from './SearchStatus';
 import { selectedSources, toggleAll, toggleExcluded } from './selection';
 
 /** The notebook's sources: open one in the Library, or take it out of the notebook. */
-export function SourcesPane({ notebook }: { notebook: Notebook }) {
+export function SourcesPane({
+  notebook,
+  onCollapse,
+}: {
+  notebook: Notebook;
+  onCollapse: () => void;
+}) {
   const { t } = useTranslation();
   const documents = useLibraryStore((s) => s.documents);
   const update = useNotebooksStore((s) => s.update);
   const [adding, setAdding] = useState(false);
+  const [pasting, setPasting] = useState(false);
+  // Library documents that existed when the paste sheet opened: what is new afterwards joins.
+  const knownDocs = useRef(new Set<string>());
   const [error, setError] = useState<string | null>(null);
   const selected = selectedSources(notebook);
 
@@ -32,9 +43,16 @@ export function SourcesPane({ notebook }: { notebook: Notebook }) {
   return (
     <section aria-labelledby="sources-title" className="flex h-full min-h-0 flex-col">
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-        <h2 id="sources-title" className="text-headline text-fg">
-          {t('notebooks.sources.title')}
-        </h2>
+        <div className="flex items-center justify-between">
+          <h2 id="sources-title" className="text-headline text-fg">
+            {t('notebooks.sources.title')}
+          </h2>
+          <CollapseButton
+            side="left"
+            label={t('notebooks.sources.collapse')}
+            onClick={onCollapse}
+          />
+        </div>
         {notebook.sources.length > 0 && (
           <div className="-mt-1 flex flex-wrap items-center justify-between gap-x-2">
             <p className="whitespace-nowrap text-footnote text-fg-muted">
@@ -119,9 +137,35 @@ export function SourcesPane({ notebook }: { notebook: Notebook }) {
         >
           {t('notebooks.sources.add')}
         </Button>
+        <Button
+          icon={<ClipboardPaste size={14} strokeWidth={1.6} aria-hidden="true" />}
+          onClick={() => {
+            knownDocs.current = new Set(documents.map((d) => d.id));
+            setPasting(true);
+          }}
+        >
+          {t('import.text.open')}
+        </Button>
         <SearchStatus sourcesKey={notebook.sources.join(',')} />
       </div>
       {adding && <AddSourcesSheet notebook={notebook} onClose={() => setAdding(false)} />}
+      {pasting && (
+        <PasteTextDialog
+          onClose={() => {
+            setPasting(false);
+            const fresh = useLibraryStore
+              .getState()
+              .documents.filter((d) => !knownDocs.current.has(d.id))
+              .map((d) => d.id);
+            if (fresh.length > 0) {
+              void useNotebooksStore
+                .getState()
+                .update(notebook.id, { sources: [...notebook.sources, ...fresh] })
+                .then(setError);
+            }
+          }}
+        />
+      )}
     </section>
   );
 }
