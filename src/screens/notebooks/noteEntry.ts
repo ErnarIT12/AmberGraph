@@ -17,11 +17,12 @@ export function noteEntry(
   question: string,
   answer: string,
   sources: Source[],
+  sourcesLabel: string,
 ): string {
   const first = question.trim().split('\n')[0]?.trim() ?? '';
   const body = stripPreferences(answer).trim();
   const cited = sources.map((s) => `[${s.n}] ${s.title}`).join('; ');
-  const tail = cited ? `\n\nSources: ${cited}` : '';
+  const tail = cited ? `\n\n${sourcesLabel}: ${cited}` : '';
   return `\n\n## ${date} — ${first}\n\n${body}${tail}`;
 }
 

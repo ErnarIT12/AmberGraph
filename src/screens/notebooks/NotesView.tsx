@@ -14,7 +14,9 @@ export function NotesView({ notebook }: { notebook: Notebook }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const [discarding, setDiscarding] = useState(false);
   const editing = draft !== null;
+  const dirty = editing && draft !== notebook.notes;
 
   useEffect(() => heading.current?.focus(), []);
 
@@ -31,7 +33,9 @@ export function NotesView({ notebook }: { notebook: Notebook }) {
         <Button
           size="sm"
           icon={<ChevronLeft size={14} strokeWidth={1.8} aria-hidden="true" />}
-          onClick={() => useStudioStore.getState().setNotesOpen(false)}
+          onClick={() =>
+            dirty ? setDiscarding(true) : useStudioStore.getState().setNotesOpen(false)
+          }
         >
           {t('notebooks.studio.back')}
         </Button>
@@ -43,7 +47,23 @@ export function NotesView({ notebook }: { notebook: Notebook }) {
         >
           {t('notebooks.notes.title')}
         </h2>
-        {editing ? (
+        {discarding ? (
+          <>
+            <span role="alert" className="text-callout text-fg-muted">
+              {t('notebooks.notes.discardQuestion')}
+            </span>
+            <Button size="sm" onClick={() => setDiscarding(false)}>
+              {t('notebooks.notes.keepEditing')}
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => useStudioStore.getState().setNotesOpen(false)}
+            >
+              {t('notebooks.notes.discard')}
+            </Button>
+          </>
+        ) : editing ? (
           <>
             <Button size="sm" onClick={() => setDraft(null)}>
               {t('common.cancel')}

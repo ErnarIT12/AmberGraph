@@ -837,7 +837,11 @@
       "desc": "Answers you saved and your own writing",
       "edit": "Edit",
       "empty": "No notes yet. Save a tutor answer here, or write your own with Edit.",
-      "save": "Save"
+      "save": "Save",
+      "sources": "Sources",
+      "discardQuestion": "Discard your changes?",
+      "keepEditing": "Keep editing",
+      "discard": "Discard"
     }
   },
   "shell": {
