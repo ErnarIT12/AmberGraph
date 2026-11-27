@@ -2,7 +2,8 @@
 // Needs Node 22.18+ (built-in TypeScript stripping, used to load e2e/fakeTauri.ts).
 // Starts Vite on port 1430, drives Chromium through the same fake Tauri runtime the e2e tests use,
 // and saves 1280x800 PNGs at 2x. Playwright's Chromium must already be installed.
-// Environment: SCREENSHOT_PORT, SCREENSHOT_OUT (directory) and SCREENSHOT_SCALE override the defaults.
+// Environment: SCREENSHOT_PORT, SCREENSHOT_OUT (directory) and SCREENSHOT_SCALE override the defaults;
+// SCREENSHOT_EXTRA=1 also saves the PR-only shots (notebook in three languages, narrow Settings).
 // Vite is stopped on exit, error and Ctrl+C.
 /* global console, process, setTimeout, fetch, AbortSignal, URL, localStorage */
 import { spawn, spawnSync } from 'node:child_process';
@@ -189,9 +190,11 @@ async function main() {
 
   await shot('home-light-en', 'en', 'light', { notebooks: HOME }, async () => {});
 
-  await shot('notebook-light-en', 'en', 'light', STUDIO_OPEN, openNotebook);
-  await shot('notebook-dark-ru', 'ru', 'dark', STUDIO_OPEN, openNotebook);
-  await shot('notebook-light-kk', 'kk', 'light', STUDIO_OPEN, openNotebook);
+  if (process.env.SCREENSHOT_EXTRA) {
+    await shot('notebook-light-en', 'en', 'light', STUDIO_OPEN, openNotebook);
+    await shot('notebook-dark-ru', 'ru', 'dark', STUDIO_OPEN, openNotebook);
+    await shot('notebook-light-kk', 'kk', 'light', STUDIO_OPEN, openNotebook);
+  }
 
   await shot('graph-dark-en', 'en', 'dark', { graph: true }, ({ nav }) => nav('graph').click());
 
@@ -243,18 +246,20 @@ async function main() {
     },
   );
 
-  await shot(
-    'settings-ai-narrow-light-en',
-    'en',
-    'light',
-    { ai: { connected: ['anthropic'] } },
-    async ({ page, nav, t }) => {
-      await nav('settings').click();
-      await page.getByRole('button', { name: t.settings.sections.ai }).click();
-      await page.getByText('Ollama', { exact: true }).scrollIntoViewIfNeeded();
-    },
-    { width: 900, height: 700 },
-  );
+  if (process.env.SCREENSHOT_EXTRA) {
+    await shot(
+      'settings-ai-narrow-light-en',
+      'en',
+      'light',
+      { ai: { connected: ['anthropic'] } },
+      async ({ page, nav, t }) => {
+        await nav('settings').click();
+        await page.getByRole('button', { name: t.settings.sections.ai }).click();
+        await page.getByText('Ollama', { exact: true }).scrollIntoViewIfNeeded();
+      },
+      { width: 900, height: 700 },
+    );
+  }
 
   await shot('notebook-chat-light-en', 'en', 'light', STUDIO_OPEN, async (app) => {
     await openNotebook(app);
