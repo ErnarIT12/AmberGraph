@@ -61,6 +61,9 @@ export const setVault = (path: string) => call<string>('set_vault', { path });
 export const importFiles = (paths: string[]) => call<ImportResult[]>('import_files', { paths });
 /** Downloads a web page and saves it as a source. Failures come back inline, like files. */
 export const importUrl = (url: string) => call<ImportResult>('import_url', { url });
+/** Saves pasted text as a source. An empty title is allowed; the backend uses the first line. */
+export const importText = (title: string, text: string) =>
+  call<ImportResult>('import_text', { title, text });
 export const listDocuments = () => call<LibraryDocument[]>('list_documents');
 export const search = (query: string, limit = 20) => call<SearchHit[]>('search', { query, limit });
 export const rebuildIndex = () => call<SkippedNote[]>('rebuild_index');

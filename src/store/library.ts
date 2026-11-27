@@ -4,6 +4,7 @@ import { toErrorCode, type ErrorCode } from '@/lib/api/errors';
 import {
   getVault,
   importFiles,
+  importText as importPastedText,
   importUrl as importPage,
   listDocuments,
   listSkipped,
@@ -74,6 +75,8 @@ interface LibraryState {
   importPaths: (paths: string[], rejected?: number) => Promise<void>;
   /** Resolves true when the page is now in the library. */
   importUrl: (url: string) => Promise<boolean>;
+  /** Resolves true when the pasted text is now in the library. */
+  importText: (title: string, text: string) => Promise<boolean>;
   pickAndImport: () => Promise<void>;
   changeVault: () => Promise<void>;
   search: (query: string) => Promise<void>;
@@ -165,6 +168,33 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       });
       try {
         const result = await importPage(url);
+        await refreshIndex();
+        const summary = summarizeImport(result ? [result] : []);
+        set({ lastImport: summary });
+        return summary.imported + summary.existing > 0;
+      } catch (error) {
+        set({ importError: toErrorCode(error) });
+        return false;
+      } finally {
+        set({ importing: false });
+      }
+    },
+
+    importText: async (title, text) => {
+      if (get().importing) return false;
+      if (!isTauri()) {
+        set({ unavailable: true, lastImport: null, importError: null });
+        return false;
+      }
+      set({
+        unavailable: false,
+        lastImport: null,
+        importError: null,
+        rejected: 0,
+        importing: true,
+      });
+      try {
+        const result = await importPastedText(title, text);
         await refreshIndex();
         const summary = summarizeImport(result ? [result] : []);
         set({ lastImport: summary });
