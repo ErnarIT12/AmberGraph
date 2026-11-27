@@ -151,6 +151,7 @@ fn convert(ext: &str, bytes: Vec<u8>) -> Result<Extracted> {
         "docx" => isolated(docx::extract, Error::InvalidDocument)?,
         "pptx" => isolated(pptx::extract, Error::InvalidDocument)?,
         "odt" | "odp" => isolated(opendoc::extract, Error::InvalidDocument)?,
+        "rtf" => isolated(rtf::extract, Error::InvalidDocument)?,
         "epub" => isolated(epub::extract, Error::InvalidDocument)?,
         "html" | "htm" => isolated(html_file, Error::InvalidDocument)?,
         _ => {

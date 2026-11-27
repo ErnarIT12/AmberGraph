@@ -12,6 +12,7 @@ mod notes;
 mod office;
 mod opendoc;
 mod pptx;
+mod rtf;
 mod scan;
 mod search;
 pub mod semantic;
