@@ -53,9 +53,8 @@ function Tile({
 /** "Review (N)": N concepts of this notebook's active sources are due; opens the session. */
 function ReviewTile({ notebook }: { notebook: Notebook }) {
   const { t } = useTranslation();
-  // The whole store, derived on each render (cheap): in the browser, slice selectors did
-  // not re-render this tile after Flashcards' "Add cards to reviews" (found in e2e, cause unknown).
-  const { concepts, memory } = useConceptsStore();
+  const concepts = useConceptsStore((s) => s.concepts);
+  const memory = useConceptsStore((s) => s.memory);
   const now = useNow() / 1000;
   useEffect(() => {
     if (!isDemo()) void useSessionStore.getState().refresh();

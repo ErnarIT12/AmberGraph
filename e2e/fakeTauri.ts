@@ -1361,7 +1361,8 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         case 'cancel_embeddings':
           return null;
         case 'list_concepts':
-          return concepts;
+          // A fresh array, like real IPC: the store compares lists by reference.
+          return [...concepts];
         case 'check_explanation':
           return checkAnswer(args.answer as string, args.hints as string[]);
         case 'preview_review':
