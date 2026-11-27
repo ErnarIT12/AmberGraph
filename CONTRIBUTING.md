@@ -59,7 +59,7 @@ Stack: Tauri 2 with a Rust core, React 19, Vite, TypeScript (strict), Tailwind v
 ## How we work
 
 - Ernar ([@ErnarIT12](https://github.com/ErnarIT12)) is the product owner and merges PRs. Claude leads and reviews. Codex implements.
-- Every change goes through a PR into `main`, one task per branch. Tasks are on [docs/TASKS.md](docs/TASKS.md).
+- Every change goes through a PR into `main`, one task per branch. Tasks are in GitHub Issues.
 - UI work follows [docs/design-system.md](docs/design-system.md). UI PRs include screenshots in light and dark themes and in EN, RU and KZ.
 - Every user-visible string goes into all three locales (EN, RU, KZ) in the same change. The i18n parity test must pass.
 - New logic needs tests. Run the checks above before opening a PR.

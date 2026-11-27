@@ -45,7 +45,7 @@ English · [Русский](README.ru.md) · [Қазақша](README.kk.md)
 - Notebooks: one per subject, with a tutor chat that cites your sources.
 - Studio: quiz, flashcards, mind map and study plan generated from a notebook.
 
-Details are in [docs/TASKS.md](docs/TASKS.md).
+Roadmap and open work: [GitHub Issues](https://github.com/ErnarIT12/AmberGraph/issues).
 
 ## How learning works
 

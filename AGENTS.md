@@ -13,7 +13,7 @@ Shared guide for every AI agent (Codex, Claude, others). Read fully each session
 - `src/` React 19 + Vite + TS strict (Tailwind v4, zustand, i18next). `src/locales/{en,ru,kk}/common.json`
 - `src-tauri/` Rust core (storage, FSRS, keychain, providers)
 - `e2e/` Playwright tests · `public/` static app assets (icon)
-- `docs/` index in `docs/README.md`: `TASKS.md`, `design-system.md`, `i18n-review.md`, `architecture/` (library core, review journal), `screenshots/`
+- `docs/` index in `docs/README.md`: `design-system.md`, `architecture/` (library core, review journal), `screenshots/`
 - `.claude/` Claude agents and skills (own `amber-*` skills, plus vendored third-party skills listed in `.claude/skills/THIRD_PARTY.md`) · `assets/` brand
 
 ## Commands (pnpm)
@@ -24,6 +24,7 @@ Rust: `cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings`
 - TypeScript strict, no `any`. Functional React components and hooks only.
 - Styling: tokens from `docs/design-system.md` via the Tailwind theme. No hard-coded colours.
 - Every user-visible string goes through i18n, added to all 3 locales in the same change.
+- Kazakh is Cyrillic; flag any Kazakh string you are unsure about in the PR.
 - Guard Tauri `invoke` (detect Tauri runtime) so the frontend runs in a plain browser.
 - Mono font (JetBrains Mono) for code only; it lacks Kazakh letters.
 - Keep files small and focused; no dead code or speculative abstractions.
@@ -39,8 +40,8 @@ Rust: `cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings`
 
 ## Roles
 - **Ernar (@ErnarIT12): product owner.** Sets tasks and gives design feedback. His word is final.
-- **Claude: lead.** Plans the work and splits it into tasks in `docs/TASKS.md`. Reviews every Codex PR and implements its own tasks through PRs.
-- **Codex: implementer.** Takes tasks with `owner: codex` from `docs/TASKS.md` and opens a PR into `main` for each. Fixes whatever Claude's review asks for. If a task is unclear, ask in the PR or task instead of guessing.
+- **Claude: lead.** Plans the work and splits it into tasks in GitHub Issues. Reviews every Codex PR and implements its own tasks through PRs.
+- **Codex: implementer.** Takes tasks with `owner: codex` from GitHub Issues and opens a PR into `main` for each. Fixes whatever Claude's review asks for. If a task is unclear, ask in the PR or task instead of guessing.
 
 ## Git and PRs
 - `main` is the default, release-ready branch. Never push to it directly; every change goes through a PR.
@@ -52,7 +53,7 @@ Rust: `cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings`
 - Commits end with a `Co-Authored-By:` trailer for the AI that wrote them.
 
 ## Parallel work (Claude + Codex)
-- Claim work in GitHub Issues (assign / label `agent:claude` or `agent:codex`); until issues are used, in `docs/TASKS.md`.
+- Claim work in GitHub Issues (assign / label `agent:claude` or `agent:codex`).
 - One owner per file area at a time. Touching another agent's area: leave a note in its task.
 
 ## Security
@@ -71,4 +72,4 @@ Rust: `cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings`
 - [ ] Strings in en, ru, kk; parity test passes
 - [ ] Design-system compliant (tokens, a11y, reduced motion); UI screenshot viewed
 - [ ] No secrets, no copied third-party code
-- [ ] `docs/TASKS.md` / issue updated
+- [ ] Issue updated
