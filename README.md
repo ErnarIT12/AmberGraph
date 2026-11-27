@@ -45,7 +45,7 @@ English · [Русский](README.ru.md) · [Қазақша](README.kk.md)
 - Notebooks: one per subject, with a tutor chat that cites your sources.
 - Studio: quiz, flashcards, mind map and study plan generated from a notebook.
 
-Details are in [docs/TASKS.md](docs/TASKS.md).
+Roadmap and open work: [GitHub Issues](https://github.com/ErnarIT12/AmberGraph/issues).
 
 ## How learning works
 
@@ -61,6 +61,7 @@ Details are in [docs/TASKS.md](docs/TASKS.md).
 - Your notes stay plain Markdown files on your device. The search index can be rebuilt at any time.
 - API keys are stored in the OS keychain, never in files.
 - Only the passages needed for an answer go to the model you choose. With a local model, nothing leaves your device.
+- To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Get started
 
@@ -106,4 +107,4 @@ Amber is free software: you can redistribute it and/or modify it under the terms
 
 The copyright holder keeps the right to offer Amber under other licenses, for example commercial ones. Outside contributions will require a Contributor License Agreement (CLA) for that reason.
 
-Made by Ernar and Claude. Amber's ideas draw on [LearnHarness](https://github.com/amosblomqvist/learnharness), [Obsidian](https://obsidian.md) and NotebookLM. No code, prompts or assets are copied from them.
+Made by Ernar and Claude. Amber's ideas draw on [Obsidian](https://obsidian.md); no third-party code, prompts or assets are copied.

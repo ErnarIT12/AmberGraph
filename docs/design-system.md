@@ -145,6 +145,6 @@ Primary text is `--fg`; `--fg-muted` is only for supporting lines. Reading conte
 ## Writing and localisation
 
 - Every string goes through i18next (`en`, `ru`, `kk`) in the same change; interpolation and plural keys, no concatenation.
-- Kazakh is Cyrillic; mark unsure strings in `docs/i18n-review.md`.
+- Kazakh is Cyrillic; mark unsure strings in the PR.
 - Tone: calm, direct, encouraging, never gamified.
 - Dates use `Intl.DateTimeFormat` with the UI locale (`src/lib/date.ts`).

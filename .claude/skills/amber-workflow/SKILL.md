@@ -6,12 +6,12 @@ description: Orchestration pipeline for Amber tasks (scout, plan, implement, tes
 
 Pipeline:
 1. **Scout** (haiku, `amber-scout`): find relevant files/usages. Parallel if several areas.
-2. **Plan** (opus, you): decide design, split into file-disjoint chunks, define acceptance criteria. Check `docs/TASKS.md`, claim the task.
+2. **Plan** (opus, you): decide design, split into file-disjoint chunks, define acceptance criteria. Check GitHub Issues, claim the task.
 3. **Implement** (sonnet, `amber-coder`): one agent per file area, launched in parallel in one message.
 4. **Test** (haiku, `amber-tester`): typecheck, lint, vitest, e2e, cargo; screenshots for UI.
 5. **Review** (sonnet high, `amber-reviewer`) on `git diff`. View screenshots for UI work.
 6. **Fix loop**: send findings back to the coder (same file area); re-test. Max 3 rounds, then rethink.
-7. **Commit & push** (orchestrator only) on `claude/*`, with `Co-Authored-By`. Update TASKS.md.
+7. **Commit & push** (orchestrator only) on `claude/*`, with `Co-Authored-By`. Update the issue.
 
 ## Routing
 | Work | Agent | Model | Effort |

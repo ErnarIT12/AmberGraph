@@ -2,9 +2,7 @@
 
 | File | Purpose |
 |---|---|
-| [TASKS.md](TASKS.md) | Task board: who owns what, what is next. |
 | [design-system.md](design-system.md) | Design tokens, components, accessibility rules. Read before any UI work. |
-| [i18n-review.md](i18n-review.md) | Translation review notes for EN / RU / KZ. |
 | [architecture/library-core.md](architecture/library-core.md) | Vault, document import, SQLite FTS5 search. |
 | [architecture/ai-providers.md](architecture/ai-providers.md) | Model providers, key storage, streaming chat commands. |
 | [architecture/concepts.md](architecture/concepts.md) | Concept files, extraction with the default model, review before saving. |

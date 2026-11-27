@@ -1,6 +1,6 @@
 # Notebooks, tutor and studio
 
-Amber is a study notebook in the spirit of NotebookLM, built for exam preparation and running on the user's device. A **notebook** holds one subject: its sources, a chat with an AI tutor grounded in those sources, and a studio that turns them into study material. Concepts, the graph and FSRS sessions from earlier work become parts of it.
+Amber is a study notebook built for exam preparation and running on the user's device. A **notebook** holds one subject: its sources, a chat with an AI tutor grounded in those sources, and a studio that turns them into study material. Concepts, the graph and FSRS sessions from earlier work become parts of it.
 
 ## Goals
 

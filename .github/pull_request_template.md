@@ -2,7 +2,7 @@
 <!-- What changes and why, in 2–4 lines. -->
 
 ## Task
-<!-- The item in docs/TASKS.md (or the issue) this PR closes. -->
+<!-- The issue this PR closes. -->
 
 ## Changes
 -
@@ -14,7 +14,7 @@
 - [ ] `pnpm check`
 - [ ] `pnpm test:e2e`
 - [ ] `cargo test` and `cargo clippy --all-targets -- -D warnings` (if Rust changed)
-- [ ] Strings added in en, ru and kk; unsure Kazakh strings logged in `docs/i18n-review.md`
+- [ ] Strings added in en, ru and kk; unsure Kazakh strings flagged in this PR
 - [ ] No secrets and no copied third-party code
 
 ## Notes for the reviewer
