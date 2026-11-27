@@ -1243,3 +1243,24 @@ fn opener_scope_covers_exactly_the_registry_key_pages() {
         .iter()
         .any(|p| p == "opener:default"));
 }
+
+#[tokio::test]
+async fn chat_frees_its_request_id_when_the_task_panics() {
+    let (_server, _fx, engine) = held_engine().await;
+    engine
+        .chat(request("ollama", "llama"), |event| {
+            if matches!(event, ChatEvent::Delta { .. }) {
+                panic!("emit failed");
+            }
+        })
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    for _ in 0..200 {
+        if engine.inflight.lock().unwrap().is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("request id leaked");
+}

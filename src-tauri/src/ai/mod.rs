@@ -508,6 +508,10 @@ impl Engine {
         let engine = self.clone();
         let request_id = id.clone();
         tokio::spawn(async move {
+            let registered = Registered {
+                engine: &engine,
+                id: &request_id,
+            };
             let run = engine.stream(p, &chat, key.as_deref(), |text| {
                 emit(ChatEvent::Delta { text })
             });
@@ -518,7 +522,7 @@ impl Engine {
                 },
                 _ = cancelled => ChatEvent::Done { usage: None, stop_reason: StopReason::Cancelled },
             };
-            crate::sync::lock(&engine.inflight).remove(&request_id);
+            drop(registered);
             emit(last);
         });
         Ok(id)
