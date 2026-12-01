@@ -14,6 +14,7 @@ use crate::library::{hybrid, Library};
 use crate::scheduler;
 use serde::Serialize;
 use std::{
+    collections::BTreeSet,
     future::Future,
     path::{Path, PathBuf},
     sync::Arc,
@@ -266,15 +267,43 @@ where
     }
 }
 
+/// Bracketed groups of one to three ASCII digits per number, as in parseMarkdown.ts.
+pub(super) fn cited_numbers(answer: &str, sources: usize) -> BTreeSet<u32> {
+    // ECMAScript whitespace also includes the byte-order mark and excludes NEL.
+    let space = |c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}');
+    let mut cited = BTreeSet::new();
+    for segment in answer.split('[').skip(1) {
+        let Some((group, _)) = segment.split_once(']') else {
+            continue;
+        };
+        if group.starts_with(space) || group.ends_with(space) {
+            continue;
+        }
+        let numbers = group.split(',').map(|part| part.trim_matches(space));
+        if numbers
+            .clone()
+            .all(|n| (1..=3).contains(&n.len()) && n.bytes().all(|digit| digit.is_ascii_digit()))
+        {
+            cited.extend(
+                numbers
+                    .filter_map(|n| n.parse::<u32>().ok())
+                    .filter(|&n| (1..=sources).contains(&(n as usize))),
+            );
+        }
+    }
+    cited
+}
+
 /// Saves the exchange: the student's message and the answer with the passages it cites go to
 /// the chat file (a new chat on the first message); new preferences join the notebook's.
 /// Call inside `blocking`.
 pub(super) fn finish(lib: &Library, prepared: Prepared, outcome: Outcome) -> Result<ChatSummary> {
     let vault = vault_of(lib)?;
+    let numbers = cited_numbers(&outcome.text, prepared.sources.len());
     let cited = prepared
         .sources
         .into_iter()
-        .filter(|s| outcome.text.contains(&format!("[{}]", s.n)))
+        .filter(|s| numbers.contains(&s.n))
         .collect();
     let turns = vec![
         Turn {
@@ -295,20 +324,26 @@ pub(super) fn finish(lib: &Library, prepared: Prepared, outcome: Outcome) -> Res
         turns,
         prepared.mode,
     )?;
+    // The exchange is saved now, so a preference that cannot be stored must not fail the send:
+    // the app takes a failed send as unsaved and hands the message back to be sent again.
     if !outcome.preferences.is_empty() {
-        let known = notebook::find(&vault, prepared.notebook)?
-            .notebook
-            .preferences;
-        let merged = prompt::merge_preferences(&known, &outcome.preferences);
-        if merged != known {
-            let patch = NotebookPatch {
-                preferences: Some(merged),
-                ..Default::default()
-            };
-            notebook::update(&vault, prepared.notebook, patch)?;
-        }
+        let _ = learn(&vault, prepared.notebook, &outcome.preferences);
     }
     Ok(summary)
+}
+
+/// Adds what the tutor learned about the student to the notebook's preferences.
+fn learn(vault: &Path, notebook_id: Uuid, found: &[String]) -> Result<()> {
+    let known = notebook::find(vault, notebook_id)?.notebook.preferences;
+    let merged = prompt::merge_preferences(&known, found);
+    if merged != known {
+        let patch = NotebookPatch {
+            preferences: Some(merged),
+            ..Default::default()
+        };
+        notebook::update(vault, notebook_id, patch)?;
+    }
+    Ok(())
 }
 
 /// Sends a message to the tutor. Events arrive on `on_event`; `cancel_chat(requestId)` stops

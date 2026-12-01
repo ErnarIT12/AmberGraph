@@ -72,6 +72,10 @@ interface NotebooksState {
   chats: ChatSummary[];
   /** Null is a chat that does not exist yet: the next message creates it. */
   chatId: string | null;
+  /** Composer text not sent yet, per notebook and chat; read it with `currentDraft`. */
+  drafts: Record<string, string>;
+  /** Sets the composer text of the chat on screen. */
+  setDraft: (text: string) => void;
   turns: Turn[];
   chatLoading: boolean;
   live: LiveReply | null;
@@ -100,7 +104,8 @@ interface NotebooksState {
   newChat: () => void;
   switchChat: (chatId: string) => Promise<void>;
   removeChat: (chatId: string) => Promise<void>;
-  send: (message: string) => Promise<void>;
+  /** Sends `message`, or else the composer text; a message that is not saved goes back there. */
+  send: (message?: string) => Promise<void>;
   stop: () => void;
 }
 
@@ -120,12 +125,22 @@ const chains = new Map<string, Promise<string | null>>();
 interface RunRecord {
   notebookId: string;
   chatId: string | null;
-  question: string;
+  question: Turn;
   live: LiveReply;
 }
 const runs = new Map<number, RunRecord>();
 /** The run whose events reach the screen; `runSeq` itself only ever grows. */
 let activeRun: number | null = null;
+
+const draftKey = (notebook: string | null, chat: string | null) => `${notebook}/${chat ?? ''}`;
+/** What is typed but not sent in the chat on screen. */
+export const currentDraft = (s: NotebooksState) => s.drafts[draftKey(s.openId, s.chatId)] ?? '';
+
+/** The drafts with the one under `from`, if any, moved to `to`. */
+function moveDraft(drafts: Record<string, string>, from: string, to: string) {
+  const { [from]: text, ...rest } = drafts;
+  return text ? { ...rest, [to]: text } : rest;
+}
 
 function runOf(notebookId: string, chatId: string | null): [number, RunRecord] | undefined {
   for (const entry of runs) {
@@ -148,7 +163,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     const [run, rec] = found;
     activeRun = run;
     set({
-      turns: [...turns, { role: 'user', text: rec.question, sources: [] }],
+      turns: [...turns, rec.question],
       live: rec.live,
       sending: true,
     });
@@ -182,6 +197,9 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     openId: null,
     chats: [],
     chatId: null,
+    drafts: {},
+    setDraft: (text) =>
+      set((s) => ({ drafts: { ...s.drafts, [draftKey(s.openId, s.chatId)]: text } })),
     turns: [],
     chatLoading: false,
     live: null,
@@ -324,24 +342,27 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     removeChat: async (chatId) => {
       const { openId } = get();
       if (!openId) return;
-      if (get().chatId === chatId) get().stop();
       const running = runOf(openId, chatId);
-      if (running) {
-        runs.delete(running[0]);
-        void cancelChat(running[1].live.requestId).catch(() => undefined);
-      }
+      if (running) void cancelChat(running[1].live.requestId).catch(() => undefined);
       try {
         await deleteChat(openId, chatId);
       } catch (error) {
         set({ sendError: notebookErrorKey(error) });
         return;
       }
-      set((s) => ({ chats: s.chats.filter((c) => c.id !== chatId) }));
+      // Forgotten only once the chat is gone: if the delete fails, the reply ends like any other.
+      if (running) runs.delete(running[0]);
+      set((s) => {
+        const drafts = { ...s.drafts };
+        delete drafts[draftKey(openId, chatId)];
+        return { drafts, chats: s.chats.filter((c) => c.id !== chatId) };
+      });
       if (get().chatId === chatId) get().newChat();
     },
 
     send: async (message) => {
-      const text = message.trim();
+      const original = message ?? currentDraft(get());
+      const text = original.trim();
       const { openId, chatId, sending, mode } = get();
       if (!text || !openId || sending) return;
       // Its reply is still on the way (the chat was only just opened again).
@@ -354,33 +375,43 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
       const run = ++runSeq;
       activeRun = run;
       const requestId = newRequestId();
+      const key = draftKey(openId, chatId);
       const rec: RunRecord = {
         notebookId: openId,
         chatId,
-        question: text,
+        question: { role: 'user', text, sources: [] },
         live: { requestId, text: '', sources: [] },
       };
       runs.set(run, rec);
       set((s) => ({
-        turns: [...s.turns, { role: 'user', text, sources: [] }],
+        turns: [...s.turns, rec.question],
+        ...(message === undefined ? { drafts: { ...s.drafts, [key]: '' } } : {}),
         live: rec.live,
         sending: true,
         sendError: null,
       }));
-      /** The reply has ended: on screen it becomes a turn; left behind it is only forgotten. */
-      const conclude = (errorKey?: string) => {
-        const had = runs.delete(run);
+      /** A saved reply becomes a turn. Recover unsaved input even if its chat is off screen. */
+      const conclude = (unsaved: boolean, errorKey?: string) => {
+        if (!runs.delete(run)) return;
+        if (unsaved) {
+          set((s) => ({
+            drafts: { ...s.drafts, [key]: [original, s.drafts[key]].filter(Boolean).join('\n') },
+          }));
+        }
         if (activeRun !== run) return;
         set((s) => ({
-          turns: had ? commit(s.turns, s.live) : s.turns,
+          turns: unsaved
+            ? s.turns.filter((turn) => turn !== rec.question)
+            : commit(s.turns, s.live),
           live: null,
           ...(errorKey ? { sendError: errorKey } : {}),
         }));
       };
       const onEvent = (event: TutorEvent) => {
         if (!runs.has(run)) return;
-        if (event.type === 'done') conclude();
-        else if (event.type === 'error') conclude(notebookErrorKey(event.error));
+        if (event.type === 'done')
+          conclude(event.stop_reason === 'cancelled' && !rec.live.text.trim());
+        else if (event.type === 'error') conclude(true, notebookErrorKey(event.error));
         else {
           rec.live = applyTutorEvent(rec.live, event);
           if (activeRun === run) set({ live: rec.live });
@@ -397,7 +428,11 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
         // Looking at that chat (or the empty draft it came from) with nothing else running.
         if (activeRun === null && (viewing === chatId || (chatId === null && viewing === null))) {
           const id = chatId ?? summary?.id;
-          if (id) await loadInto(openId, id, ++loadSeq);
+          if (!id) return;
+          if (chatId === null) {
+            set((s) => ({ drafts: moveDraft(s.drafts, key, draftKey(openId, id)) }));
+          }
+          await loadInto(openId, id, ++loadSeq);
         }
       };
       try {
@@ -405,10 +440,14 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
           { notebookId: openId, chatId, message: text, sourceIds: null, mode, requestId },
           onEvent,
         );
-        conclude();
+        conclude(!summary);
         if (activeRun !== run) return await settleAway(summary).catch(() => undefined);
         if (summary) {
           set((s) => ({
+            // The first exchange gives this chat, and what is typed for it next, an id.
+            ...(chatId === null
+              ? { drafts: moveDraft(s.drafts, key, draftKey(openId, summary.id)) }
+              : {}),
             chatId: summary.id,
             chats: [summary, ...s.chats.filter((c) => c.id !== summary.id)].sort(byNewest),
           }));
@@ -421,7 +460,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
           })
           .catch(() => undefined);
       } catch (error) {
-        conclude(error === 'cancelled' ? undefined : notebookErrorKey(error));
+        conclude(true, error === 'cancelled' ? undefined : notebookErrorKey(error));
         // Stopping before the first word is a choice, not a failure.
         if (activeRun !== run) await settleAway(null).catch(() => undefined);
       } finally {

@@ -297,6 +297,78 @@ async fn only_the_passages_an_answer_cites_are_kept_with_it() {
     .contains("## Sources"));
 }
 
+#[test]
+fn grouped_citations_only_keep_numbers_from_valid_groups_in_range() {
+    let kept = |answer| {
+        super::send::cited_numbers(answer, 3)
+            .into_iter()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kept("[1, 2]"), [1, 2]);
+    assert_eq!(kept("[1,3]"), [1, 3]);
+    assert_eq!(kept("[002 ,\t1, 2, 0, 7] [3]"), [1, 2, 3]);
+    // The same whitespace as the app's parser: a byte-order mark is space, NEL is not.
+    assert_eq!(kept("[1,\u{feff}2]"), [1, 2]);
+    for answer in [
+        "[7]",
+        "No sources.",
+        "[ 1] [2 ] [3,] [one,1] [0001] [1,\u{85}2]",
+    ] {
+        assert!(kept(answer).is_empty(), "{answer}");
+    }
+}
+
+#[tokio::test]
+async fn a_preference_that_cannot_be_stored_does_not_fail_the_saved_exchange() {
+    let w = world(streaming(&ANSWER), true).await;
+    // A preference written by hand past the limit makes every preference patch invalid.
+    let file = w.vault.join("Notebooks/Calculus/notebook.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let long = format!("preferences:\n- {}", "x".repeat(301));
+    let edited = text.replace("preferences: []", &long);
+    assert_ne!(edited, text);
+    std::fs::write(&file, edited).unwrap();
+    let (result, events) = w.say(w.calc, None, "What is a derivative?", "r1").await;
+    let summary = result.unwrap();
+    assert_eq!(
+        events.last(),
+        Some(&TutorEvent::Done {
+            stop_reason: StopReason::EndTurn
+        })
+    );
+    let chat = chats::load(&w.vault, w.calc, &summary.id).unwrap();
+    assert_eq!(chat.turns.len(), 2);
+}
+
+#[tokio::test]
+async fn grouped_passages_and_unclosed_preference_text_survive_a_reload() {
+    let answer = "Both readings [1, 2, 7]. <preference>unfinished";
+    let w = world(streaming(&[answer]), true).await;
+    update(
+        &w.vault,
+        w.calc,
+        NotebookPatch {
+            sources: Some(vec![w.calc_doc, w.history_doc]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let (result, events) = w.say(w.calc, None, "derivative Silk Road", "r1").await;
+    let chat = chats::load(&w.vault, w.calc, &result.unwrap().id).unwrap();
+    let reply = &chat.turns[1];
+    assert_eq!(shown(&events), answer);
+    assert_eq!(reply.text, answer);
+    assert_eq!(
+        reply.sources.iter().map(|s| s.n).collect::<Vec<_>>(),
+        [1, 2]
+    );
+    assert!(notebook::find(&w.vault, w.calc)
+        .unwrap()
+        .notebook
+        .preferences
+        .is_empty());
+}
+
 #[tokio::test]
 async fn cancelling_keeps_what_was_written() {
     let partial = Reply::Sse {

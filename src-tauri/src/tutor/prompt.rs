@@ -4,7 +4,6 @@ use super::chats::{Mode, Role, Source, Turn};
 use super::notebook::{dedupe, MAX_PREFERENCE, MAX_PREFERENCES};
 use super::Notebook;
 use crate::ai::{Message, Role as AiRole};
-use crate::concepts::prompt::defuse;
 use crate::library::hybrid::Passage;
 use uuid::Uuid;
 
@@ -102,9 +101,21 @@ pub fn number(found: impl IntoIterator<Item = Found>) -> Vec<Cited> {
     cited
 }
 
-/// Notebook text and passages are data: tags that would close the wrapper are opened up.
-fn safe(text: &str) -> String {
-    defuse(text, "passages")
+/// Notebook text and passages are data: the `<` of any tag the app uses as a delimiter, or
+/// reads from the model, becomes `&lt;`, whatever its case and spacing.
+pub(super) fn safe(text: &str) -> String {
+    let mut parts = text.split('<');
+    let mut out = String::from(parts.next().unwrap_or_default());
+    for part in parts {
+        let name = part.trim_start_matches(|c: char| c == '/' || c.is_whitespace());
+        let control = ["passages", "preference", "progress"].iter().any(|tag| {
+            name.get(..tag.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(tag))
+        });
+        out.push_str(if control { "&lt;" } else { "<" });
+        out.push_str(part);
+    }
+    out
 }
 
 /// Today's date, the goal, the preferences, the progress block and the numbered passages,
@@ -183,6 +194,8 @@ pub fn messages(
 
 const OPEN: &str = "<preference>";
 const CLOSE: &str = "</preference>";
+// A longer block is ordinary answer text, even if a closing tag eventually arrives.
+const MAX_PREFERENCE_BLOCK: usize = 512;
 
 /// Reads the model's stream: passes the text through and takes out `<preference>…</preference>`
 /// so the student never sees it. Text that might start a tag is held back until it is clear.
@@ -200,14 +213,23 @@ impl Preferences {
         let mut shown = String::new();
         loop {
             if self.inside {
-                let Some(end) = self.pending.find(CLOSE) else {
+                // A closer may end at the very edge of the window, even across chunks.
+                let limit = self
+                    .pending
+                    .char_indices()
+                    .nth(MAX_PREFERENCE_BLOCK + CLOSE.len());
+                let window = &self.pending[..limit.map_or(self.pending.len(), |(at, _)| at)];
+                if let Some(end) = window.find(CLOSE) {
+                    let text = one_line(&self.pending[..end]);
+                    if !text.is_empty() {
+                        self.found.push(text);
+                    }
+                    self.pending.drain(..end + CLOSE.len());
+                } else if limit.is_none() {
                     return shown;
-                };
-                let text = one_line(&self.pending[..end]);
-                if !text.is_empty() {
-                    self.found.push(text);
+                } else {
+                    shown.push_str(OPEN);
                 }
-                self.pending.drain(..end + CLOSE.len());
                 self.inside = false;
             } else if let Some(start) = self.pending.find(OPEN) {
                 shown.extend(self.pending.drain(..start));

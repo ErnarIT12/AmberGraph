@@ -9,12 +9,11 @@ use super::parse::{self, Spec};
 use super::{render, store, Kind, StudioItem};
 use crate::ai::{self, Engine};
 use crate::concepts::extract::{Model, Stop};
-use crate::concepts::prompt::defuse;
 use crate::library::{hybrid, Library};
 use crate::mdfile::split_frontmatter;
 use crate::tutor::chats::Source;
 use crate::tutor::notebook::{self, vault_of};
-use crate::tutor::prompt::{self, Cited, Found};
+use crate::tutor::prompt::{self, safe, Cited, Found};
 use crate::tutor::{calendar, Error, Notebook, Result, TutorError};
 use std::{collections::HashSet, path::Path, sync::Arc};
 use tauri::State;
@@ -186,10 +185,6 @@ fn passages(
 }
 
 // ---------------------------------------------------------------- the request
-
-fn safe(text: &str) -> String {
-    defuse(text, "passages")
-}
 
 fn task(spec: &Spec, topic: Option<&str>) -> String {
     match spec.kind {

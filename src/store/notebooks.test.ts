@@ -3,7 +3,7 @@ import type { Channel } from '@tauri-apps/api/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Chat, ChatSummary, Notebook, Source, TutorEvent } from '@/lib/api/notebooks';
 import { resetTauri } from '@/test/tauri';
-import { applyTutorEvent, useNotebooksStore, type LiveReply } from './notebooks';
+import { applyTutorEvent, currentDraft, useNotebooksStore, type LiveReply } from './notebooks';
 
 const initial = useNotebooksStore.getState();
 
@@ -49,6 +49,7 @@ interface Internals {
 function fakeBackend(
   chats: Record<string, Chat> = {},
   loadDelays: Record<string, Promise<void>> = {},
+  deleteError?: string,
 ) {
   const calls: Array<{ cmd: string; args: Record<string, unknown> | undefined }> = [];
   let emit: (event: TutorEvent) => void = () => undefined;
@@ -79,6 +80,7 @@ function fakeBackend(
         return (loadDelays[id] ?? Promise.resolve()).then(() => chats[id]);
       }
       case 'delete_chat':
+        if (deleteError) throw deleteError;
         return null;
       case 'cancel_chat':
         return null;
@@ -260,6 +262,7 @@ describe('notebooks store', () => {
     backend.emit({ type: 'sources', items: [SOURCE] });
     backend.emit({ type: 'delta', text: 'It is the slope ' });
     backend.emit({ type: 'delta', text: 'of the tangent [1].' });
+    useNotebooksStore.getState().setDraft('And integrals?');
     s = useNotebooksStore.getState();
     expect(s.live?.text).toBe('It is the slope of the tangent [1].');
     expect(s.live?.sources).toEqual([SOURCE]);
@@ -285,6 +288,8 @@ describe('notebooks store', () => {
     expect(s.sending).toBe(false);
     expect(s.chatId).toBe('c-3');
     expect(s.chats[0]?.id).toBe('c-3');
+    // The next message, typed while the first was answered, is still in the box.
+    expect(currentDraft(s)).toBe('And integrals?');
     expect(backend.callsTo('list_notebooks').length).toBeGreaterThan(0);
   });
 
@@ -318,7 +323,7 @@ describe('notebooks store', () => {
     expect(s.sending).toBe(false);
   });
 
-  it('an error event keeps the partial answer and names the failure', async () => {
+  it('an error after a delta rolls back the unsaved exchange and names the failure', async () => {
     const backend = fakeBackend();
     await useNotebooksStore.getState().open('nb');
     const sending = useNotebooksStore.getState().send('Hi');
@@ -329,21 +334,27 @@ describe('notebooks store', () => {
     await sending;
     const s = useNotebooksStore.getState();
     expect(s.sendError).toBe('settings.ai.error.offline');
-    expect(s.turns.at(-1)?.text).toBe('Part');
+    expect(s.turns).toEqual([]);
+    expect(currentDraft(s)).toBe('Hi');
     expect(s.live).toBeNull();
   });
 
-  it('stopping before the first word is quiet: no error, no tutor turn', async () => {
-    const backend = fakeBackend();
+  it('stopping before the first word restores the exact draft and earlier turns quietly', async () => {
+    const history = chat(NEW.id, 'Hi');
+    const backend = fakeBackend({ [NEW.id]: history });
     await useNotebooksStore.getState().open('nb');
-    const sending = useNotebooksStore.getState().send('Hi');
+    useNotebooksStore.getState().setDraft('  Hi\n');
+    const sending = useNotebooksStore.getState().send();
     await tick();
+    expect(currentDraft(useNotebooksStore.getState())).toBe('');
     useNotebooksStore.getState().stop();
+    backend.emit({ type: 'done', stop_reason: 'cancelled' });
     backend.settle(new Error('cancelled'));
     await sending;
     const s = useNotebooksStore.getState();
     expect(s.sendError).toBeNull();
-    expect(s.turns.map((t) => t.role)).toEqual(['user']);
+    expect(s.turns).toEqual(history.turns);
+    expect(currentDraft(s)).toBe('  Hi\n');
     expect(s.sending).toBe(false);
   });
 
@@ -356,8 +367,27 @@ describe('notebooks store', () => {
     await sending;
     const s = useNotebooksStore.getState();
     expect(s.sendError).toBe('settings.ai.error.no_model');
-    expect(s.turns.map((t) => t.role)).toEqual(['user']);
+    expect(s.turns).toEqual([]);
+    expect(currentDraft(s)).toBe('Hi');
     expect(s.sending).toBe(false);
+  });
+
+  it('recovers a failed send in its own chat alongside edits made during the request', async () => {
+    const backend = fakeBackend();
+    const store = useNotebooksStore.getState;
+    await store().open('nb');
+    store().setDraft('First question');
+    const sending = store().send();
+    await tick();
+    store().setDraft('Follow-up');
+    await store().switchChat(OLD.id);
+    store().setDraft('Another chat');
+    backend.settle(new Error('offline'));
+    await sending;
+    expect(currentDraft(store())).toBe('Another chat');
+    await store().switchChat(NEW.id);
+    expect(currentDraft(store())).toBe('First question\nFollow-up');
+    expect(store().turns).toEqual([]);
   });
 
   it('switching chats while streaming leaves the reply running, and coming back shows it', async () => {
@@ -482,6 +512,7 @@ describe('notebooks store', () => {
     store.getState().close();
     await store.getState().open('nb');
     store.getState().newChat();
+    store.getState().setDraft('Next');
     const lists = backend.callsTo('list_chats').length;
     backend.emit({ type: 'done', stop_reason: 'end_turn' });
     backend.settle(NEW);
@@ -490,6 +521,26 @@ describe('notebooks store', () => {
     expect(backend.callsTo('list_chats').length).toBeGreaterThan(lists);
     expect(store.getState().chatId).toBe(NEW.id);
     expect(store.getState().turns).toEqual(chat(NEW.id, 'saved').turns);
+    expect(currentDraft(store.getState())).toBe('Next');
+  });
+
+  it('a delete that fails during a reply ends it and hands back the unsent message', async () => {
+    const history = chat(NEW.id, 'x');
+    const backend = fakeBackend({ [NEW.id]: history }, {}, 'permission_denied');
+    const store = useNotebooksStore;
+    await store.getState().open('nb');
+    const sending = store.getState().send('Hi');
+    await tick();
+    const removing = store.getState().removeChat(NEW.id);
+    backend.emit({ type: 'done', stop_reason: 'cancelled' });
+    backend.settle(new Error('cancelled'));
+    await Promise.all([removing, sending]);
+    const s = store.getState();
+    expect(backend.callsTo('cancel_chat')).toHaveLength(1);
+    expect(s.sendError).toBe('library.error.permission_denied');
+    expect(s.turns).toEqual(history.turns);
+    expect(s.live).toBeNull();
+    expect(currentDraft(s)).toBe('Hi');
   });
 
   it('deleting a chat cancels its reply that is still streaming away', async () => {

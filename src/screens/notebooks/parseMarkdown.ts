@@ -274,18 +274,8 @@ export function parseMarkdown(source: string): Block[] {
   return blocks;
 }
 
-const PREFERENCE_TAG = '<preference>';
-
-/**
- * Hides the tutor's memory notes (`<preference>…</preference>`) from view, including one that
- * is still being streamed.
- */
+/** Rust holds potential preference tags while streaming. Its released text is visible at EOF
+ * or past the 512-character limit. Also hide complete notes from older chat data. */
 export function stripPreferences(text: string): string {
-  const whole = text
-    .replace(/<preference>[\s\S]*?<\/preference>/g, '')
-    .replace(/<preference>[\s\S]*$/, '');
-  for (let n = PREFERENCE_TAG.length - 1; n >= 2; n -= 1) {
-    if (whole.endsWith(PREFERENCE_TAG.slice(0, n))) return whole.slice(0, -n).trimEnd();
-  }
-  return whole.trimEnd();
+  return text.replace(/<preference>[\s\S]{0,512}?<\/preference>/gu, '').trimEnd();
 }

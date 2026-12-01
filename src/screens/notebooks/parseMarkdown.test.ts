@@ -28,6 +28,15 @@ describe('parseInline', () => {
     ]);
   });
 
+  it('accepts the citation grammar the backend saves sources by', () => {
+    // The same cases as `cited_numbers` in src-tauri/src/tutor/tests_send.rs.
+    const cited = (text: string) =>
+      parseInline(text).flatMap((node) => (node.type === 'cite' ? node.numbers : []));
+    expect(cited('[002 ,\t1, 2, 0, 7] [3]')).toEqual([2, 1, 2, 0, 7, 3]);
+    expect(cited('[1,\u{feff}2]')).toEqual([1, 2]);
+    expect(cited('[ 1] [2 ] [3,] [one,1] [0001] [1,\u{85}2]')).toEqual([]);
+  });
+
   it('keeps a citation-like text inside code and leaves prose brackets alone', () => {
     expect(parseInline('`a[1]`')).toEqual([{ type: 'code', text: 'a[1]' }]);
     expect(parseInline('[x] and [1a]')).toEqual([{ type: 'text', text: '[x] and [1a]' }]);
@@ -266,10 +275,13 @@ describe('tables', () => {
 });
 
 describe('stripPreferences', () => {
-  it('removes finished, unfinished and half-typed preference notes', () => {
+  it('removes complete preferences and preserves text the backend released', () => {
     expect(stripPreferences('Ok.\n<preference>short sessions</preference>')).toBe('Ok.');
-    expect(stripPreferences('Ok.\n<preference>short ses')).toBe('Ok.');
-    expect(stripPreferences('Ok. <prefer')).toBe('Ok.');
+    expect(stripPreferences(`<preference>${'a'.repeat(512)}</preference>`)).toBe('');
+    expect(stripPreferences('Ok.\n<preference>short ses')).toBe('Ok.\n<preference>short ses');
+    expect(stripPreferences('Ok. <prefer')).toBe('Ok. <prefer');
+    const long = `<preference>${'😀'.repeat(513)}</preference>`;
+    expect(stripPreferences(long)).toBe(long);
     expect(stripPreferences('a < b and c')).toBe('a < b and c');
   });
 });
