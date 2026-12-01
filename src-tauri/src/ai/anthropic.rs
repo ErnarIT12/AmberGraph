@@ -1,13 +1,12 @@
 //! Anthropic Messages API over raw HTTP (there is no official Rust SDK).
 use super::{
-    http::{self, Flow},
+    http::{self, Flow, Timeouts},
     registry::{self, ANTHROPIC_RECOMMENDED},
     Endpoint, Error, Finish, ModelInfo, ResolvedChat, Result, Role, StopReason, Usage,
 };
 use reqwest::RequestBuilder;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::time::Duration;
 
 const VERSION: &str = "2026-10-21";
 const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
@@ -40,10 +39,7 @@ pub async fn list_models(ep: &Endpoint<'_>) -> Result<Vec<ModelInfo>> {
         .send()
         .await
         .map_err(|e| http::transport_error(&e))?;
-    let body = http::check(response)?
-        .bytes()
-        .await
-        .map_err(|e| http::transport_error(&e))?;
+    let body = http::read_list(http::check(response)?).await?;
     let list: List = serde_json::from_slice(&body).map_err(|_| Error::BadResponse)?;
     let mut models: Vec<ModelInfo> = list
         .data
@@ -115,8 +111,8 @@ fn stop_reason(reason: &str) -> StopReason {
 pub async fn stream_chat(
     ep: &Endpoint<'_>,
     chat: &ResolvedChat,
-    idle: Duration,
-    mut delta: impl FnMut(String),
+    timeouts: Timeouts,
+    mut delta: impl FnMut(String) -> Result<()>,
 ) -> Result<Finish> {
     let mut request = headers(
         http::post_json(ep.client, &format!("{}/v1/messages", ep.base), &body(chat)),
@@ -125,21 +121,17 @@ pub async fn stream_chat(
     if registry::anthropic_wants_fallbacks(&chat.model) {
         request = request.header("anthropic-beta", FALLBACK_BETA);
     }
-    let response = request
-        .send()
-        .await
-        .map_err(|e| http::transport_error(&e))?;
-    let response = http::check(response)?;
+    let response = http::send(request, timeouts.headers).await?;
 
     let mut finish = Finish::default();
     let mut usage = Usage::default();
     let mut stopped = false;
-    http::for_each_event(response, idle, |event| {
+    http::for_each_event(response, timeouts.idle, |event| {
         let value: Value = serde_json::from_str(&event.data).map_err(|_| Error::BadResponse)?;
         match value["type"].as_str() {
             Some("content_block_delta") => {
                 if let Some(text) = value["delta"]["text"].as_str().filter(|t| !t.is_empty()) {
-                    delta(text.to_owned());
+                    delta(text.to_owned())?;
                 }
             }
             Some("message_start") => {

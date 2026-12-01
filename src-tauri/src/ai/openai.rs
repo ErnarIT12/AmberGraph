@@ -1,12 +1,11 @@
 //! OpenAI-compatible adapter: OpenAI, Gemini, xAI, DeepSeek, OpenRouter, Ollama, LM Studio.
 use super::{
-    http::{self, Flow},
+    http::{self, Flow, Timeouts},
     registry::Provider,
     Endpoint, Error, Finish, ModelInfo, ResolvedChat, Result, Role, StopReason, Usage,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::time::Duration;
 
 const NOT_CHAT: [&str; 14] = [
     "embed",
@@ -59,10 +58,7 @@ pub async fn list_models(ep: &Endpoint<'_>, provider: &Provider) -> Result<Vec<M
         .send()
         .await
         .map_err(|e| http::transport_error(&e))?;
-    let body = http::check(response)?
-        .bytes()
-        .await
-        .map_err(|e| http::transport_error(&e))?;
+    let body = http::read_list(http::check(response)?).await?;
     let list: List = serde_json::from_slice(&body).map_err(|_| Error::BadResponse)?;
     let mut models: Vec<ModelInfo> = list
         .data
@@ -141,8 +137,8 @@ pub async fn stream_chat(
     ep: &Endpoint<'_>,
     provider: &Provider,
     chat: &ResolvedChat,
-    idle: Duration,
-    mut delta: impl FnMut(String),
+    timeouts: Timeouts,
+    mut delta: impl FnMut(String) -> Result<()>,
 ) -> Result<Finish> {
     let mut request = http::post_json(
         ep.client,
@@ -152,16 +148,12 @@ pub async fn stream_chat(
     if let Some(key) = ep.key {
         request = request.bearer_auth(key);
     }
-    let response = request
-        .send()
-        .await
-        .map_err(|e| http::transport_error(&e))?;
-    let response = http::check(response)?;
+    let response = http::send(request, timeouts.headers).await?;
 
     let mut finish = Finish::default();
     let mut finished = false;
     let mut done = false;
-    http::for_each_event(response, idle, |event| {
+    http::for_each_event(response, timeouts.idle, |event| {
         if event.data.trim() == "[DONE]" {
             done = true;
             return Ok(Flow::Stop);
@@ -175,7 +167,7 @@ pub async fn stream_chat(
             .as_str()
             .filter(|t| !t.is_empty())
         {
-            delta(text.to_owned());
+            delta(text.to_owned())?;
         }
         if let Some(reason) = choice["finish_reason"].as_str() {
             finish.stop_reason = stop_reason(reason);

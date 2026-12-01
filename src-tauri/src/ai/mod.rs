@@ -16,8 +16,10 @@ use settings::{Selection, Settings};
 use std::{
     collections::{hash_map::Entry, HashMap},
     path::PathBuf,
-    sync::{Arc, Mutex},
-    time::Duration,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
 };
 use tauri::{ipc::Channel, State};
 use tokio::sync::oneshot;
@@ -120,15 +122,24 @@ pub(crate) struct Completion {
     pub stop_reason: StopReason,
 }
 
-/// Removes a request from the in-flight registry when its future ends or is dropped.
-struct Registered<'a> {
-    engine: &'a Engine,
-    id: &'a str,
+/// A request's place in the in-flight registry. Dropping it frees the place: when the request
+/// ends or returns early, panics, or its task is dropped without ever running.
+struct Registered {
+    engine: Arc<Engine>,
+    id: String,
+    /// Tells this registration apart from a later one that reuses the id.
+    token: u64,
 }
 
-impl Drop for Registered<'_> {
+impl Drop for Registered {
     fn drop(&mut self) {
-        crate::sync::lock(&self.engine.inflight).remove(self.id);
+        let mut inflight = crate::sync::lock(&self.engine.inflight);
+        if inflight
+            .get(&self.id)
+            .is_some_and(|(token, _)| *token == self.token)
+        {
+            inflight.remove(&self.id);
+        }
     }
 }
 
@@ -186,6 +197,10 @@ pub struct TestResult {
 
 const MAX_MESSAGES: usize = 200;
 const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
+/// The longest answer `complete` collects. Even 128k output tokens, about the most current
+/// models write, stay under 1 MiB of text, and an answer past this limit would not fit back
+/// into a request as history.
+const MAX_ANSWER_BYTES: usize = MAX_TEXT_BYTES;
 
 pub struct Engine {
     dir: PathBuf,
@@ -193,8 +208,10 @@ pub struct Engine {
     settings: Mutex<Settings>,
     cloud: Client,
     local: Client,
-    inflight: Mutex<HashMap<String, oneshot::Sender<()>>>,
-    idle: Duration,
+    /// Request id → the token of its registration and its cancel signal.
+    inflight: Mutex<HashMap<String, (u64, oneshot::Sender<()>)>>,
+    next_token: AtomicU64,
+    timeouts: http::Timeouts,
     /// Tests point providers at a mock server; production leaves this empty.
     base_overrides: HashMap<String, String>,
 }
@@ -213,6 +230,32 @@ fn valid_model(model: &str) -> bool {
     (1..=200).contains(&model.len()) && model.bytes().all(|b| b.is_ascii_graphic())
 }
 
+/// Strict chat templates (Gemma, Mistral and others in Ollama, LM Studio and llama.cpp) answer
+/// HTTP 400 unless the turns alternate, starting with the user's. Blank turns are dropped, then
+/// neighbours with the same role are joined with a blank line and assistant turns before the
+/// first user turn are dropped. `InvalidInput` if nothing is left.
+fn normalise(messages: Vec<Message>) -> Result<Vec<Message>> {
+    let mut turns: Vec<Message> = Vec::with_capacity(messages.len());
+    for message in messages
+        .into_iter()
+        .filter(|m| !m.content.trim().is_empty())
+    {
+        match turns.last_mut() {
+            Some(last) if last.role == message.role => {
+                last.content.push_str("\n\n");
+                last.content.push_str(&message.content);
+            }
+            None if message.role == Role::Assistant => (),
+            _ => turns.push(message),
+        }
+    }
+    if turns.is_empty() {
+        Err(Error::InvalidInput)
+    } else {
+        Ok(turns)
+    }
+}
+
 impl Engine {
     /// Opens the settings in `dir` (the app config directory).
     pub fn new(dir: PathBuf, keys: Arc<dyn KeyStore>) -> Self {
@@ -223,7 +266,8 @@ impl Engine {
             cloud: http::client(true),
             local: http::client(false),
             inflight: Mutex::default(),
-            idle: http::IDLE_TIMEOUT,
+            next_token: AtomicU64::default(),
+            timeouts: http::CHAT_TIMEOUTS,
             base_overrides: HashMap::new(),
         }
     }
@@ -242,11 +286,18 @@ impl Engine {
         Ok(out)
     }
 
+    /// The registry's address, or a local provider's stored override. The override is checked
+    /// again here, so a cloud provider and its key only ever go to the registry's address.
     fn base_url(&self, p: &Provider) -> String {
         self.base_overrides
             .get(p.id)
             .cloned()
-            .or_else(|| self.read(|s| s.base_urls.get(p.id).cloned()))
+            .or_else(|| {
+                self.read(|s| {
+                    let stored = s.base_urls.get(p.id)?;
+                    registry::validate_base_url(p, stored)
+                })
+            })
             .unwrap_or_else(|| p.base_url.to_owned())
     }
 
@@ -408,10 +459,13 @@ impl Engine {
             + request.system.as_ref().map_or(0, String::len);
         let valid = valid_model(&model)
             && (1..=MAX_MESSAGES).contains(&request.messages.len())
-            && bytes <= MAX_TEXT_BYTES
-            // Providers reject a conversation that ends on the assistant (prefill).
-            && request.messages.last().is_some_and(|m| m.role == Role::User);
+            && bytes <= MAX_TEXT_BYTES;
         if !valid {
+            return Err(Error::InvalidInput);
+        }
+        let messages = normalise(request.messages)?;
+        // Providers reject a conversation that ends on the assistant (prefill).
+        if messages.last().is_none_or(|m| m.role != Role::User) {
             return Err(Error::InvalidInput);
         }
         let system = request.system.filter(|s| !s.trim().is_empty());
@@ -420,7 +474,7 @@ impl Engine {
             ResolvedChat {
                 model,
                 system,
-                messages: request.messages,
+                messages,
             },
         ))
     }
@@ -431,7 +485,7 @@ impl Engine {
         p: &'static Provider,
         chat: &ResolvedChat,
         key: Option<&str>,
-        delta: impl FnMut(String),
+        delta: impl FnMut(String) -> Result<()>,
     ) -> Result<Finish> {
         let base = self.base_url(p);
         let ep = Endpoint {
@@ -440,9 +494,27 @@ impl Engine {
             key,
         };
         match p.protocol {
-            Protocol::OpenaiCompatible => openai::stream_chat(&ep, p, chat, self.idle, delta).await,
-            Protocol::Anthropic => anthropic::stream_chat(&ep, chat, self.idle, delta).await,
+            Protocol::OpenaiCompatible => {
+                openai::stream_chat(&ep, p, chat, self.timeouts, delta).await
+            }
+            Protocol::Anthropic => anthropic::stream_chat(&ep, chat, self.timeouts, delta).await,
         }
+    }
+
+    /// Holds `id` until the guard is dropped; the receiver fires on `cancel(id)`.
+    fn register(self: &Arc<Self>, id: &str) -> Result<(Registered, oneshot::Receiver<()>)> {
+        let (cancel, cancelled) = oneshot::channel();
+        let token = self.next_token.fetch_add(1, Ordering::Relaxed);
+        match crate::sync::lock(&self.inflight).entry(id.to_owned()) {
+            Entry::Occupied(_) => return Err(Error::InvalidInput),
+            Entry::Vacant(slot) => slot.insert((token, cancel)),
+        };
+        let guard = Registered {
+            engine: self.clone(),
+            id: id.to_owned(),
+            token,
+        };
+        Ok((guard, cancelled))
     }
 
     /// Runs one chat to the end and returns the whole answer. `cancel(request_id)` ends it early
@@ -463,24 +535,30 @@ impl Engine {
         mut on_delta: impl FnMut(&str),
     ) -> Result<Completion> {
         let (p, chat) = self.resolve(request)?;
+        // Registered first, so a cancel during the key lookup is not lost.
+        let (_registered, mut cancelled) = self.register(request_id)?;
         let key = self.key(p).await?;
-        let (cancel, mut cancelled) = oneshot::channel();
-        match crate::sync::lock(&self.inflight).entry(request_id.to_owned()) {
-            Entry::Occupied(_) => return Err(Error::InvalidInput),
-            Entry::Vacant(slot) => slot.insert(cancel),
-        };
-        let _registered = Registered {
-            engine: self,
-            id: request_id,
-        };
         let mut text = String::new();
+        let mut too_long = false;
         let finish = tokio::select! {
+            // A cancel that is already in wins before anything is sent.
+            biased;
+            Ok(()) = &mut cancelled => None,
             result = self.stream(p, &chat, key.as_deref(), |delta| {
+                if text.len() + delta.len() > MAX_ANSWER_BYTES {
+                    too_long = true;
+                    return Err(Error::BadResponse);
+                }
                 on_delta(&delta);
                 text.push_str(&delta);
+                Ok(())
             }) => Some(result),
-            Ok(()) = &mut cancelled => None,
         };
+        // Checked here as well: `for_each_event` forgives a `BadResponse` from a last event
+        // that came without its blank line.
+        if too_long {
+            return Err(Error::BadResponse);
+        }
         match finish {
             Some(result) => result.map(|finish| Completion {
                 text,
@@ -501,26 +579,22 @@ impl Engine {
         emit: impl Fn(ChatEvent) + Send + Sync + 'static,
     ) -> Result<String> {
         let (p, chat) = self.resolve(request)?;
-        let key = self.key(p).await?;
         let id = uuid::Uuid::new_v4().to_string();
-        let (cancel, cancelled) = oneshot::channel();
-        crate::sync::lock(&self.inflight).insert(id.clone(), cancel);
+        let (registered, cancelled) = self.register(&id)?;
+        let key = self.key(p).await?;
         let engine = self.clone();
-        let request_id = id.clone();
         tokio::spawn(async move {
-            let registered = Registered {
-                engine: &engine,
-                id: &request_id,
-            };
             let run = engine.stream(p, &chat, key.as_deref(), |text| {
-                emit(ChatEvent::Delta { text })
+                emit(ChatEvent::Delta { text });
+                Ok(())
             });
             let last = tokio::select! {
+                biased;
+                _ = cancelled => ChatEvent::Done { usage: None, stop_reason: StopReason::Cancelled },
                 result = run => match result {
                     Ok(finish) => ChatEvent::Done { usage: finish.usage, stop_reason: finish.stop_reason },
                     Err(error) => ChatEvent::Error { error },
                 },
-                _ = cancelled => ChatEvent::Done { usage: None, stop_reason: StopReason::Cancelled },
             };
             drop(registered);
             emit(last);
@@ -530,7 +604,7 @@ impl Engine {
 
     /// Cancelling an unknown or finished request is not an error.
     pub fn cancel(&self, request_id: &str) {
-        if let Some(cancel) = crate::sync::lock(&self.inflight).remove(request_id) {
+        if let Some((_, cancel)) = crate::sync::lock(&self.inflight).remove(request_id) {
             let _ = cancel.send(());
         }
     }
