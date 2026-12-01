@@ -36,6 +36,9 @@ pub(crate) struct Mock {
 }
 
 impl Mock {
+    fn port(&self) -> u16 {
+        self.base.rsplit(':').next().unwrap().parse().unwrap()
+    }
     fn last(&self) -> Recorded {
         self.seen
             .lock()
@@ -87,7 +90,12 @@ async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<Recorded> {
 }
 
 pub(crate) async fn mock(routes: Vec<(&'static str, Reply)>) -> Mock {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    mock_on("127.0.0.1:0", routes).await.unwrap()
+}
+
+/// Like `mock`, listening on `address`; an error where it cannot be bound.
+async fn mock_on(address: &str, routes: Vec<(&'static str, Reply)>) -> std::io::Result<Mock> {
+    let listener = TcpListener::bind(address).await?;
     let addr: SocketAddr = listener.local_addr().unwrap();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = seen.clone();
@@ -137,10 +145,10 @@ pub(crate) async fn mock(routes: Vec<(&'static str, Reply)>) -> Mock {
             });
         }
     });
-    Mock {
+    Ok(Mock {
         base: format!("http://{addr}"),
         seen,
-    }
+    })
 }
 
 pub(crate) fn reply(status: u16, body: Value) -> Reply {
@@ -221,6 +229,11 @@ fn request(provider: &str, model: &str) -> ChatRequest {
         messages: vec![user("Привет")],
         system: None,
     }
+}
+
+/// A delta handler that keeps nothing.
+fn ignore(_: String) -> Result<()> {
+    Ok(())
 }
 
 async fn collect(engine: &Arc<Engine>, request: ChatRequest) -> (String, Vec<ChatEvent>) {
@@ -324,6 +337,26 @@ fn sse_parser_holds_at_most_the_cap_for_one_event() {
     assert_eq!(parser.push(wire.as_bytes()).map(|e| e.len()), Ok(2000));
 }
 
+#[test]
+fn sse_cap_counts_the_event_name_and_counts_bytes_as_received() {
+    let two_thirds = sse::MAX_EVENT_BYTES * 2 / 3;
+    // The name and the data each fit, but not together.
+    let mut parser = sse::Parser::default();
+    let part = "x".repeat(two_thirds);
+    let wire = format!("event: {part}\ndata: {part}\n");
+    assert_eq!(parser.push(wire.as_bytes()), Err(Error::BadResponse));
+    // A repeated name replaces the last one, so it is counted once.
+    let mut parser = sse::Parser::default();
+    let wire = "event: ping\n".repeat(sse::MAX_EVENT_BYTES);
+    assert_eq!(parser.push(wire.as_bytes()), Ok(vec![]));
+    // Invalid UTF-8 triples in size once decoded; the budget counts the bytes that arrived.
+    let mut parser = sse::Parser::default();
+    let mut wire = b"data: ".to_vec();
+    wire.resize(two_thirds, 0xFF);
+    wire.extend_from_slice(b"\ndata: more\n\n");
+    assert_eq!(parser.push(&wire).map(|e| e.len()), Ok(1));
+}
+
 // ---- registry and keys --------------------------------------------------------------------
 
 #[test]
@@ -386,11 +419,123 @@ fn base_urls_are_validated() {
 }
 
 #[test]
+fn base_urls_that_only_look_local_are_refused() {
+    let ollama = registry::find("ollama").unwrap();
+    for bad in [
+        "http://[localhost]:11434",
+        "http://[127.0.0.1]",
+        "http://127.0.0.1@evil.com",
+        "http://localhost.evil.com",
+        "http://localhost.:11434",
+        "http://0.0.0.0:11434",
+        "http://2130706433",
+        "http://0x7f.1",
+        "http://[::ffff:127.0.0.1]",
+        "http://127.1",
+        "http://127.0.0.1.",
+        "http://[0:0:0:0:0:0:0:1]",
+        "http://LOCALHOST",
+        "HTTP://localhost",
+        "http://%6cocalhost",
+        "http://@localhost",
+        "http://localhost@localhost",
+        "http://localhost\\@evil.com",
+        "http:\\\\localhost",
+        "http:///localhost",
+        "http://localhost?",
+        "http://localhost#",
+        "http://local\thost",
+    ] {
+        assert_eq!(registry::validate_base_url(ollama, bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn base_urls_take_any_loopback_ipv4_and_at_most_512_bytes() {
+    let ollama = registry::find("ollama").unwrap();
+    let ok = |u: &str| registry::validate_base_url(ollama, u);
+    assert!(ok("http://127.0.0.2:11434/v1").is_some());
+    assert!(ok("http://127.0.0.1:80").is_some());
+    let longest = format!("http://localhost/{}", "a".repeat(495));
+    assert_eq!(longest.len(), 512);
+    assert!(ok(&longest).is_some());
+    assert!(ok(&format!("{longest}a")).is_none());
+}
+
+#[test]
 fn cloud_providers_take_no_base_url_override_at_all() {
     for p in registry::PROVIDERS.iter().filter(|p| p.kind != Kind::Local) {
         for url in [p.base_url, "https://example.com/v1", "http://localhost:1"] {
             assert_eq!(registry::validate_base_url(p, url), None, "{} {url}", p.id);
         }
+    }
+}
+
+#[test]
+fn every_cloud_provider_address_is_https() {
+    for p in registry::PROVIDERS.iter().filter(|p| p.kind != Kind::Local) {
+        assert!(p.base_url.starts_with("https://"), "{}", p.id);
+    }
+}
+
+#[test]
+fn a_stored_override_is_checked_again_where_it_is_used() {
+    let fx = fixture();
+    let engine = fx.engine(&[]);
+    // Straight into memory, past the checks on setting and loading.
+    engine
+        .update(|s| {
+            for (id, url) in [
+                ("openai", "https://evil.example/v1"),
+                ("anthropic", "http://localhost:8080"),
+                ("ollama", "http://evil.example:11434"),
+            ] {
+                s.base_urls.insert(id.into(), url.into());
+            }
+        })
+        .unwrap();
+    for p in &registry::PROVIDERS {
+        assert_eq!(engine.base_url(p), p.base_url, "{}", p.id);
+    }
+}
+
+#[tokio::test]
+async fn the_cloud_client_refuses_plain_http() {
+    let server = mock(vec![("/models", reply(200, json!({})))]).await;
+    let fx = fixture();
+    let engine = Engine::new(fx.dir.clone(), fx.keys.clone());
+    let sent = engine
+        .cloud
+        .get(format!("{}/models", server.base))
+        .send()
+        .await;
+    assert!(sent.is_err_and(|e| e.is_builder()));
+    assert!(server.seen.lock().unwrap().is_empty());
+}
+
+async fn answers_on_localhost(client: &Client, port: u16) -> bool {
+    let url = format!("http://localhost:{port}/models");
+    let sent = client.get(url).send().await;
+    sent.is_ok_and(|r| r.status().is_success())
+}
+
+#[tokio::test]
+async fn the_local_client_sends_localhost_to_this_computer() {
+    let fx = fixture();
+    let engine = Engine::new(fx.dir.clone(), fx.keys.clone());
+    let routes = vec![("/models", reply(200, json!({})))];
+    // The pinned addresses have port 0, so the URL's port is the one used.
+    let v4 = mock(routes.clone()).await;
+    assert!(answers_on_localhost(&engine.local, v4.port()).await);
+    // IPv4 comes first, even where the system resolver would put `::1` first.
+    if let Ok(v6) = mock_on(&format!("[::1]:{}", v4.port()), routes.clone()).await {
+        assert!(answers_on_localhost(&engine.local, v4.port()).await);
+        assert!(v6.seen.lock().unwrap().is_empty());
+    }
+    // A server on `::1` alone is reached too (skipped where there is no IPv6).
+    if let Ok(v6) = mock_on("[::1]:0", routes).await {
+        assert!(answers_on_localhost(&engine.local, v6.port()).await);
+        assert_eq!(v6.seen.lock().unwrap().len(), 1);
     }
 }
 
@@ -640,7 +785,10 @@ async fn openai_stream_assembles_cyrillic_split_across_chunks() {
         openai,
         &chat("gpt-4o"),
         TIMEOUTS,
-        |t| out += &t,
+        |t| {
+            out += &t;
+            Ok(())
+        },
     )
     .await
     .unwrap();
@@ -682,7 +830,7 @@ async fn openai_stream_errors_and_truncation() {
                 gemini,
                 &chat("m"),
                 TIMEOUTS,
-                drop,
+                ignore,
             )
             .await
         }
@@ -727,7 +875,10 @@ async fn stalled_stream_times_out() {
             idle: Duration::from_millis(200),
             ..TIMEOUTS
         },
-        |t| out += &t,
+        |t| {
+            out += &t;
+            Ok(())
+        },
     )
     .await;
     assert_eq!(result.map(drop), Err(Error::Timeout));
@@ -758,9 +909,9 @@ async fn a_server_that_never_sends_headers_times_out() {
     let client = http::client(false);
     let ep = endpoint(&client, &base, None);
     let ollama = registry::find("ollama").unwrap();
-    let result = openai::stream_chat(&ep, ollama, &chat("m"), QUICK_HEADERS, drop).await;
+    let result = openai::stream_chat(&ep, ollama, &chat("m"), QUICK_HEADERS, ignore).await;
     assert_eq!(result.map(drop), Err(Error::Timeout));
-    let result = anthropic::stream_chat(&ep, &chat("m"), QUICK_HEADERS, drop).await;
+    let result = anthropic::stream_chat(&ep, &chat("m"), QUICK_HEADERS, ignore).await;
     assert_eq!(result.map(drop), Err(Error::Timeout));
 }
 
@@ -807,7 +958,10 @@ async fn a_last_event_without_its_blank_line_still_counts() {
             ollama,
             &chat("m"),
             TIMEOUTS,
-            |t| out += &t,
+            |t| {
+                out += &t;
+                Ok(())
+            },
         )
         .await;
         assert_eq!(result.map(|_| out.as_str()), expected, "{wire}");
@@ -815,7 +969,7 @@ async fn a_last_event_without_its_blank_line_still_counts() {
     let wire = anthropic_wire(&["ok"], "end_turn");
     let server = mock(vec![("/v1/messages", sse(wire.trim_end()))]).await;
     let ep = endpoint(&client, &server.base, Some(KEY));
-    let finish = anthropic::stream_chat(&ep, &chat("claude-haiku-5-5"), TIMEOUTS, drop).await;
+    let finish = anthropic::stream_chat(&ep, &chat("claude-haiku-5-5"), TIMEOUTS, ignore).await;
     assert_eq!(finish.unwrap().stop_reason, StopReason::EndTurn);
 }
 
@@ -904,7 +1058,10 @@ async fn anthropic_stream_assembles_text_usage_and_stop_reason() {
         &endpoint(&client, &server.base, Some(KEY)),
         &chat("claude-haiku-5-5"),
         TIMEOUTS,
-        |t| out += &t,
+        |t| {
+            out += &t;
+            Ok(())
+        },
     )
     .await
     .unwrap();
@@ -947,7 +1104,7 @@ async fn anthropic_fallbacks_are_requested_for_opus_sonnet_and_fable_only() {
             &endpoint(&client, &server.base, Some(KEY)),
             &chat(model),
             TIMEOUTS,
-            drop,
+            ignore,
         )
         .await
         .unwrap();
@@ -975,7 +1132,7 @@ async fn anthropic_refusal_is_a_typed_outcome_and_errors_map() {
         &endpoint(&client, &refused.base, Some(KEY)),
         &chat("claude-opus-5-5"),
         TIMEOUTS,
-        drop,
+        ignore,
     )
     .await
     .unwrap();
@@ -987,7 +1144,7 @@ async fn anthropic_refusal_is_a_typed_outcome_and_errors_map() {
         &endpoint(&client, &server.base, Some(KEY)),
         &chat("claude-opus-5-5"),
         TIMEOUTS,
-        drop,
+        ignore,
     )
     .await;
     assert_eq!(result.map(drop), Err(Error::ProviderUnavailable));
@@ -1004,7 +1161,7 @@ async fn anthropic_refusal_is_a_typed_outcome_and_errors_map() {
         &endpoint(&client, &unauthorised.base, Some(KEY)),
         &chat("claude-opus-5-5"),
         TIMEOUTS,
-        drop,
+        ignore,
     )
     .await;
     assert_eq!(result.map(drop), Err(Error::InvalidKey));
@@ -1018,10 +1175,63 @@ async fn anthropic_refusal_is_a_typed_outcome_and_errors_map() {
         &endpoint(&client, &cut.base, Some(KEY)),
         &chat("claude-opus-5-5"),
         TIMEOUTS,
-        drop,
+        ignore,
     )
     .await;
     assert_eq!(result.map(drop), Err(Error::BadResponse));
+}
+
+// ---- size limits ----------------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_model_list_over_the_limit_is_refused_by_both_adapters() {
+    let client = http::client(false);
+    let openai = registry::find("openai").unwrap();
+    for (padding, expected) in [
+        (http::MAX_LIST_BYTES - 100, Ok(1)),
+        (http::MAX_LIST_BYTES, Err(Error::BadResponse)),
+    ] {
+        let list = json!({"data": [{"id": "gpt-x", "name": "x".repeat(padding)}]});
+        let server = mock(vec![
+            ("/models", reply(200, list.clone())),
+            ("/v1/models", reply(200, list)),
+        ])
+        .await;
+        let ep = endpoint(&client, &server.base, None);
+        let listed = openai::list_models(&ep, openai).await;
+        assert_eq!(listed.map(|m| m.len()), expected, "{padding}");
+        let listed = anthropic::list_models(&ep).await;
+        assert_eq!(listed.map(|m| m.len()), expected, "{padding}");
+    }
+}
+
+#[tokio::test]
+async fn complete_collects_at_most_the_answer_limit() {
+    let full = openai_chunk(&"a".repeat(1024)).repeat(MAX_ANSWER_BYTES / 1024);
+    let one_more = openai_chunk("b");
+    let stop = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n";
+    for (wire, expected) in [
+        (format!("{full}data: [DONE]\n\n"), Ok(MAX_ANSWER_BYTES)),
+        (
+            format!("{full}{one_more}data: [DONE]\n\n"),
+            Err(Error::BadResponse),
+        ),
+        // Over the limit in a last event without its blank line, after the finish reason.
+        (
+            format!("{full}{stop}{}", one_more.trim_end()),
+            Err(Error::BadResponse),
+        ),
+    ] {
+        let server = mock(vec![("/chat/completions", sse(&wire))]).await;
+        let fx = fixture();
+        let engine = Arc::new(fx.engine(&[("ollama", &server.base)]));
+        let mut shown = 0;
+        let result = engine
+            .complete_streaming(request("ollama", "m"), "r1", |d: &str| shown += d.len())
+            .await;
+        assert_eq!(result.map(|done| done.text.len()), expected);
+        assert_eq!(shown, MAX_ANSWER_BYTES);
+    }
 }
 
 // ---- turn order ---------------------------------------------------------------------------
@@ -1037,7 +1247,8 @@ fn normalising_joins_neighbours_and_drops_leading_assistant_turns() {
         turn(Assistant, "a"),
         turn(Assistant, "b"),
         turn(User, "last"),
-    ]);
+    ])
+    .unwrap();
     let turns: Vec<_> = turns.iter().map(|m| (m.role, m.content.as_str())).collect();
     assert_eq!(
         turns,
@@ -1073,13 +1284,59 @@ fn normalised_turns_alternate_from_the_user_and_are_never_empty() {
                 })
                 .collect();
             input.push(user("last"));
-            let out = normalise(input.clone());
+            let out = normalise(input.clone()).unwrap();
             assert_eq!(out.first().map(|m| m.role), Some(Role::User), "{input:?}");
             assert!(out.windows(2).all(|w| w[0].role != w[1].role), "{input:?}");
             // Only the leading assistant turns are lost, and the order is kept.
             let first_user = input.iter().position(|m| m.role == Role::User).unwrap();
             assert_eq!(text(&out), text(&input[first_user..]), "{input:?}");
         }
+    }
+}
+
+#[test]
+fn normalising_drops_blank_turns_before_joining_and_refuses_nothing_left() {
+    use Role::{Assistant, User};
+    let turns = normalise(vec![
+        turn(User, "  "),
+        turn(Assistant, "greeting"),
+        turn(User, "q"),
+        turn(Assistant, "\n\t"),
+        turn(User, "more"),
+        turn(Assistant, ""),
+        turn(User, "last"),
+    ])
+    .unwrap();
+    let turns: Vec<_> = turns.iter().map(|m| (m.role, m.content.as_str())).collect();
+    assert_eq!(turns, [(User, "q\n\nmore\n\nlast")]);
+    for nothing in [
+        vec![],
+        vec![turn(User, " \n")],
+        vec![
+            turn(User, ""),
+            turn(Assistant, "greeting"),
+            turn(User, "\u{3000}"),
+        ],
+    ] {
+        let result = normalise(nothing).map(|turns| turns.len());
+        assert_eq!(result, Err(Error::InvalidInput));
+    }
+}
+
+#[tokio::test]
+async fn a_conversation_that_ends_on_the_assistant_once_blank_turns_go_is_invalid() {
+    let fx = fixture();
+    let engine = Arc::new(fx.engine(&[]));
+    for messages in [
+        vec![user(" ")],
+        vec![user("q"), turn(Role::Assistant, "a"), user("\n")],
+    ] {
+        let chat_request = ChatRequest {
+            messages,
+            ..request("ollama", "m")
+        };
+        let result = engine.complete(chat_request, "r1").await;
+        assert_eq!(result.map(drop), Err(Error::InvalidInput));
     }
 }
 
@@ -1592,4 +1849,57 @@ fn chat_frees_its_request_id_when_its_task_never_runs() {
     // Shutting the runtime down drops the task unpolled.
     drop(runtime);
     assert!(engine.inflight.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_late_drop_leaves_a_newer_request_with_the_same_id_cancellable() {
+    let fx = fixture();
+    let engine = Arc::new(fx.engine(&[]));
+    let (old, _) = engine.register("r1").unwrap();
+    engine.cancel("r1");
+    let (_new, mut cancelled) = engine.register("r1").unwrap();
+    drop(old);
+    assert!(engine.inflight.lock().unwrap().contains_key("r1"));
+    engine.cancel("r1");
+    assert_eq!(cancelled.try_recv(), Ok(()));
+}
+
+/// A keychain that answers only once the test lets it.
+struct SlowKeys(Mutex<std::sync::mpsc::Receiver<()>>);
+
+impl KeyStore for SlowKeys {
+    fn get(&self, _: &str) -> Result<Option<String>> {
+        // The limit only keeps a failing test from hanging.
+        let _ = crate::sync::lock(&self.0).recv_timeout(Duration::from_secs(5));
+        Ok(Some(KEY.to_owned()))
+    }
+    fn set(&self, _: &str, _: &str) -> Result<()> {
+        Ok(())
+    }
+    fn delete(&self, _: &str) -> Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_cancel_during_the_key_lookup_stops_the_request_before_it_is_sent() {
+    let server = mock(vec![("/chat/completions", sse("data: [DONE]\n\n"))]).await;
+    let fx = fixture();
+    let (release, gate) = std::sync::mpsc::channel();
+    let mut engine = Engine::new(fx.dir.clone(), Arc::new(SlowKeys(Mutex::new(gate))));
+    engine.cloud = http::client(false);
+    engine
+        .base_overrides
+        .insert("openai".into(), server.base.clone());
+    let engine = Arc::new(engine);
+    let task = {
+        let engine = engine.clone();
+        tokio::spawn(async move { engine.complete(request("openai", "m"), "r1").await })
+    };
+    wait_inflight(&engine).await;
+    engine.cancel("r1");
+    release.send(()).unwrap();
+    let done = task.await.unwrap().unwrap();
+    assert_eq!(done.stop_reason, StopReason::Cancelled);
+    assert!(server.seen.lock().unwrap().is_empty());
 }

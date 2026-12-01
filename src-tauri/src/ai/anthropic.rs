@@ -39,10 +39,7 @@ pub async fn list_models(ep: &Endpoint<'_>) -> Result<Vec<ModelInfo>> {
         .send()
         .await
         .map_err(|e| http::transport_error(&e))?;
-    let body = http::check(response)?
-        .bytes()
-        .await
-        .map_err(|e| http::transport_error(&e))?;
+    let body = http::read_list(http::check(response)?).await?;
     let list: List = serde_json::from_slice(&body).map_err(|_| Error::BadResponse)?;
     let mut models: Vec<ModelInfo> = list
         .data
@@ -115,7 +112,7 @@ pub async fn stream_chat(
     ep: &Endpoint<'_>,
     chat: &ResolvedChat,
     timeouts: Timeouts,
-    mut delta: impl FnMut(String),
+    mut delta: impl FnMut(String) -> Result<()>,
 ) -> Result<Finish> {
     let mut request = headers(
         http::post_json(ep.client, &format!("{}/v1/messages", ep.base), &body(chat)),
@@ -134,7 +131,7 @@ pub async fn stream_chat(
         match value["type"].as_str() {
             Some("content_block_delta") => {
                 if let Some(text) = value["delta"]["text"].as_str().filter(|t| !t.is_empty()) {
-                    delta(text.to_owned());
+                    delta(text.to_owned())?;
                 }
             }
             Some("message_start") => {

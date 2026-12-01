@@ -3,12 +3,12 @@
 Rust core in `src-tauri/src/ai/`. Frontend: `src/lib/api/ai.ts`, `src/store/ai.ts`, Settings › AI models.
 
 ## Registry (`registry.rs`)
-Static table: `id`, name, `kind` (`api_key` | `local`), `protocol` (`openai_compatible` | `anthropic`), default base URL, key page URL, `key_required`. Ids: `openai`, `anthropic`, `gemini` (Google's OpenAI-compatible endpoint), `xai`, `deepseek`, `openrouter`, `ollama`, `lmstudio`. YandexGPT and GigaChat come later. Only local providers have an editable base URL: `http(s)` to `localhost`, `127.0.0.1` or `::1`, a port from 1 to 65535 if any, no credentials, query or fragment. The same rules apply when `ai.json` is loaded: any other entry, including every one for a cloud provider, is dropped, so editing the file cannot send an API key to another host. The log line names at most the provider, never the URL.
+Static table: `id`, name, `kind` (`api_key` | `local`), `protocol` (`openai_compatible` | `anthropic`), default base URL, key page URL, `key_required`. Ids: `openai`, `anthropic`, `gemini` (Google's OpenAI-compatible endpoint), `xai`, `deepseek`, `openrouter`, `ollama`, `lmstudio`. YandexGPT and GigaChat come later. Only local providers have an editable base URL: `http(s)` to `localhost`, an address in `127.0.0.0/8` or `[::1]`, written plainly (`2130706433`, `0x7f.1` or `localhost.` are refused), a port from 1 to 65535 if any, no credentials, query or fragment, at most 512 bytes. The same rules apply when `ai.json` is loaded and whenever a stored address is used: any other entry, including every one for a cloud provider, is dropped on load and never used, so editing the file cannot send an API key to another host. The log line names at most the provider, never the URL.
 
 ## Adapters
 - `openai.rs`: `GET {base}/models` (chat-capable filter, `models/` prefix stripped for Gemini) and `POST {base}/chat/completions` with `stream: true`. Parses `data:` lines, `[DONE]`, delta text and usage.
 - `anthropic.rs`: raw HTTP, `x-api-key` and `anthropic-version: 2026-10-21`, `max_tokens` 16000, no sampling parameters, no prefill. Opus 5.5, Sonnet 5.5 and Fable 5.2 send `fallbacks: "default"` with `anthropic-beta: server-side-fallback-2026-07-01`. `stop_reason: refusal` becomes the `refused` stop reason. Recommended models are pinned first.
-- `sse.rs` splits on raw bytes, so multi-byte characters cut by a network chunk survive. `http.rs`: connect timeout 15 s, no redirects, local servers bypass the system proxy. A chat waits up to 10 minutes for the response headers, then up to 5 minutes between stream chunks (the wait for the first included), and fails with `timeout`; the limits are generous for local models on a CPU. Model lists and connection tests have a 30 s limit for the whole request.
+- `sse.rs` splits on raw bytes, so multi-byte characters cut by a network chunk survive. `http.rs`: connect timeout 15 s, no redirects. The cloud client, which carries the keys, is https only; the local one bypasses the system proxy and sends `localhost` to `127.0.0.1` or `::1` itself. A chat waits up to 10 minutes for the response headers, then up to 5 minutes between stream chunks (the wait for the first included), and fails with `timeout`; the limits are generous for local models on a CPU. Model lists and connection tests have a 30 s limit for the whole request, and a list over 4 MiB is a `bad_response`.
 
 ## Keys and settings
 Keys live in the OS keychain (`keyring`, service `kz.amber.app`, user = provider id) behind the `KeyStore` trait; tests use an in-memory store. No file fallback: an unreadable keychain is `keychain_unavailable`. Keys never reach JS, files, logs or command results. `ai.json` in the app config dir (atomic write) holds only enabled providers, local base URLs and the default `{provider, model}`.
@@ -23,11 +23,11 @@ Keys live in the OS keychain (`keyring`, service `kz.amber.app`, user = provider
 | `test_provider({provider})` | `{models}`. A working local server becomes `enabled`. |
 | `list_models({provider})` | Live `{id, name, recommended}[]`. |
 | `set_default_model` / `get_default_model` | Selection `{provider, model}`. |
-| `chat_stream({request}, onEvent)` | Request id. The last message must be from the user. |
+| `chat_stream({request}, onEvent)` | Request id. Blank messages are dropped and neighbours with one role joined; the last message left must be from the user. |
 | `cancel_chat({requestId})` | Ends the stream with `done` / `cancelled`. |
 
 ## Streaming events
-`{type:"delta", text}`, `{type:"done", usage?, stop_reason}` and `{type:"error", error}`. Stop reasons: `end_turn`, `max_tokens`, `refused`, `cancelled`, `other`. Errors before the first byte reject the command; later ones arrive as events.
+`{type:"delta", text}`, `{type:"done", usage?, stop_reason}` and `{type:"error", error}`. Stop reasons: `end_turn`, `max_tokens`, `refused`, `cancelled`, `other`. Errors before the first byte reject the command; later ones arrive as events. Features that collect a whole answer (`Engine::complete`) fail with `bad_response` past 2 MiB of text.
 
 ## Error codes
 `unknown_provider`, `invalid_input`, `invalid_key_format`, `invalid_url`, `keychain_unavailable`, `missing_key`, `no_model`, `invalid_key` (401/403), `billing` (402), `model_not_found` (404), `rate_limited` (429), `provider_unavailable` (5xx), `bad_request`, `bad_response`, `offline`, `timeout`, `io`. Each has a `settings.ai.error.<code>` string in en, ru and kk.

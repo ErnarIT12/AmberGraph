@@ -1,11 +1,16 @@
 use super::{sse, Error, Result};
 use futures_util::StreamExt;
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
-use std::time::Duration;
+use std::{
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    time::Duration,
+};
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Whole-request limit for short calls (model lists, connection tests).
 pub const SHORT_TIMEOUT: Duration = Duration::from_secs(30);
+/// The most `list_models` reads; a longer body is not a real model list.
+pub const MAX_LIST_BYTES: usize = 4 * 1024 * 1024;
 
 /// How long a chat may wait for the server before it fails with `timeout`.
 #[derive(Clone, Copy, Debug)]
@@ -26,15 +31,24 @@ pub const CHAT_TIMEOUTS: Timeouts = Timeouts {
     idle: Duration::from_secs(5 * 60),
 };
 
-/// Redirects are off so a key header can never follow a redirect to another host.
-pub fn client(use_proxy: bool) -> Client {
+/// Where the local client sends `localhost`, whatever the system resolver or hosts file says.
+/// Port 0 keeps the URL's port, or the scheme's default.
+const LOOPBACK: [SocketAddr; 2] = [
+    SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+    SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), 0),
+];
+
+/// The client for cloud providers (`cloud`: system proxy, https only, as it carries API keys)
+/// or for local servers (no proxy, `localhost` pinned to this computer). Redirects are off so
+/// a key header can never follow a redirect to another host.
+pub fn client(cloud: bool) -> Client {
     let builder = Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .redirect(reqwest::redirect::Policy::none());
-    let builder = if use_proxy {
-        builder
+    let builder = if cloud {
+        builder.https_only(true)
     } else {
-        builder.no_proxy()
+        builder.no_proxy().resolve_to_addrs("localhost", &LOOPBACK)
     };
     builder.build().expect("static HTTP client configuration")
 }
@@ -76,6 +90,20 @@ pub fn check(response: Response) -> Result<Response> {
     } else {
         Err(status_error(status))
     }
+}
+
+/// Reads a model list's body, refusing one longer than `MAX_LIST_BYTES`.
+pub async fn read_list(response: Response) -> Result<Vec<u8>> {
+    let mut stream = response.bytes_stream();
+    let mut body = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|e| transport_error(&e))?;
+        if body.len() + chunk.len() > MAX_LIST_BYTES {
+            return Err(Error::BadResponse);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 /// Sends a chat request, waiting at most `timeout` for the response headers, and checks the

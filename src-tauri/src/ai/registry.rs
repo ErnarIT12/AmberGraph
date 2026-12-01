@@ -1,4 +1,6 @@
+use reqwest::Url;
 use serde::Serialize;
+use std::net::Ipv4Addr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -131,45 +133,47 @@ pub fn anthropic_wants_fallbacks(model: &str) -> bool {
         .any(|m| model.starts_with(m))
 }
 
-/// The rules for a base URL override, applied when it is set and again when `ai.json` is loaded.
-/// Returns the URL to store, without surrounding spaces or trailing slashes.
+const MAX_BASE_URL_BYTES: usize = 512;
+
+/// The rules for a base URL override, applied when it is set, when `ai.json` is loaded and
+/// when it is used. Returns the URL to store, without surrounding spaces or trailing slashes.
 /// - Cloud providers take none: they are only reached at their address above, so an edited
 ///   file cannot send their API keys elsewhere.
-/// - Local providers take `http` or `https` on this computer (`localhost`, `127.0.0.1` or
-///   `[::1]`), a port from 1 to 65535 if any, and no credentials, query or fragment.
+/// - Local providers take `http` or `https` on this computer (`localhost`, `127.0.0.0/8` or
+///   `[::1]`, spelled plainly), a port from 1 to 65535 if any, no credentials, query or
+///   fragment, and at most 512 bytes.
 pub fn validate_base_url(provider: &Provider, raw: &str) -> Option<String> {
     if provider.kind != Kind::Local {
         return None;
     }
     let url = raw.trim().trim_end_matches('/');
-    let (scheme, rest) = url.split_once("://")?;
-    if !matches!(scheme, "http" | "https")
-        || url.chars().any(|c| c.is_whitespace() || c.is_control())
+    // The URL parser would silently drop tabs and newlines.
+    if url.len() > MAX_BASE_URL_BYTES || url.contains(|c: char| c.is_whitespace() || c.is_control())
     {
         return None;
     }
-    let authority = rest.split(['/', '?', '#']).next()?;
-    if authority.is_empty() || authority.contains('@') || rest.contains(['?', '#']) {
+    let parsed = Url::parse(url).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
         return None;
     }
-    let host = match authority.strip_prefix('[') {
-        Some(v6) => {
-            let (host, tail) = v6.split_once(']')?;
-            if !(tail.is_empty() || tail.strip_prefix(':').is_some_and(valid_port)) {
-                return None;
-            }
-            host
-        }
-        None => match authority.split_once(':') {
-            Some((host, port)) if valid_port(port) => host,
-            Some(_) => return None,
-            None => authority,
-        },
-    };
-    if !matches!(host, "localhost" | "127.0.0.1" | "::1") {
-        return None;
-    }
-    Some(url.to_owned())
+    let host = parsed.host_str()?;
+    let loopback = matches!(host, "localhost" | "[::1]")
+        || host.parse::<Ipv4Addr>().is_ok_and(|ip| ip.is_loopback());
+    // The parser also reads `2130706433`, `0x7f.1` or `LOCALHOST` as this computer, so the host
+    // must be written as the parser prints it, followed by nothing but a port and a path.
+    let after_host = url
+        .strip_prefix(parsed.scheme())?
+        .strip_prefix("://")?
+        .strip_prefix(host)?
+        .split('/')
+        .next()?;
+    let port_ok = after_host.is_empty() || after_host.strip_prefix(':').is_some_and(valid_port);
+    (loopback && port_ok).then(|| url.to_owned())
 }
 
 /// Digits only (`parse` alone would take a `+`), from 1 to 65535.
