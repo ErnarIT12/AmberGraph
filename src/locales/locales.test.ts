@@ -13,13 +13,17 @@ function flatten(obj: Messages, prefix = ''): [string, string][] {
   );
 }
 
-function placeholders(message: string): Set<string> {
-  // i18next allows a formatter after the name, as in {{count, number}}.
-  return new Set(
-    Array.from(message.matchAll(/{{\s*-?\s*([^,{}]+?)(?:,[^{}]*)?\s*}}/g), (match) =>
-      match[1].trim(),
-    ),
-  );
+// A name, optionally with a formatter, as in {{count, number}}.
+const PLACEHOLDER = /{{\s*-?\s*([^\s,{}][^,{}]*?)\s*(?:,\s*([^{}]*?))?\s*}}/g;
+
+/** Maps each placeholder name to its sorted, normalised spellings, formatter included. */
+function placeholders(message: string): Map<string, string[]> {
+  const found = new Map<string, Set<string>>();
+  for (const [, name, format] of message.matchAll(PLACEHOLDER)) {
+    const spelling = format === undefined ? name : `${name}, ${format}`;
+    found.set(name, (found.get(name) ?? new Set()).add(spelling));
+  }
+  return new Map([...found].map(([name, spellings]) => [name, [...spellings].sort()]));
 }
 
 const english = new Map(flatten(en));
@@ -45,21 +49,37 @@ describe('locales', () => {
     expect(ordinaryKeys(messages)).toEqual(ordinaryKeys(english));
   });
 
-  it.each(locales)('$name defines all required plural forms', ({ messages, forms }) => {
+  it.each(locales)('$name defines exactly its plural forms', ({ messages, forms }) => {
     for (const family of pluralFamilies) {
-      for (const form of forms) {
-        const key = `${family}_${form}`;
-        expect(messages.has(key), key).toBe(true);
-      }
+      const actual = [...messages.keys()].filter(
+        (key) => PLURAL_SUFFIX.test(key) && key.replace(PLURAL_SUFFIX, '') === family,
+      );
+      // No dictionary uses _zero, so it counts as an extra form.
+      expect(actual.sort(), family).toEqual(forms.map((form) => `${family}_${form}`).sort());
     }
   });
 
-  it.each(translations)('$name uses the same placeholder names as en', ({ messages }) => {
+  it.each(locales)('$name has no stray braces', ({ messages }) => {
+    // No message needs a literal brace.
     for (const [key, message] of messages) {
-      // Locale-specific forms such as Russian _few correspond to English _other.
-      const reference = english.get(key) ?? english.get(key.replace(PLURAL_SUFFIX, '_other'));
+      expect(message.replace(PLACEHOLDER, ''), key).not.toMatch(/[{}]/);
+    }
+  });
+
+  it.each(locales)('$name uses the same placeholders as en', ({ name, messages }) => {
+    for (const [key, message] of messages) {
+      const plural = PLURAL_SUFFIX.test(key);
+      // Every plural form is checked against en _other, which shows all the family's values.
+      const reference = english.get(plural ? key.replace(PLURAL_SUFFIX, '_other') : key);
       assert.isDefined(reference, key);
-      expect(placeholders(message), key).toEqual(placeholders(reference));
+      const expected = placeholders(reference);
+      const actual = placeholders(message);
+      // en and kk use _one only for exactly 1, so it may spell the number out.
+      // ru also uses _one for 21, 31, …, so it has to keep {{count}}.
+      if (plural && key.endsWith('_one') && name !== 'ru' && !actual.has('count')) {
+        expected.delete('count');
+      }
+      expect(actual, key).toEqual(expected);
     }
   });
 });
