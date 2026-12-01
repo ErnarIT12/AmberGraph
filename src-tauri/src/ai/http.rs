@@ -1,13 +1,30 @@
 use super::{sse, Error, Result};
 use futures_util::StreamExt;
-use reqwest::{Client, Response, StatusCode};
+use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use std::time::Duration;
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-/// A stream is cut when no bytes arrive for this long.
-pub const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 /// Whole-request limit for short calls (model lists, connection tests).
 pub const SHORT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long a chat may wait for the server before it fails with `timeout`.
+#[derive(Clone, Copy, Debug)]
+pub struct Timeouts {
+    /// For the response headers.
+    pub headers: Duration,
+    /// Between two chunks of the stream, the wait for the first one included.
+    pub idle: Duration,
+}
+
+/// Generous, so that a local model on a CPU is not cut off. Before the headers a server may load
+/// gigabytes of weights and read the whole prompt, so they get ten minutes, which is also what
+/// the OpenAI and Anthropic SDKs allow. A server that sends the headers first does that work
+/// inside the stream, so a silence there may last five minutes; once tokens flow, even a slow
+/// CPU sends one every few seconds.
+pub const CHAT_TIMEOUTS: Timeouts = Timeouts {
+    headers: Duration::from_secs(10 * 60),
+    idle: Duration::from_secs(5 * 60),
+};
 
 /// Redirects are off so a key header can never follow a redirect to another host.
 pub fn client(use_proxy: bool) -> Client {
@@ -61,6 +78,16 @@ pub fn check(response: Response) -> Result<Response> {
     }
 }
 
+/// Sends a chat request, waiting at most `timeout` for the response headers, and checks the
+/// status. `for_each_event` reads the body.
+pub async fn send(request: RequestBuilder, timeout: Duration) -> Result<Response> {
+    let response = tokio::time::timeout(timeout, request.send())
+        .await
+        .map_err(|_| Error::Timeout)?
+        .map_err(|e| transport_error(&e))?;
+    check(response)
+}
+
 pub enum Flow {
     Continue,
     Stop,
@@ -78,14 +105,20 @@ pub async fn for_each_event(
     loop {
         let chunk = match tokio::time::timeout(idle, stream.next()).await {
             Err(_) => return Err(Error::Timeout),
-            Ok(None) => return Ok(()),
+            Ok(None) => break,
             Ok(Some(Err(e))) => return Err(transport_error(&e)),
             Ok(Some(Ok(chunk))) => chunk,
         };
-        for event in parser.push(&chunk) {
+        for event in parser.push(&chunk)? {
             if matches!(on_event(event)?, Flow::Stop) {
                 return Ok(());
             }
         }
+    }
+    // A last event without its blank line still counts. If it does not even parse, it was cut
+    // off, and the caller's completeness check decides, as for a stream cut between events.
+    match parser.finish().map(on_event) {
+        Some(Err(error)) if error != Error::BadResponse => Err(error),
+        _ => Ok(()),
     }
 }

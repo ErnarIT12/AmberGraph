@@ -1,3 +1,9 @@
+use super::{Error, Result};
+
+/// The most held for one event: the unfinished line plus the `data:` collected so far. A stream
+/// that needs more is broken, and buffering it would grow without limit.
+pub const MAX_EVENT_BYTES: usize = 1024 * 1024;
+
 /// One server-sent event: the optional `event:` name and the joined `data:` lines.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Event {
@@ -9,41 +15,59 @@ pub struct Event {
 /// chunk is only decoded once its whole line has arrived.
 #[derive(Default)]
 pub struct Parser {
-    buf: Vec<u8>,
+    line: Vec<u8>,
     name: Option<String>,
-    data: Vec<String>,
+    /// The `data:` lines of the pending event, each followed by a newline.
+    data: String,
 }
 
 impl Parser {
-    pub fn push(&mut self, chunk: &[u8]) -> Vec<Event> {
-        self.buf.extend_from_slice(chunk);
+    /// The events `chunk` completes, or `BadResponse` once one passes `MAX_EVENT_BYTES`.
+    pub fn push(&mut self, chunk: &[u8]) -> Result<Vec<Event>> {
         let mut events = Vec::new();
-        while let Some(end) = self.buf.iter().position(|&b| b == b'\n') {
-            let mut line: Vec<u8> = self.buf.drain(..=end).collect();
-            line.pop();
-            if line.last() == Some(&b'\r') {
-                line.pop();
+        for piece in chunk.split_inclusive(|&b| b == b'\n') {
+            let bytes = piece.strip_suffix(b"\n").unwrap_or(piece);
+            if self.line.len() + self.data.len() + bytes.len() > MAX_EVENT_BYTES {
+                return Err(Error::BadResponse);
             }
-            self.line(&String::from_utf8_lossy(&line), &mut events);
+            self.line.extend_from_slice(bytes);
+            if bytes.len() < piece.len() {
+                events.extend(self.end_line());
+            }
         }
-        events
+        Ok(events)
     }
 
-    fn line(&mut self, line: &str, events: &mut Vec<Event>) {
+    /// The event still pending when the stream ends: some servers leave out the final blank
+    /// line, or even the last newline.
+    pub fn finish(mut self) -> Option<Event> {
+        self.end_line().or_else(|| self.dispatch())
+    }
+
+    /// Reads the line collected so far; a blank one ends the event.
+    fn end_line(&mut self) -> Option<Event> {
+        let mut line = std::mem::take(&mut self.line);
+        if line.last() == Some(&b'\r') {
+            line.pop();
+        }
         if line.is_empty() {
-            if !self.data.is_empty() {
-                events.push(Event {
-                    name: self.name.take(),
-                    data: self.data.join("\n"),
-                });
-            }
-            self.name = None;
-            self.data.clear();
-        } else if let Some(rest) = line.strip_prefix("data:") {
-            self.data
-                .push(rest.strip_prefix(' ').unwrap_or(rest).to_owned());
+            return self.dispatch();
+        }
+        let line = String::from_utf8_lossy(&line);
+        if let Some(rest) = line.strip_prefix("data:") {
+            self.data.push_str(rest.strip_prefix(' ').unwrap_or(rest));
+            self.data.push('\n');
         } else if let Some(rest) = line.strip_prefix("event:") {
             self.name = Some(rest.trim().to_owned());
         }
+        None
+    }
+
+    fn dispatch(&mut self) -> Option<Event> {
+        let name = self.name.take();
+        let mut data = std::mem::take(&mut self.data);
+        // Drops the last newline; without any `data:` line there is no event.
+        data.pop()?;
+        Some(Event { name, data })
     }
 }

@@ -131,8 +131,16 @@ pub fn anthropic_wants_fallbacks(model: &str) -> bool {
         .any(|m| model.starts_with(m))
 }
 
-/// A user-set base URL must be http(s) with a host; local kinds must point at this machine.
+/// The rules for a base URL override, applied when it is set and again when `ai.json` is loaded.
+/// Returns the URL to store, without surrounding spaces or trailing slashes.
+/// - Cloud providers take none: they are only reached at their address above, so an edited
+///   file cannot send their API keys elsewhere.
+/// - Local providers take `http` or `https` on this computer (`localhost`, `127.0.0.1` or
+///   `[::1]`), a port from 1 to 65535 if any, and no credentials, query or fragment.
 pub fn validate_base_url(provider: &Provider, raw: &str) -> Option<String> {
+    if provider.kind != Kind::Local {
+        return None;
+    }
     let url = raw.trim().trim_end_matches('/');
     let (scheme, rest) = url.split_once("://")?;
     if !matches!(scheme, "http" | "https")
@@ -158,15 +166,13 @@ pub fn validate_base_url(provider: &Provider, raw: &str) -> Option<String> {
             None => authority,
         },
     };
-    if host.is_empty() {
-        return None;
-    }
-    if provider.kind == Kind::Local && !matches!(host, "localhost" | "127.0.0.1" | "::1") {
+    if !matches!(host, "localhost" | "127.0.0.1" | "::1") {
         return None;
     }
     Some(url.to_owned())
 }
 
+/// Digits only (`parse` alone would take a `+`), from 1 to 65535.
 fn valid_port(port: &str) -> bool {
-    !port.is_empty() && port.len() <= 5 && port.bytes().all(|b| b.is_ascii_digit())
+    port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok_and(|n| n > 0)
 }

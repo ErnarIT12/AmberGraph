@@ -1,4 +1,4 @@
-use super::{Error, Result};
+use super::{registry, Error, Result};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io::Write, path::Path};
 use tempfile::NamedTempFile;
@@ -22,12 +22,30 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// A missing or damaged file means defaults; the user can reconnect providers.
+    /// A missing or damaged file means defaults; the user can reconnect providers. Base URLs
+    /// that `set_base_url` would refuse are dropped, so editing the file cannot redirect a
+    /// provider.
     pub fn load(dir: &Path) -> Self {
-        fs::read(dir.join(FILE))
+        let mut settings: Self = fs::read(dir.join(FILE))
             .ok()
             .and_then(|data| serde_json::from_slice(&data).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        settings.base_urls.retain(|id, url| {
+            let provider = registry::find(id);
+            match provider.and_then(|p| registry::validate_base_url(p, url)) {
+                Some(valid) => {
+                    *url = valid;
+                    true
+                }
+                None => {
+                    // The id comes from the file, so only a known one is named; never the URL.
+                    let name = provider.map_or("an unknown provider", |p| p.id);
+                    eprintln!("{FILE}: ignored the base URL for {name}: not allowed");
+                    false
+                }
+            }
+        });
+        settings
     }
 
     pub fn save(&self, dir: &Path) -> Result<()> {

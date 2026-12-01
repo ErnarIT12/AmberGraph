@@ -3,12 +3,12 @@
 Rust core in `src-tauri/src/ai/`. Frontend: `src/lib/api/ai.ts`, `src/store/ai.ts`, Settings › AI models.
 
 ## Registry (`registry.rs`)
-Static table: `id`, name, `kind` (`api_key` | `local`), `protocol` (`openai_compatible` | `anthropic`), default base URL, key page URL, `key_required`. Ids: `openai`, `anthropic`, `gemini` (Google's OpenAI-compatible endpoint), `xai`, `deepseek`, `openrouter`, `ollama`, `lmstudio`. YandexGPT and GigaChat come later. Only local providers have an editable base URL: `http(s)` and `localhost`, `127.0.0.1` or `::1`.
+Static table: `id`, name, `kind` (`api_key` | `local`), `protocol` (`openai_compatible` | `anthropic`), default base URL, key page URL, `key_required`. Ids: `openai`, `anthropic`, `gemini` (Google's OpenAI-compatible endpoint), `xai`, `deepseek`, `openrouter`, `ollama`, `lmstudio`. YandexGPT and GigaChat come later. Only local providers have an editable base URL: `http(s)` to `localhost`, `127.0.0.1` or `::1`, a port from 1 to 65535 if any, no credentials, query or fragment. The same rules apply when `ai.json` is loaded: any other entry, including every one for a cloud provider, is dropped, so editing the file cannot send an API key to another host. The log line names at most the provider, never the URL.
 
 ## Adapters
 - `openai.rs`: `GET {base}/models` (chat-capable filter, `models/` prefix stripped for Gemini) and `POST {base}/chat/completions` with `stream: true`. Parses `data:` lines, `[DONE]`, delta text and usage.
 - `anthropic.rs`: raw HTTP, `x-api-key` and `anthropic-version: 2026-10-21`, `max_tokens` 16000, no sampling parameters, no prefill. Opus 5.5, Sonnet 5.5 and Fable 5.2 send `fallbacks: "default"` with `anthropic-beta: server-side-fallback-2026-07-01`. `stop_reason: refusal` becomes the `refused` stop reason. Recommended models are pinned first.
-- `sse.rs` splits on raw bytes, so multi-byte characters cut by a network chunk survive. `http.rs`: connect timeout 15 s, idle timeout 120 s, no redirects, local servers bypass the system proxy.
+- `sse.rs` splits on raw bytes, so multi-byte characters cut by a network chunk survive. `http.rs`: connect timeout 15 s, no redirects, local servers bypass the system proxy. A chat waits up to 10 minutes for the response headers, then up to 5 minutes between stream chunks (the wait for the first included), and fails with `timeout`; the limits are generous for local models on a CPU. Model lists and connection tests have a 30 s limit for the whole request.
 
 ## Keys and settings
 Keys live in the OS keychain (`keyring`, service `kz.amber.app`, user = provider id) behind the `KeyStore` trait; tests use an in-memory store. No file fallback: an unreadable keychain is `keychain_unavailable`. Keys never reach JS, files, logs or command results. `ai.json` in the app config dir (atomic write) holds only enabled providers, local base URLs and the default `{provider, model}`.

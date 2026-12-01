@@ -17,7 +17,6 @@ use std::{
     collections::{hash_map::Entry, HashMap},
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::Duration,
 };
 use tauri::{ipc::Channel, State};
 use tokio::sync::oneshot;
@@ -120,15 +119,16 @@ pub(crate) struct Completion {
     pub stop_reason: StopReason,
 }
 
-/// Removes a request from the in-flight registry when its future ends or is dropped.
-struct Registered<'a> {
-    engine: &'a Engine,
-    id: &'a str,
+/// A request's place in the in-flight registry. Dropping it frees the place: when the request
+/// ends or returns early, panics, or its task is dropped without ever running.
+struct Registered {
+    engine: Arc<Engine>,
+    id: String,
 }
 
-impl Drop for Registered<'_> {
+impl Drop for Registered {
     fn drop(&mut self) {
-        crate::sync::lock(&self.engine.inflight).remove(self.id);
+        crate::sync::lock(&self.engine.inflight).remove(&self.id);
     }
 }
 
@@ -194,7 +194,7 @@ pub struct Engine {
     cloud: Client,
     local: Client,
     inflight: Mutex<HashMap<String, oneshot::Sender<()>>>,
-    idle: Duration,
+    timeouts: http::Timeouts,
     /// Tests point providers at a mock server; production leaves this empty.
     base_overrides: HashMap<String, String>,
 }
@@ -213,6 +213,25 @@ fn valid_model(model: &str) -> bool {
     (1..=200).contains(&model.len()) && model.bytes().all(|b| b.is_ascii_graphic())
 }
 
+/// Strict chat templates (Gemma, Mistral and others in Ollama, LM Studio and llama.cpp) answer
+/// HTTP 400 unless the turns alternate, starting with the user's. Neighbours with the same role
+/// are joined with a blank line, and assistant turns before the first user turn are dropped.
+/// A conversation that ends on the user, as `resolve` requires, never comes out empty.
+fn normalise(messages: Vec<Message>) -> Vec<Message> {
+    let mut turns: Vec<Message> = Vec::with_capacity(messages.len());
+    for message in messages {
+        match turns.last_mut() {
+            Some(last) if last.role == message.role => {
+                last.content.push_str("\n\n");
+                last.content.push_str(&message.content);
+            }
+            None if message.role == Role::Assistant => (),
+            _ => turns.push(message),
+        }
+    }
+    turns
+}
+
 impl Engine {
     /// Opens the settings in `dir` (the app config directory).
     pub fn new(dir: PathBuf, keys: Arc<dyn KeyStore>) -> Self {
@@ -223,7 +242,7 @@ impl Engine {
             cloud: http::client(true),
             local: http::client(false),
             inflight: Mutex::default(),
-            idle: http::IDLE_TIMEOUT,
+            timeouts: http::CHAT_TIMEOUTS,
             base_overrides: HashMap::new(),
         }
     }
@@ -420,7 +439,7 @@ impl Engine {
             ResolvedChat {
                 model,
                 system,
-                messages: request.messages,
+                messages: normalise(request.messages),
             },
         ))
     }
@@ -440,9 +459,25 @@ impl Engine {
             key,
         };
         match p.protocol {
-            Protocol::OpenaiCompatible => openai::stream_chat(&ep, p, chat, self.idle, delta).await,
-            Protocol::Anthropic => anthropic::stream_chat(&ep, chat, self.idle, delta).await,
+            Protocol::OpenaiCompatible => {
+                openai::stream_chat(&ep, p, chat, self.timeouts, delta).await
+            }
+            Protocol::Anthropic => anthropic::stream_chat(&ep, chat, self.timeouts, delta).await,
         }
+    }
+
+    /// Holds `id` until the guard is dropped; the receiver fires on `cancel(id)`.
+    fn register(self: &Arc<Self>, id: &str) -> Result<(Registered, oneshot::Receiver<()>)> {
+        let (cancel, cancelled) = oneshot::channel();
+        match crate::sync::lock(&self.inflight).entry(id.to_owned()) {
+            Entry::Occupied(_) => return Err(Error::InvalidInput),
+            Entry::Vacant(slot) => slot.insert(cancel),
+        };
+        let guard = Registered {
+            engine: self.clone(),
+            id: id.to_owned(),
+        };
+        Ok((guard, cancelled))
     }
 
     /// Runs one chat to the end and returns the whole answer. `cancel(request_id)` ends it early
@@ -464,15 +499,7 @@ impl Engine {
     ) -> Result<Completion> {
         let (p, chat) = self.resolve(request)?;
         let key = self.key(p).await?;
-        let (cancel, mut cancelled) = oneshot::channel();
-        match crate::sync::lock(&self.inflight).entry(request_id.to_owned()) {
-            Entry::Occupied(_) => return Err(Error::InvalidInput),
-            Entry::Vacant(slot) => slot.insert(cancel),
-        };
-        let _registered = Registered {
-            engine: self,
-            id: request_id,
-        };
+        let (_registered, mut cancelled) = self.register(request_id)?;
         let mut text = String::new();
         let finish = tokio::select! {
             result = self.stream(p, &chat, key.as_deref(), |delta| {
@@ -503,15 +530,9 @@ impl Engine {
         let (p, chat) = self.resolve(request)?;
         let key = self.key(p).await?;
         let id = uuid::Uuid::new_v4().to_string();
-        let (cancel, cancelled) = oneshot::channel();
-        crate::sync::lock(&self.inflight).insert(id.clone(), cancel);
+        let (registered, cancelled) = self.register(&id)?;
         let engine = self.clone();
-        let request_id = id.clone();
         tokio::spawn(async move {
-            let registered = Registered {
-                engine: &engine,
-                id: &request_id,
-            };
             let run = engine.stream(p, &chat, key.as_deref(), |text| {
                 emit(ChatEvent::Delta { text })
             });

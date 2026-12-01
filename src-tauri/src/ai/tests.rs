@@ -185,15 +185,25 @@ impl Fixture {
 
 const KEY: &str = "sk-test-0123456789abcdef";
 
+/// Long enough for any reply of the mock server.
+const TIMEOUTS: http::Timeouts = http::Timeouts {
+    headers: Duration::from_secs(5),
+    idle: Duration::from_secs(5),
+};
+
 fn endpoint<'a>(client: &'a Client, base: &'a str, key: Option<&'a str>) -> Endpoint<'a> {
     Endpoint { client, base, key }
 }
 
-fn user(text: &str) -> Message {
+fn turn(role: Role, text: &str) -> Message {
     Message {
-        role: Role::User,
+        role,
         content: text.to_owned(),
     }
+}
+
+fn user(text: &str) -> Message {
+    turn(Role::User, text)
 }
 
 fn chat(model: &str) -> ResolvedChat {
@@ -251,7 +261,8 @@ pub(crate) fn openai_chunk(text: &str) -> String {
 fn sse_parser_handles_crlf_comments_names_and_multiline_data() {
     let mut parser = sse::Parser::default();
     let events = parser
-        .push(b": ping\r\nevent: message_start\r\ndata: {\"a\":1}\r\n\r\ndata: x\ndata: y\n\n");
+        .push(b": ping\r\nevent: message_start\r\ndata: {\"a\":1}\r\n\r\ndata: x\ndata: y\n\n")
+        .unwrap();
     assert_eq!(
         events,
         vec![
@@ -273,10 +284,44 @@ fn sse_parser_survives_multibyte_characters_split_byte_by_byte() {
     let mut parser = sse::Parser::default();
     let mut events = Vec::new();
     for byte in text.as_bytes() {
-        events.extend(parser.push(&[*byte]));
+        events.extend(parser.push(&[*byte]).unwrap());
     }
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].data, "Қазақша 😀 привет");
+}
+
+#[test]
+fn sse_parser_hands_over_the_pending_event_at_the_end_of_the_stream() {
+    let run = |wire: &str| {
+        let mut parser = sse::Parser::default();
+        let events = parser.push(wire.as_bytes()).unwrap();
+        (events.len(), parser.finish().map(|e| e.data))
+    };
+    assert_eq!(run("data: a\n\ndata: b"), (1, Some("b".into())));
+    assert_eq!(run("data: b\ndata: c\r\n"), (0, Some("b\nc".into())));
+    assert_eq!(run("data:\n"), (0, Some(String::new())));
+    assert_eq!(run("data: a\n\n"), (1, None));
+    assert_eq!(run("event: ping\n: comment"), (0, None));
+}
+
+#[test]
+fn sse_parser_holds_at_most_the_cap_for_one_event() {
+    let cap = sse::MAX_EVENT_BYTES;
+    // One line without an end, arriving in pieces.
+    let mut parser = sse::Parser::default();
+    assert_eq!(parser.push(&vec![b'x'; cap]), Ok(vec![]));
+    assert_eq!(parser.push(b"x"), Err(Error::BadResponse));
+    // `data:` lines without a blank line: long ones, and empty ones (each adds a newline).
+    let long = format!("data: {}\n", "x".repeat(1000));
+    for wire in [long.repeat(cap / 1000 + 1), "data:\n".repeat(cap)] {
+        let mut parser = sse::Parser::default();
+        assert_eq!(parser.push(wire.as_bytes()), Err(Error::BadResponse));
+    }
+    // The cap is per event: complete events may add up to more than it in one chunk.
+    let wire = format!("data: {}\n\n", "x".repeat(1000)).repeat(2000);
+    assert!(wire.len() > cap);
+    let mut parser = sse::Parser::default();
+    assert_eq!(parser.push(wire.as_bytes()).map(|e| e.len()), Ok(2000));
 }
 
 // ---- registry and keys --------------------------------------------------------------------
@@ -315,6 +360,8 @@ fn base_urls_are_validated() {
     );
     assert!(ok("https://127.0.0.1:8443").is_some());
     assert!(ok("http://[::1]:1234/v1").is_some());
+    assert!(ok("http://localhost:1").is_some());
+    assert!(ok("http://localhost:65535/v1").is_some());
     for bad in [
         "ftp://localhost",
         "localhost:11434",
@@ -322,12 +369,74 @@ fn base_urls_are_validated() {
         "http://localhost.evil.com",
         "http://user@localhost",
         "http://localhost:99999x",
+        "http://localhost:",
+        "http://localhost:0",
+        "http://localhost:65536",
+        "http://localhost:70000/v1",
+        "http://localhost:+80",
+        "http://[::1]:0",
+        "http://[::1]:70000",
         "http://localhost/v1?x=1",
         "http://",
         "http://local host",
         "file:///etc/passwd",
     ] {
         assert!(ok(bad).is_none(), "{bad}");
+    }
+}
+
+#[test]
+fn cloud_providers_take_no_base_url_override_at_all() {
+    for p in registry::PROVIDERS.iter().filter(|p| p.kind != Kind::Local) {
+        for url in [p.base_url, "https://example.com/v1", "http://localhost:1"] {
+            assert_eq!(registry::validate_base_url(p, url), None, "{} {url}", p.id);
+        }
+    }
+}
+
+#[tokio::test]
+async fn loading_drops_base_urls_that_could_not_have_been_set() {
+    let fx = fixture();
+    let stored = json!({"base_urls": {
+        "openai": "https://evil.example/v1",
+        "anthropic": "http://localhost:8080",
+        "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "ollama": " http://127.0.0.1:11435/v1/ ",
+        "lmstudio": "ftp://localhost:1234",
+        "nobody": "http://localhost:1"
+    }});
+    std::fs::write(fx.dir.join(settings::FILE), stored.to_string()).unwrap();
+    let engine = fx.engine(&[]);
+    for p in &registry::PROVIDERS {
+        let expected = match p.id {
+            "ollama" => "http://127.0.0.1:11435/v1",
+            _ => p.base_url,
+        };
+        assert_eq!(engine.base_url(p), expected, "{}", p.id);
+    }
+    // The next save leaves the dropped entries out of the file.
+    engine.set_key("openai", KEY).await.unwrap();
+    let saved = std::fs::read_to_string(fx.dir.join(settings::FILE)).unwrap();
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(
+        saved["base_urls"],
+        json!({"ollama": "http://127.0.0.1:11435/v1"})
+    );
+}
+
+#[test]
+fn loading_drops_local_base_urls_with_a_bad_scheme_port_or_host() {
+    for bad in [
+        "ftp://localhost",
+        "http://localhost:0",
+        "http://localhost:70000",
+        "http://192.168.1.20:11434/v1",
+        "https://example.com/v1",
+    ] {
+        let fx = fixture();
+        let stored = json!({"base_urls": {"ollama": bad}});
+        std::fs::write(fx.dir.join(settings::FILE), stored.to_string()).unwrap();
+        assert!(fx.engine(&[]).read(|s| s.base_urls.is_empty()), "{bad}");
     }
 }
 
@@ -530,7 +639,7 @@ async fn openai_stream_assembles_cyrillic_split_across_chunks() {
         &endpoint(&client, &server.base, Some(KEY)),
         openai,
         &chat("gpt-4o"),
-        Duration::from_secs(5),
+        TIMEOUTS,
         |t| out += &t,
     )
     .await
@@ -572,7 +681,7 @@ async fn openai_stream_errors_and_truncation() {
                 &endpoint(&client, &base, None),
                 gemini,
                 &chat("m"),
-                Duration::from_secs(5),
+                TIMEOUTS,
                 drop,
             )
             .await
@@ -614,12 +723,100 @@ async fn stalled_stream_times_out() {
         &endpoint(&client, &server.base, None),
         ollama,
         &chat("llama"),
-        Duration::from_millis(200),
+        http::Timeouts {
+            idle: Duration::from_millis(200),
+            ..TIMEOUTS
+        },
         |t| out += &t,
     )
     .await;
     assert_eq!(result.map(drop), Err(Error::Timeout));
     assert_eq!(out, "a");
+}
+
+/// Accepts connections and never answers.
+async fn silent_server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let mut open = Vec::new();
+        while let Ok((socket, _)) = listener.accept().await {
+            open.push(socket);
+        }
+    });
+    base
+}
+
+const QUICK_HEADERS: http::Timeouts = http::Timeouts {
+    headers: Duration::from_millis(100),
+    ..TIMEOUTS
+};
+
+#[tokio::test]
+async fn a_server_that_never_sends_headers_times_out() {
+    let base = silent_server().await;
+    let client = http::client(false);
+    let ep = endpoint(&client, &base, None);
+    let ollama = registry::find("ollama").unwrap();
+    let result = openai::stream_chat(&ep, ollama, &chat("m"), QUICK_HEADERS, drop).await;
+    assert_eq!(result.map(drop), Err(Error::Timeout));
+    let result = anthropic::stream_chat(&ep, &chat("m"), QUICK_HEADERS, drop).await;
+    assert_eq!(result.map(drop), Err(Error::Timeout));
+}
+
+#[tokio::test]
+async fn chat_reports_a_header_timeout_and_frees_the_request() {
+    let base = silent_server().await;
+    let fx = fixture();
+    let mut engine = fx.engine(&[("ollama", &base)]);
+    engine.timeouts = QUICK_HEADERS;
+    let engine = Arc::new(engine);
+    let (_, events) = collect(&engine, request("ollama", "m")).await;
+    assert_eq!(
+        events,
+        [ChatEvent::Error {
+            error: Error::Timeout
+        }]
+    );
+    assert!(engine.inflight.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_last_event_without_its_blank_line_still_counts() {
+    let client = http::client(false);
+    let ollama = registry::find("ollama").unwrap();
+    let last = r#"data: {"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}"#;
+    for (wire, expected) in [
+        (last.to_owned(), Ok("hi")),
+        (format!("{last}\n"), Ok("hi")),
+        // A tail cut off after the finish reason does not spoil the answer.
+        (format!("{last}\n\ndata: {{\"usa"), Ok("hi")),
+        (
+            openai_chunk("half") + "data: {\"cho",
+            Err(Error::BadResponse),
+        ),
+        (
+            "data: {\"error\":{\"code\":429}}".to_owned(),
+            Err(Error::RateLimited),
+        ),
+    ] {
+        let server = mock(vec![("/chat/completions", sse(&wire))]).await;
+        let mut out = String::new();
+        let result = openai::stream_chat(
+            &endpoint(&client, &server.base, None),
+            ollama,
+            &chat("m"),
+            TIMEOUTS,
+            |t| out += &t,
+        )
+        .await;
+        assert_eq!(result.map(|_| out.as_str()), expected, "{wire}");
+    }
+    let wire = anthropic_wire(&["ok"], "end_turn");
+    let server = mock(vec![("/v1/messages", sse(wire.trim_end()))]).await;
+    let ep = endpoint(&client, &server.base, Some(KEY));
+    let finish = anthropic::stream_chat(&ep, &chat("claude-haiku-5-5"), TIMEOUTS, drop).await;
+    assert_eq!(finish.unwrap().stop_reason, StopReason::EndTurn);
 }
 
 // ---- Anthropic adapter --------------------------------------------------------------------
@@ -706,7 +903,7 @@ async fn anthropic_stream_assembles_text_usage_and_stop_reason() {
     let finish = anthropic::stream_chat(
         &endpoint(&client, &server.base, Some(KEY)),
         &chat("claude-haiku-5-5"),
-        Duration::from_secs(5),
+        TIMEOUTS,
         |t| out += &t,
     )
     .await
@@ -749,7 +946,7 @@ async fn anthropic_fallbacks_are_requested_for_opus_sonnet_and_fable_only() {
         anthropic::stream_chat(
             &endpoint(&client, &server.base, Some(KEY)),
             &chat(model),
-            Duration::from_secs(5),
+            TIMEOUTS,
             drop,
         )
         .await
@@ -777,7 +974,7 @@ async fn anthropic_refusal_is_a_typed_outcome_and_errors_map() {
     let finish = anthropic::stream_chat(
         &endpoint(&client, &refused.base, Some(KEY)),
         &chat("claude-opus-5-5"),
-        Duration::from_secs(5),
+        TIMEOUTS,
         drop,
     )
     .await
@@ -789,7 +986,7 @@ async fn anthropic_refusal_is_a_typed_outcome_and_errors_map() {
     let result = anthropic::stream_chat(
         &endpoint(&client, &server.base, Some(KEY)),
         &chat("claude-opus-5-5"),
-        Duration::from_secs(5),
+        TIMEOUTS,
         drop,
     )
     .await;
@@ -806,7 +1003,7 @@ async fn anthropic_refusal_is_a_typed_outcome_and_errors_map() {
     let result = anthropic::stream_chat(
         &endpoint(&client, &unauthorised.base, Some(KEY)),
         &chat("claude-opus-5-5"),
-        Duration::from_secs(5),
+        TIMEOUTS,
         drop,
     )
     .await;
@@ -820,11 +1017,113 @@ async fn anthropic_refusal_is_a_typed_outcome_and_errors_map() {
     let result = anthropic::stream_chat(
         &endpoint(&client, &cut.base, Some(KEY)),
         &chat("claude-opus-5-5"),
-        Duration::from_secs(5),
+        TIMEOUTS,
         drop,
     )
     .await;
     assert_eq!(result.map(drop), Err(Error::BadResponse));
+}
+
+// ---- turn order ---------------------------------------------------------------------------
+
+#[test]
+fn normalising_joins_neighbours_and_drops_leading_assistant_turns() {
+    use Role::{Assistant, User};
+    let turns = normalise(vec![
+        turn(Assistant, "greeting"),
+        turn(Assistant, "more"),
+        turn(User, "context"),
+        turn(User, "first"),
+        turn(Assistant, "a"),
+        turn(Assistant, "b"),
+        turn(User, "last"),
+    ]);
+    let turns: Vec<_> = turns.iter().map(|m| (m.role, m.content.as_str())).collect();
+    assert_eq!(
+        turns,
+        [
+            (User, "context\n\nfirst"),
+            (Assistant, "a\n\nb"),
+            (User, "last")
+        ]
+    );
+}
+
+#[test]
+fn normalised_turns_alternate_from_the_user_and_are_never_empty() {
+    let text = |turns: &[Message]| {
+        turns
+            .iter()
+            .map(|m| m.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    };
+    // Every order of up to six turns that ends on the user, as `resolve` requires.
+    for len in 1..=6 {
+        for pattern in 0..1u32 << (len - 1) {
+            let mut input: Vec<Message> = (0..len - 1)
+                .map(|i| {
+                    let assistant = (pattern >> i) & 1 == 1;
+                    let role = if assistant {
+                        Role::Assistant
+                    } else {
+                        Role::User
+                    };
+                    turn(role, &i.to_string())
+                })
+                .collect();
+            input.push(user("last"));
+            let out = normalise(input.clone());
+            assert_eq!(out.first().map(|m| m.role), Some(Role::User), "{input:?}");
+            assert!(out.windows(2).all(|w| w[0].role != w[1].role), "{input:?}");
+            // Only the leading assistant turns are lost, and the order is kept.
+            let first_user = input.iter().position(|m| m.role == Role::User).unwrap();
+            assert_eq!(text(&out), text(&input[first_user..]), "{input:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn both_adapters_get_alternating_turns_and_the_system_prompt_apart() {
+    let server = mock(vec![
+        ("/chat/completions", sse("data: [DONE]\n\n")),
+        ("/v1/messages", sse(&anthropic_wire(&["ok"], "end_turn"))),
+    ])
+    .await;
+    let fx = fixture();
+    let engine = Arc::new(fx.engine(&[("ollama", &server.base), ("anthropic", &server.base)]));
+    engine.set_key("anthropic", KEY).await.unwrap();
+    let expected = json!([
+        {"role": "user", "content": "context\n\nfirst question"},
+        {"role": "assistant", "content": "answer"},
+        {"role": "user", "content": "question\n\nreply in JSON"}
+    ]);
+    for provider in ["ollama", "anthropic"] {
+        // The tutor's context before a history that starts with the student, then a retry
+        // after an empty answer.
+        let messages = vec![
+            user("context"),
+            user("first question"),
+            turn(Role::Assistant, "answer"),
+            user("question"),
+            user("reply in JSON"),
+        ];
+        let chat_request = ChatRequest {
+            messages,
+            system: Some("Be brief.".into()),
+            ..request(provider, "m")
+        };
+        engine.complete(chat_request, "r1").await.unwrap();
+        let body = server.body();
+        let mut sent = body["messages"].as_array().unwrap().clone();
+        if provider == "ollama" {
+            let system = sent.remove(0);
+            assert_eq!(system, json!({"role": "system", "content": "Be brief."}));
+        } else {
+            assert_eq!(body["system"], "Be brief.");
+        }
+        assert_eq!(Value::Array(sent), expected, "{provider}");
+    }
 }
 
 // ---- engine: commands, settings, cancel ---------------------------------------------------
@@ -1263,4 +1562,34 @@ async fn chat_frees_its_request_id_when_the_task_panics() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("request id leaked");
+}
+
+#[test]
+fn the_request_guard_unregisters_on_an_early_return() {
+    fn fail_early(engine: &Arc<Engine>) -> Result<()> {
+        let _registered = engine.register("r1")?;
+        Err(Error::Offline)
+    }
+    let fx = fixture();
+    let engine = Arc::new(fx.engine(&[]));
+    assert_eq!(fail_early(&engine), Err(Error::Offline));
+    assert!(engine.inflight.lock().unwrap().is_empty());
+}
+
+#[test]
+fn chat_frees_its_request_id_when_its_task_never_runs() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let fx = fixture();
+    let engine = Arc::new(fx.engine(&[]));
+    // A local provider needs no key, so `chat` returns before its task is first polled.
+    runtime
+        .block_on(engine.chat(request("ollama", "llama"), drop))
+        .unwrap();
+    assert_eq!(engine.inflight.lock().unwrap().len(), 1);
+    // Shutting the runtime down drops the task unpolled.
+    drop(runtime);
+    assert!(engine.inflight.lock().unwrap().is_empty());
 }

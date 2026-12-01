@@ -1,12 +1,11 @@
 //! OpenAI-compatible adapter: OpenAI, Gemini, xAI, DeepSeek, OpenRouter, Ollama, LM Studio.
 use super::{
-    http::{self, Flow},
+    http::{self, Flow, Timeouts},
     registry::Provider,
     Endpoint, Error, Finish, ModelInfo, ResolvedChat, Result, Role, StopReason, Usage,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::time::Duration;
 
 const NOT_CHAT: [&str; 14] = [
     "embed",
@@ -141,7 +140,7 @@ pub async fn stream_chat(
     ep: &Endpoint<'_>,
     provider: &Provider,
     chat: &ResolvedChat,
-    idle: Duration,
+    timeouts: Timeouts,
     mut delta: impl FnMut(String),
 ) -> Result<Finish> {
     let mut request = http::post_json(
@@ -152,16 +151,12 @@ pub async fn stream_chat(
     if let Some(key) = ep.key {
         request = request.bearer_auth(key);
     }
-    let response = request
-        .send()
-        .await
-        .map_err(|e| http::transport_error(&e))?;
-    let response = http::check(response)?;
+    let response = http::send(request, timeouts.headers).await?;
 
     let mut finish = Finish::default();
     let mut finished = false;
     let mut done = false;
-    http::for_each_event(response, idle, |event| {
+    http::for_each_event(response, timeouts.idle, |event| {
         if event.data.trim() == "[DONE]" {
             done = true;
             return Ok(Flow::Stop);
