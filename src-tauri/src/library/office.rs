@@ -1,21 +1,36 @@
 //! Shared reading of Office Open XML packages (DOCX, PPTX): a guarded ZIP and a small XML walker.
 use super::{Error, Result};
 use quick_xml::{events::Event, Reader, XmlVersion};
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Seek};
 use zip::ZipArchive;
 
-/// Total uncompressed bytes read from one package (zip-bomb guard).
+/// Total uncompressed bytes read from one package (zip-bomb guard). Entries that are never
+/// read, such as the images of a textbook, do not count against it.
 const MAX_UNCOMPRESSED: u64 = 50 * 1024 * 1024;
-const MAX_ENTRIES: usize = 10_000;
+/// Total size the entries of a package may declare, read or not. Real books are mostly images,
+/// so this is far above `MAX_UNCOMPRESSED`; it only rejects absurd headers early.
+const MAX_DECLARED: u64 = 4 * 1024 * 1024 * 1024;
+pub(super) const MAX_ENTRIES: usize = 10_000;
 
-pub(super) struct Package<'a> {
-    zip: ZipArchive<Cursor<&'a [u8]>>,
+pub(super) struct Package<R> {
+    zip: ZipArchive<R>,
     budget: u64,
 }
 
-impl<'a> Package<'a> {
+impl<'a> Package<Cursor<&'a [u8]>> {
     pub fn open(bytes: &'a [u8]) -> Result<Self> {
-        let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| Error::InvalidDocument)?;
+        Self::new(Cursor::new(bytes))
+    }
+}
+
+impl<R: Read + Seek> Package<R> {
+    /// A package read straight from `reader` (a file), so a big archive is never held in memory.
+    pub fn new(reader: R) -> Result<Self> {
+        Self::new_within(reader, MAX_DECLARED)
+    }
+
+    fn new_within(reader: R, max_declared: u64) -> Result<Self> {
+        let mut zip = ZipArchive::new(reader).map_err(|_| Error::InvalidDocument)?;
         if zip.len() > MAX_ENTRIES {
             return Err(Error::TooLarge);
         }
@@ -24,7 +39,7 @@ impl<'a> Package<'a> {
             let entry = zip.by_index_raw(i).map_err(|_| Error::InvalidDocument)?;
             declared = declared.saturating_add(entry.size());
         }
-        if declared > MAX_UNCOMPRESSED {
+        if declared > max_declared {
             return Err(Error::TooLarge);
         }
         Ok(Self {
@@ -33,7 +48,8 @@ impl<'a> Package<'a> {
         })
     }
 
-    /// A missing entry is `None`. Headers can lie, so the real bytes are counted too.
+    /// A missing entry is `None`. Headers can lie, so the real bytes are counted too. Every read
+    /// costs at least one byte, so a list of references to empty entries cannot run for free.
     pub fn read(&mut self, name: &str) -> Result<Option<String>> {
         let entry = match self.zip.by_name(name) {
             Ok(entry) => entry,
@@ -45,10 +61,11 @@ impl<'a> Package<'a> {
             .take(self.budget + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| Error::InvalidDocument)?;
-        if bytes.len() as u64 > self.budget {
+        let cost = (bytes.len() as u64).max(1);
+        if cost > self.budget {
             return Err(Error::TooLarge);
         }
-        self.budget -= bytes.len() as u64;
+        self.budget -= cost;
         String::from_utf8(bytes)
             .map(Some)
             .map_err(|_| Error::InvalidDocument)
@@ -193,10 +210,12 @@ pub(super) mod tests {
 
     #[test]
     fn declared_size_and_entry_count_are_capped() {
-        let big = "0".repeat(51 * 1024 * 1024);
-        let bomb = zip_of(&[("word/document.xml", &big)]);
-        assert!(bomb.len() < 1024 * 1024, "the bomb compresses well");
-        assert_eq!(Package::open(&bomb).err(), Some(Error::TooLarge));
+        let bomb = zip_of(&[("word/document.xml", &"0".repeat(2 * 1024 * 1024))]);
+        assert_eq!(
+            Package::new_within(Cursor::new(&bomb[..]), 1024 * 1024).err(),
+            Some(Error::TooLarge)
+        );
+        assert!(Package::new_within(Cursor::new(&bomb[..]), 2 * 1024 * 1024).is_ok());
 
         let names: Vec<String> = (0..=MAX_ENTRIES).map(|i| format!("f{i}")).collect();
         let entries: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "")).collect();
@@ -204,6 +223,28 @@ pub(super) mod tests {
             Package::open(&zip_of(&entries)).err(),
             Some(Error::TooLarge)
         );
+    }
+
+    #[test]
+    fn a_big_entry_opens_but_cannot_be_read_past_the_budget() {
+        let bomb = zip_of(&[("a", &"0".repeat(51 * 1024 * 1024))]);
+        assert!(bomb.len() < 1024 * 1024, "the bomb compresses well");
+        let mut package = Package::open(&bomb).unwrap();
+        assert_eq!(package.read("a"), Err(Error::TooLarge));
+    }
+
+    #[test]
+    fn every_read_costs_at_least_one_byte() {
+        let bytes = zip_of(&[("empty", "")]);
+        let mut package = Package::open(&bytes).unwrap();
+        for _ in 0..3 {
+            assert_eq!(package.read("empty"), Ok(Some(String::new())));
+        }
+        assert_eq!(package.budget, MAX_UNCOMPRESSED - 3);
+        package.budget = 2;
+        assert_eq!(package.read("empty"), Ok(Some(String::new())));
+        assert_eq!(package.read("empty"), Ok(Some(String::new())));
+        assert_eq!(package.read("empty"), Err(Error::TooLarge));
     }
 
     #[test]
