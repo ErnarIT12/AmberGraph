@@ -13,7 +13,9 @@ pub enum Subject {
     Geography,
     Biology,
     Chemistry,
-    ForeignLanguage,
+    ForeignLanguageEnglish,
+    ForeignLanguageGerman,
+    ForeignLanguageFrench,
     WorldHistory,
     FundamentalsOfLaw,
     KazakhLanguage,
@@ -29,7 +31,9 @@ pub const PROFILE_SUBJECTS: &[Subject] = &[
     Subject::Geography,
     Subject::Biology,
     Subject::Chemistry,
-    Subject::ForeignLanguage,
+    Subject::ForeignLanguageEnglish,
+    Subject::ForeignLanguageGerman,
+    Subject::ForeignLanguageFrench,
     Subject::WorldHistory,
     Subject::FundamentalsOfLaw,
     Subject::KazakhLanguage,
@@ -38,6 +42,8 @@ pub const PROFILE_SUBJECTS: &[Subject] = &[
     Subject::RussianLiterature,
 ];
 
+/// Every single-choice and context question has four options (Order No. 204, point 45(6)).
+pub const OPTIONS: usize = 4;
 pub const MINUTES_PER_TASK: u8 = 2;
 /// Percentages in A, B, C order.
 pub const DIFFICULTY_PERCENT: [u8; 3] = [50, 30, 20];
@@ -49,12 +55,11 @@ pub const EDUCATION_AND_LAW_THRESHOLD: u8 = 75;
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Blueprint {
     pub single: u8,
-    /// Number of questions in each stimulus block.
+    /// Number of questions in each stimulus block: the sizes a context item may have.
     pub context_blocks: &'static [u8],
     pub matching: u8,
     pub multiple: u8,
     pub threshold: u8,
-    pub single_options: u8,
 }
 
 impl Blueprint {
@@ -82,12 +87,6 @@ impl Subject {
             matching,
             multiple,
             threshold,
-            single_options: 4,
         }
-    }
-
-    /// Compulsory single-choice items may use five options. Context questions always use four.
-    pub fn supports_single_options(self, count: u8) -> bool {
-        count == 4 || (count == 5 && !PROFILE_SUBJECTS.contains(&self))
     }
 }

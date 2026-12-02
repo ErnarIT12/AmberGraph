@@ -10,7 +10,9 @@ export type EntSubject =
   | 'geography'
   | 'biology'
   | 'chemistry'
-  | 'foreign_language'
+  | 'foreign_language_english'
+  | 'foreign_language_german'
+  | 'foreign_language_french'
   | 'world_history'
   | 'fundamentals_of_law'
   | 'kazakh_language'
@@ -18,31 +20,29 @@ export type EntSubject =
   | 'kazakh_literature'
   | 'russian_literature';
 
-export interface EntFormat {
-  subject: EntSubject;
-  single_options: 4 | 5;
-}
-
 export interface EntBlueprint {
   single: number;
   context_blocks: number[];
   matching: number;
   multiple: number;
   threshold: number;
-  single_options: 4 | 5;
 }
+
+export type EntDifficulty = 'A' | 'B' | 'C';
 
 type FourOptions = [string, string, string, string];
 
 export interface EntContextQuestion {
   id: string;
+  difficulty: EntDifficulty;
+  explanation: string;
   stem: string;
   options: FourOptions;
   correct: number;
 }
 
 export type EntContent =
-  | { kind: 'single'; stem: string; options: FourOptions | [...FourOptions, string]; correct: number }
+  | { kind: 'single'; stem: string; options: FourOptions; correct: number }
   | { kind: 'context'; stimulus: string; questions: EntContextQuestion[] }
   | {
       kind: 'matching';
@@ -62,7 +62,7 @@ export interface EntItem {
   schema: 1;
   id: string;
   topic: string;
-  difficulty: 'A' | 'B' | 'C';
+  difficulty: EntDifficulty;
   lang: 'ru' | 'kk';
   explanation: string;
   cites: (Source & { source_sha256: string })[];
@@ -81,7 +81,9 @@ export interface EntTaskResult {
   elapsed_ms: number;
 }
 
-export interface EntAttempt extends EntFormat {
+export interface EntAttempt {
+  schema: 1;
+  subject: EntSubject;
   mode: 'subject_drill' | 'topic_practice';
   /** Unix milliseconds, UTC. */
   started: number;

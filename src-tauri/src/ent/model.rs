@@ -1,4 +1,4 @@
-use super::blueprint::Subject;
+use super::blueprint::{Subject, OPTIONS};
 use crate::tutor::{chats::Source, Result, TutorError};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -29,16 +29,17 @@ pub struct Citation {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ContextQuestion {
     pub id: Uuid,
+    pub difficulty: Difficulty,
+    pub explanation: String,
     pub stem: String,
     pub options: [String; 4],
     pub correct: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+#[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Content {
     Single {
         stem: String,
@@ -62,8 +63,9 @@ pub enum Content {
     },
 }
 
+/// Stored files may carry fields a newer version added; model output is checked by
+/// `Item::from_model_json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Item {
     pub schema: u8,
     pub id: Uuid,
@@ -75,22 +77,6 @@ pub struct Item {
     pub content: Content,
 }
 
-/// Saved with bank entries and attempts so the configured option count survives a reload.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Format {
-    pub subject: Subject,
-    pub single_options: u8,
-}
-
-impl From<Subject> for Format {
-    fn from(subject: Subject) -> Self {
-        Self {
-            subject,
-            single_options: subject.blueprint().single_options,
-        }
-    }
-}
-
 pub(super) fn require(valid: bool) -> Result<()> {
     valid.then_some(()).ok_or(TutorError::InvalidInput.into())
 }
@@ -98,11 +84,8 @@ pub(super) fn require(valid: bool) -> Result<()> {
 fn options_valid(options: &[String]) -> bool {
     let mut seen = HashSet::new();
     options.iter().all(|s| {
-        let normalized = s
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase();
+        // Case matters: `CO` and `Co`, `$t$` and `$T$` are different options.
+        let normalized = s.split_whitespace().collect::<Vec<_>>().join(" ");
         !normalized.is_empty() && seen.insert(normalized)
     })
 }
@@ -134,16 +117,13 @@ fn valid_cites(cites: &[Citation]) -> bool {
 }
 
 impl Item {
-    pub fn validate(&self, format: Format) -> Result<()> {
-        let blueprint = format.subject.blueprint();
+    pub fn validate(&self, subject: Subject) -> Result<()> {
+        let blueprint = subject.blueprint();
         require(
             self.schema == SCHEMA
                 && !self.topic.trim().is_empty()
                 && !self.explanation.trim().is_empty()
-                && valid_cites(&self.cites)
-                && format
-                    .subject
-                    .supports_single_options(format.single_options),
+                && valid_cites(&self.cites),
         )?;
         require(match &self.content {
             Content::Single {
@@ -154,8 +134,8 @@ impl Item {
                 blueprint.single > 0
                     && !stem.trim().is_empty()
                     && options_valid(options)
-                    && options.len() == usize::from(format.single_options)
-                    && *correct < format.single_options
+                    && options.len() == OPTIONS
+                    && usize::from(*correct) < OPTIONS
             }
             Content::Context {
                 stimulus,
@@ -164,12 +144,15 @@ impl Item {
                 let mut ids = HashSet::from([self.id]);
                 !blueprint.context_blocks.is_empty()
                     && !stimulus.trim().is_empty()
-                    && (2..=5).contains(&questions.len())
+                    && blueprint
+                        .context_blocks
+                        .contains(&u8::try_from(questions.len()).unwrap_or(0))
                     && questions.iter().all(|q| {
                         ids.insert(q.id)
                             && !q.stem.trim().is_empty()
+                            && !q.explanation.trim().is_empty()
                             && options_valid(&q.options)
-                            && q.correct < 4
+                            && usize::from(q.correct) < OPTIONS
                     })
             }
             Content::Matching {
@@ -197,5 +180,16 @@ impl Item {
                     && valid_indexes(correct, options.len())
             }
         })
+    }
+
+    /// Parses an item a model wrote. Unlike a stored file, it may not carry unknown fields.
+    pub fn from_model_json(json: &str) -> Result<Item> {
+        let raw: serde_json::Value =
+            serde_json::from_str(json).map_err(|_| TutorError::InvalidInput)?;
+        let item: Item =
+            serde_json::from_value(raw.clone()).map_err(|_| TutorError::InvalidInput)?;
+        let kept = serde_json::to_value(&item).map_err(|_| TutorError::InvalidInput)?;
+        require(kept == raw)?;
+        Ok(item)
     }
 }

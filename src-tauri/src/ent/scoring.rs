@@ -5,12 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    content = "selected",
-    rename_all = "lowercase",
-    deny_unknown_fields
-)]
+#[serde(tag = "kind", content = "selected", rename_all = "lowercase")]
 pub enum Answer {
     /// Also used for each question inside a context block.
     Single(Option<u8>),
@@ -71,6 +66,7 @@ pub fn score(item: &Item, task_id: Uuid, answer: &Answer) -> Result<u8> {
             },
             Answer::Multiple(selected),
         ) => {
+            require((1..=3).contains(&correct.len()))?;
             require(valid_indexes(selected, options.len()))?;
             let hits = selected.iter().filter(|i| correct.contains(i)).count();
             Ok(partial_credit(correct.len(), hits, selected.len() - hits))

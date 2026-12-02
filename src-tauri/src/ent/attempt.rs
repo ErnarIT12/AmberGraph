@@ -1,5 +1,6 @@
 use super::{
-    model::{require, Content, Format, Item},
+    blueprint::Subject,
+    model::{require, Content, Item, SCHEMA},
     scoring::{score, Answer},
 };
 use crate::tutor::Result;
@@ -31,10 +32,10 @@ pub struct AttemptItem {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Attempt {
-    #[serde(flatten)]
-    pub format: Format,
+    pub schema: u8,
+    pub subject: Subject,
     pub mode: Mode,
-    /// Unix milliseconds, UTC. The start timestamp is also the file's stem.
+    /// Unix milliseconds, UTC.
     pub started: u64,
     pub finished: u64,
     pub items: Vec<AttemptItem>,
@@ -43,12 +44,12 @@ pub struct Attempt {
 impl Attempt {
     /// Check snapshot/answer correspondence and stored points before returning score and maximum.
     pub fn totals(&self) -> Result<(usize, usize)> {
-        require(self.finished >= self.started && !self.items.is_empty())?;
+        require(self.schema == SCHEMA && self.finished >= self.started && !self.items.is_empty())?;
         let mut ids = HashSet::new();
         let (mut total, mut maximum) = (0, 0);
         for entry in &self.items {
             let item = &entry.item;
-            item.validate(self.format)?;
+            item.validate(self.subject)?;
             require(ids.insert(item.id))?;
             let mut expected = HashSet::new();
             match &item.content {

@@ -1,11 +1,12 @@
 //! Bank and completed attempts in a previously resolved notebook directory.
 use super::{
-    attempt::Attempt,
-    model::{require, Format, Item},
+    attempt::{Attempt, Mode},
+    blueprint::Subject,
+    model::{require, Item, SCHEMA},
 };
 use crate::{
     mdfile::{checked_dir, ensure_checked_dir, split_frontmatter, write_atomic},
-    tutor::{Result, TutorError},
+    tutor::{Error, Result, TutorError},
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
@@ -19,6 +20,10 @@ pub(crate) const ROOT: &str = "ent";
 pub(crate) const BANK: &str = "bank";
 pub(crate) const ATTEMPTS: &str = "attempts";
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
+const OPEN: &str = "```amber-json";
+const CLOSE: &str = "```";
+/// Attempts that start in the same millisecond take the next free stamp.
+const STAMP_TRIES: u64 = 1000;
 
 fn folder(notebook: &Path, sub: &str, create: bool) -> Result<PathBuf> {
     let notebook = checked_dir(notebook)?;
@@ -31,42 +36,73 @@ fn folder(notebook: &Path, sub: &str, create: bool) -> Result<PathBuf> {
     Ok(check(&ent.join(sub))?)
 }
 
+fn read_error(e: io::Error) -> Error {
+    match e.kind() {
+        io::ErrorKind::NotFound => TutorError::NotFound.into(),
+        _ => e.into(),
+    }
+}
+
+/// The JSON inside the last complete `amber-json` block. Same rules as the Studio store:
+/// fence lines may have surrounding spaces, but a closing fence with other text does not count.
+fn find_json(text: &str) -> Option<&str> {
+    let (mut found, mut open, mut offset) = (None, None, 0);
+    for line in text.split_inclusive('\n') {
+        match open {
+            None if line.trim() == OPEN => open = Some(offset + line.len()),
+            Some(start) if line.trim() == CLOSE => {
+                found = Some(&text[start..offset]);
+                open = None;
+            }
+            _ => {}
+        }
+        offset += line.len();
+    }
+    found
+}
+
 fn encode(header: &impl Serialize, title: &str, data: &impl Serialize) -> Result<String> {
     let yaml = serde_yaml_ng::to_string(header).map_err(|_| TutorError::InvalidInput)?;
     let json = serde_json::to_string_pretty(data).map_err(|_| TutorError::InvalidInput)?;
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    let text = format!("---\n{yaml}---\n\n{title}\n\n```amber-json\n{json}\n```\n");
+    let text = format!("---\n{yaml}---\n\n{title}\n\n{OPEN}\n{json}\n{CLOSE}\n");
     require(text.len() as u64 <= MAX_BYTES)?;
     Ok(text)
 }
 
 fn decode<H: DeserializeOwned, T: DeserializeOwned>(path: &Path) -> Result<(H, T)> {
-    let meta = fs::symlink_metadata(path)?;
+    let meta = fs::symlink_metadata(path).map_err(read_error)?;
     require(meta.is_file() && meta.len() <= MAX_BYTES)?;
-    let text = fs::read_to_string(path)?.replace("\r\n", "\n");
+    let bytes = fs::read(path).map_err(read_error)?;
+    let text = String::from_utf8(bytes)
+        .map_err(|_| TutorError::InvalidInput)?
+        .replace("\r\n", "\n");
     let (yaml, body) =
         split_frontmatter(text.trim_start_matches('\u{feff}')).ok_or(TutorError::InvalidInput)?;
-    let (_, tail) = body
-        .rsplit_once("```amber-json\n")
-        .ok_or(TutorError::InvalidInput)?;
-    let (json, _) = tail.split_once("\n```").ok_or(TutorError::InvalidInput)?;
+    let json = find_json(body).ok_or(TutorError::InvalidInput)?;
     let header = serde_yaml_ng::from_str(yaml).map_err(|_| TutorError::InvalidInput)?;
     let data = serde_json::from_str(json).map_err(|_| TutorError::InvalidInput)?;
     Ok((header, data))
 }
 
-#[derive(Serialize, Deserialize)]
-struct BankHeader {
-    id: Uuid,
-    #[serde(flatten)]
-    format: Format,
+fn is_md(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("md"))
 }
 
-pub fn save_item(notebook: &Path, format: Format, item: &Item) -> Result<()> {
-    item.validate(format)?;
+#[derive(Serialize, Deserialize)]
+struct BankHeader {
+    schema: u8,
+    id: Uuid,
+    subject: Subject,
+}
+
+pub fn save_item(notebook: &Path, subject: Subject, item: &Item) -> Result<()> {
+    item.validate(subject)?;
     let header = BankHeader {
+        schema: SCHEMA,
         id: item.id,
-        format,
+        subject,
     };
     let text = encode(&header, &item.topic, item)?;
     let path = folder(notebook, BANK, true)?.join(format!("{}.md", item.id));
@@ -80,32 +116,35 @@ pub fn save_item(notebook: &Path, format: Format, item: &Item) -> Result<()> {
     Ok(write_atomic(&path, &text)?)
 }
 
-fn read_item(path: &Path, id: Uuid) -> Result<(Format, Item)> {
+fn read_item(path: &Path, id: Uuid) -> Result<(Subject, Item)> {
     let (head, item): (BankHeader, Item) = decode(path)?;
-    require(head.id == id && item.id == id)?;
-    item.validate(head.format)?;
-    Ok((head.format, item))
+    require(head.schema == SCHEMA && head.id == id && item.id == id)?;
+    item.validate(head.subject)?;
+    Ok((head.subject, item))
 }
 
-pub fn load_item(notebook: &Path, id: Uuid) -> Result<(Format, Item)> {
+pub fn load_item(notebook: &Path, id: Uuid) -> Result<(Subject, Item)> {
     read_item(&folder(notebook, BANK, false)?.join(format!("{id}.md")), id)
 }
 
 #[derive(Serialize, Deserialize)]
 struct AttemptHeader {
-    #[serde(flatten)]
-    format: Format,
-    mode: super::attempt::Mode,
+    schema: u8,
+    subject: Subject,
+    mode: Mode,
     score: usize,
     maximum: usize,
     started: u64,
     finished: u64,
 }
 
-pub fn save_attempt(notebook: &Path, attempt: &Attempt) -> Result<()> {
+/// Saves a finished attempt and returns the stamp that names its file: `started`, or the next
+/// free millisecond when another attempt already took it. Never overwrites a file.
+pub fn save_attempt(notebook: &Path, attempt: &Attempt) -> Result<u64> {
     let (score, maximum) = attempt.totals()?;
     let header = AttemptHeader {
-        format: attempt.format,
+        schema: attempt.schema,
+        subject: attempt.subject,
         mode: attempt.mode,
         score,
         maximum,
@@ -114,22 +153,26 @@ pub fn save_attempt(notebook: &Path, attempt: &Attempt) -> Result<()> {
     };
     let text = encode(&header, &format!("{score} / {maximum}"), &attempt.items)?;
     let dir = folder(notebook, ATTEMPTS, true)?;
-    // A timestamp collision must never overwrite another completed attempt.
     let mut temp = tempfile::NamedTempFile::new_in(&dir)?;
     temp.write_all(text.as_bytes())?;
     temp.as_file().sync_all()?;
-    temp.persist_noclobber(dir.join(format!("{}.md", attempt.started)))
-        .map_err(|e| e.error)?;
-    Ok(())
+    for stamp in attempt.started..attempt.started.saturating_add(STAMP_TRIES) {
+        match temp.persist_noclobber(dir.join(format!("{stamp}.md"))) {
+            Ok(_) => return Ok(stamp),
+            Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => temp = e.file,
+            Err(e) => return Err(e.error.into()),
+        }
+    }
+    Err(io::Error::from(io::ErrorKind::AlreadyExists).into())
 }
 
-fn read_attempt(path: &Path, started: u64) -> Result<Attempt> {
+fn read_attempt(path: &Path) -> Result<Attempt> {
     let (head, items): (AttemptHeader, _) = decode(path)?;
-    require(head.started == started)?;
     let attempt = Attempt {
-        format: head.format,
+        schema: head.schema,
+        subject: head.subject,
         mode: head.mode,
-        started,
+        started: head.started,
         finished: head.finished,
         items,
     };
@@ -137,11 +180,9 @@ fn read_attempt(path: &Path, started: u64) -> Result<Attempt> {
     Ok(attempt)
 }
 
-pub fn load_attempt(notebook: &Path, started: u64) -> Result<Attempt> {
-    read_attempt(
-        &folder(notebook, ATTEMPTS, false)?.join(format!("{started}.md")),
-        started,
-    )
+/// Loads the attempt saved under `stamp`, as returned by `save_attempt`.
+pub fn load_attempt(notebook: &Path, stamp: u64) -> Result<Attempt> {
+    read_attempt(&folder(notebook, ATTEMPTS, false)?.join(format!("{stamp}.md")))
 }
 
 /// On ordinary notebook deletion, remove only recognized Amber records and empty directories.
@@ -154,7 +195,7 @@ pub(crate) fn delete_records(notebook: &Path) -> Result<()> {
         for entry in fs::read_dir(&dir)? {
             let entry = entry?;
             let path = entry.path();
-            if !entry.file_type()?.is_file() || path.extension().is_none_or(|e| e != "md") {
+            if !entry.file_type()?.is_file() || !is_md(&path) {
                 continue;
             }
             let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
@@ -163,8 +204,7 @@ pub(crate) fn delete_records(notebook: &Path) -> Result<()> {
             let owned = if sub == BANK {
                 Uuid::try_parse(stem).is_ok_and(|id| read_item(&path, id).is_ok())
             } else {
-                stem.parse::<u64>()
-                    .is_ok_and(|t| read_attempt(&path, t).is_ok())
+                stem.parse::<u64>().is_ok() && read_attempt(&path).is_ok()
             };
             if owned {
                 fs::remove_file(path)?;

@@ -1,17 +1,13 @@
 use super::*;
-use crate::ent::tests::{item, options};
+use crate::ent::tests::{context, item, matching, multiple as multiple_content, single};
 
 fn multiple(keys: &[u8], picked: &[u8]) -> u8 {
-    let item = item(Content::Multiple {
-        stem: "Question".into(),
-        options: options(),
-        correct: keys.to_vec(),
-    });
+    let item = item(multiple_content(keys));
     score(&item, item.id, &Answer::Multiple(picked.to_vec())).unwrap()
 }
 
 // Each case is a separate test for a row of Order No. 204, point 18.
-// https://old.adilet.zan.kz/kaz/docs/V1700015173/compare
+// https://old.adilet.zan.kz/rus/docs/V1700015173 (the Russian text quoted below)
 macro_rules! row {
     ($name:ident, $keys:expr, $picked:expr, $points:expr) => {
         #[test]
@@ -39,23 +35,35 @@ row!(no_selection, &[0], &[], 0);
 row!(wrong_only, &[0], &[1], 0);
 
 #[test]
-fn single_correct_option() {
-    assert_eq!(single(2, Some(2), 4).unwrap(), 1);
+fn a_single_task_scores_one_or_zero() {
+    let item = item(single(4, 2));
+    let points = |a| score(&item, item.id, &Answer::Single(a)).unwrap();
+    assert_eq!([points(Some(2)), points(Some(1)), points(None)], [1, 0, 0]);
+    assert!(score(&item, item.id, &Answer::Single(Some(4))).is_err());
 }
+
 #[test]
-fn single_wrong_or_missing() {
-    assert_eq!(single(2, Some(1), 4).unwrap(), 0);
-    assert_eq!(single(2, None, 4).unwrap(), 0);
+fn a_context_question_is_scored_by_its_own_id() {
+    let item = item(context(3));
+    let Content::Context { questions, .. } = &item.content else {
+        unreachable!()
+    };
+    let q = &questions[1];
+    let points = |a| score(&item, q.id, &Answer::Single(a)).unwrap();
+    assert_eq!(
+        [points(Some(q.correct)), points(Some(0)), points(None)],
+        [1, 0, 0]
+    );
+    // The block's own id is not a task, and neither is a foreign one.
+    assert!(score(&item, item.id, &Answer::Single(None)).is_err());
+    assert!(score(&item, Uuid::new_v4(), &Answer::Single(None)).is_err());
+    assert!(score(&item, q.id, &Answer::Multiple(vec![])).is_err());
+    assert!(score(&item, q.id, &Answer::Single(Some(4))).is_err());
 }
 
 #[test]
 fn matching_scores_pairs_by_left_position() {
-    let item = item(Content::Matching {
-        stem: "Match".into(),
-        left: options(),
-        right: options(),
-        correct: [2, 3],
-    });
+    let item = item(matching([2, 3]));
     for (picked, points) in [
         ([Some(2), Some(3)], 2),
         ([None, Some(3)], 1),
@@ -69,4 +77,30 @@ fn matching_scores_pairs_by_left_position() {
         );
     }
     assert!(score(&item, item.id, &Answer::Matching([Some(4), None])).is_err());
+}
+
+#[test]
+fn multiple_refuses_repeated_or_out_of_range_picks() {
+    let item = item(multiple_content(&[0, 1]));
+    let result = |picked: &[u8]| score(&item, item.id, &Answer::Multiple(picked.to_vec()));
+    assert!(result(&[0, 0]).is_err());
+    assert!(result(&[6]).is_err());
+    assert_eq!(result(&[0, 1]).unwrap(), 2);
+}
+
+#[test]
+fn a_key_without_one_to_three_answers_scores_nothing() {
+    for keys in [&[][..], &[0, 1, 2, 3][..]] {
+        let item = item(multiple_content(keys));
+        assert!(score(&item, item.id, &Answer::Multiple(vec![])).is_err());
+        assert!(score(&item, item.id, &Answer::Multiple(keys.to_vec())).is_err());
+    }
+}
+
+#[test]
+fn a_task_id_or_answer_kind_that_does_not_fit_is_refused() {
+    let item = item(single(4, 0));
+    assert!(score(&item, Uuid::new_v4(), &Answer::Single(Some(0))).is_err());
+    assert!(score(&item, item.id, &Answer::Multiple(vec![0])).is_err());
+    assert!(score(&item, item.id, &Answer::Matching([None, None])).is_err());
 }
