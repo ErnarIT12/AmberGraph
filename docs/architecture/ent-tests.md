@@ -1,6 +1,6 @@
 # ENT practice tests (design)
 
-Status: Phase 4 of the ENT-RAG roadmap (#44). Built: the item model, scoring, blueprints and storage (#59) and the official topic lists (#63), in `src-tauri/src/ent/`. In work: generation (#64). Next: the exam runner, then results. The decisions in "Open questions" need Ernar's answer before the runner starts; the core and generation follow the recommended options.
+Status: Phase 4 of the ENT-RAG roadmap (#44). Built: the item model, scoring, blueprints and storage (#59) and the official topic lists (#63), in `src-tauri/src/ent/`. In work: generation (#64). Next: the exam runner, then results. Ernar's decisions of 2026-12-02 are in "Decisions".
 
 ## Goal
 A student practises the ENT (ҰБТ / ЕНТ) inside Amber with questions generated from their own sources, in the format of the real exam, in Russian or Kazakh, and sees which topics to work on. Every question cites the passage it comes from, so the student can check it, and nothing is shown that the sources do not support.
@@ -49,7 +49,7 @@ Studio quizzes (`src-tauri/src/tutor/studio/`, `src/screens/notebooks/studio/`) 
 ENT tests reuse that machinery (background jobs, citations, Markdown and KaTeX rendering) in a separate `ent` module, since they need a richer item model, blueprints, an exam runner and attempt history.
 
 ## Modes
-1. **Subject drill** (first release): one notebook = one ENT subject. A test follows that subject's blueprint with a timer and no feedback until the student submits. Its result is judged against the subject threshold (5 or 3 points).
+1. **Subject drill** (first release): one notebook = one ENT subject. It starts from the notebook's Studio. A notebook without an ENT subject asks for one first and saves it. A test follows that subject's blueprint at the official pace of 2 minutes per task (40 tasks: 80 minutes, a shorter test proportionally less), or without a timer when the student turns it off, and gives no feedback until the student submits. Its result is judged against the subject threshold (5 or 3 points).
 2. **Topic practice**: a few tasks of chosen types on one topic, untimed, with the answer, explanation and source passage right after each task.
 3. **Full mock ENT** (later): five notebooks mapped to the five subjects, 120 tasks, 240 minutes with the official breaks, 140 points, overall and subject thresholds.
 
@@ -70,8 +70,9 @@ Every item also has: `topic`, `difficulty` (A, B, C), `lang` (`ru` or `kk`), `ex
 2. **Retrieval** per topic with the improved hybrid search (#36, #37) and real source titles (#38).
 3. **Drafting** in small batches (about 5 items per call) as JSON with a fixed schema, using JSON mode where the provider has it (#56) and the existing JSON repair otherwise.
 4. **Deterministic checks**: schema and the ENT shapes above, unique options, answer key in range, non-empty and valid citations, the answer not given away in the stem, the notebook's language, and a light Rust check of the maths (balanced delimiters and braces, known commands); the UI also renders each item with KaTeX once before it enters a test and drops items that fail.
-5. **Blind verification**: a second call sees each item without its key, only with the cited passages, and answers it. The item is kept when that answer equals the key exactly; otherwise it is fixed or regenerated at most twice, then dropped. Solving instead of approving avoids a verifier that agrees with whatever it is shown.
+5. **Blind verification**: a second call sees each item without its key, only with the cited passages, and answers it. The item is kept when that answer equals the key exactly; otherwise it is fixed or regenerated at most twice, then dropped. Solving instead of approving avoids a verifier that agrees with whatever it is shown. A student with a small local model may turn this step off: the checks of step 4 still apply, the items are marked unverified in Rust (never by the model), and every place that shows them, the results included, carries a visible "not verified, double-check the answer" badge.
 6. **Item bank**: accepted items go to `<notebook>/ent/bank/` batch by batch, with progress after each batch. Near-duplicates are dropped by embedding similarity (e5; threshold tuned on real items). Items whose cited source changed or was removed are marked stale and not used.
+7. **Partial coverage**: when the sources cover only part of the subject, the test is shorter, its time scales with it, and the official topics that are missing are listed. Nothing is filled in from outside the sources.
 
 Cost and time: 40 items take about 16 to 36 model calls, which can mean 10 to 25 minutes or more with a small local model. Before generating, the student sees the model, an estimate, and what leaves the device (passages go to a cloud model; nothing leaves with a local one), with a warning when a small local model or Kazakh makes failures likely.
 
@@ -86,37 +87,38 @@ Not seen yet: matching and context tasks, the countdown, the finish confirmation
 
 Where Amber differs on purpose: the strip wraps instead of scrolling, is grouped by task type and shows answered and flagged tasks, so it also serves as the answer map; the whole context block is one screen; the number of options a student may tick is not limited, because point 18 scores a wrong extra choice.
 
-- The timer counts down to a stored deadline, so closing the app or a crash does not stop the clock; the attempt is saved as it goes and reopening resumes it. Warnings at 15 and 5 minutes reach screen readers (not every second); at zero the attempt is submitted.
+- The timer counts down to a stored deadline, so closing the app or a crash does not stop the clock; only Pause does. While a drill is paused the task is hidden (Rust does not hand it out), the remaining time is kept, and the attempt records how often and how long it was paused, which the history shows; the attempt is saved as it goes and reopening resumes it. Warnings at 15 and 5 minutes reach screen readers (not every second); at zero the attempt is submitted.
 - A task grid shows answered, flagged and unanswered tasks; the student moves freely, flags tasks and changes answers until submitting.
 - Keyboard: arrow keys stay inside an option group as usual; J and K (or Alt+arrows) move between tasks, digits pick options, F flags. Reduced motion respected.
-- Time per task is the sum of the intervals it was on screen.
+- Time per task is the sum of the intervals it was on screen, without pauses.
+- Reference tools open as light drawers inside the drill: a basic calculator in Mathematics, Mathematical literacy, Physics, Chemistry, Biology, Informatics and Geography; the periodic table and the solubility table in Chemistry. The trial test shows all three in every subject.
 
 ## Results and review
-- Score and maximum, pass or fail against the threshold, points per task type and per topic, time per task.
+- Score and maximum, pass or fail against the subject's own threshold (a shorter test says that the threshold is for the full one), the pauses, points per task type and per topic, time per task.
 - Each task can be reviewed with the student's answer, the key, the explanation and the cited passage (opens in the reader).
-- "Practise my mistakes" starts a topic practice on the missed items; a missed item can be kept as a flashcard (through `concepts::store::save`, as Studio flashcards do) and so enter FSRS.
+- "Practise my mistakes" starts a topic practice on the missed items; the missed items are listed with all of them selected, and one "Add selected to review" button keeps them as flashcards (through `concepts::store::save`, as Studio flashcards do), so they enter FSRS. Nothing is added without that click.
 - Attempts are Markdown files in `<notebook>/ent/attempts/` (frontmatter: subject, mode, score, maximum, started, finished; an `amber-json` block with a snapshot of the items, the answers, results and times), so later changes to the bank never rewrite history. The notebook's `updated_at` and delete cover `ent/`. Phase 5 builds weak topics on these attempts.
 
 ## Out of scope
 Official question banks or shipped ENT content (licensing), picture-based items for now, creative programmes, proctoring, adaptive testing, and ranking against other students.
 
-## Open questions (Ernar)
-1. Entry point: a new kind inside a notebook's Studio first (recommended), with a full mock ENT screen later?
-2. Subject mapping: an optional "ENT subject" field on a notebook (recommended), or subject tags on sources?
-3. Timing of a subject drill: the official pace of 2 minutes per task (40 tasks: 80 minutes; recommended) or no timer?
-4. May a timed drill be paused? (Recommended: no, as in the real exam; topic practice has no timer.)
-5. Should missed items become FSRS cards automatically, or only when the student keeps them (recommended)?
-6. Topics: follow the official НЦТ 2026 topic list per subject (recommended; the lists are in the app since #63), or also allow topics found in the student's sources?
-7. When the sources cover only part of a subject: build a shorter test and say which topics are missing (recommended), or fill all 40 tasks from the covered topics?
-8. Programme thresholds (70, 75), the 40 extra minutes and creative programmes: later (recommended) or in the first release?
-9. Reference tools: the trial test offers a calculator, the periodic table and a solubility table in every subject. Offer the same three (recommended), or nothing?
-10. Small local models: allow a clearly labelled mode without verification, or require a model that passes verification?
+## Decisions (Ernar, 2026-12-02)
+1. Entry point: a new kind inside a notebook's Studio; the full five-subject mock ENT screen comes later.
+2. Subject: the optional `ent_subject` field of a notebook; when it is unset, starting a drill asks for it and saves it.
+3. Timing: 2 minutes per task scaled to the actual number of tasks, with a switch to an untimed drill; topic practice is untimed by default.
+4. Pause: allowed in a timed drill; the task is hidden while paused and the attempt is marked as paused in the history.
+5. Missed items reach FSRS only when the student confirms: preselected on the results screen, one click to add them.
+6. Topics: the official НЦТ 2026 list per subject.
+7. Partial coverage: a shorter drill strictly from the notebook's sources, with the uncovered official topics listed.
+8. Programme thresholds (70, 75), the 40 extra minutes and creative programmes wait for the full mock ENT; a drill shows only the subject's threshold.
+9. Reference tools: a basic calculator in STEM subjects and Geography, the periodic and solubility tables in Chemistry, as drawers in the drill.
+10. Small local models: a clearly labelled unverified mode with a warning badge instead of a block; the JSON schema is still enforced.
 
 ## Implementation
 - P4.1 Item model, shapes, point-18 scoring, blueprints, storage in the `ent` module, Rust and TS types: done (#59). Official topic lists: done (#63).
 - P4.2 Generation, deterministic checks, blind verification and item bank as a background job with batch progress: #64, on top of #36, #37, #38 and #56.
-- P4.3 Exam runner and topic practice UI (screenshots in light/dark, EN/RU/KZ; design confirmed by Ernar).
-- P4.4 Results, review, attempt history, missed items to flashcards.
+- P4.3 Exam engine without UI: #67. Exam runner and topic practice UI (screenshots in light/dark, EN/RU/KZ; design confirmed by Ernar): #68.
+- P4.4 Results, review, attempt history, missed items to flashcards: #69.
 - P4.5 Full mock ENT across notebooks.
 
 Textbooks as sources: text cleanup and size limits (#57 stage 1) are done; page numbers in citations, layout-aware PDF, OCR for scans and formulas follow in #57, and one-click import of official textbooks in #58.
