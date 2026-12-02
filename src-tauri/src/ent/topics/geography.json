@@ -1,0 +1,196 @@
+{
+  "subject": "geography",
+  "source": "https://testcenter.kz/wp-content/uploads/2025/10/17_География_рус.pdf",
+  "edition": "2026",
+  "sections": [
+    {
+      "title_ru": "Методы географических исследований",
+      "title_kk": "Географиялық зерттеу әдістері",
+      "topics": [
+        {
+          "id": "general_geographic_methods_and_explorers",
+          "title_ru": "Общегеографические методы. Исследования и исследователи",
+          "title_kk": "Жалпы географиялық әдістер. Зерттеулер және зерттеушілер",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Картография и геоинформатика",
+      "title_kk": "Картография және геоинформатика",
+      "topics": [
+        {
+          "id": "cartography",
+          "title_ru": "Картография",
+          "title_kk": "Картография",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "geoinformatics_basics",
+          "title_ru": "Основы геоинформатики",
+          "title_kk": "Геоинформатика негіздері",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Физическая география. Природопользование и геоэкология",
+      "title_kk": "Физикалық география. Табиғатты пайдалану және геоэкология",
+      "topics": [
+        {
+          "id": "lithosphere",
+          "title_ru": "Литосфера",
+          "title_kk": "Литосфера",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "atmosphere",
+          "title_ru": "Атмосфера",
+          "title_kk": "Атмосфера",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "hydrosphere",
+          "title_ru": "Гидросфера",
+          "title_kk": "Гидросфера",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "biosphere",
+          "title_ru": "Биосфера",
+          "title_kk": "Биосфера",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "natural_territorial_complexes",
+          "title_ru": "Природнотерриториальные комплексы",
+          "title_kk": "Табиғи-аумақтық кешендер",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "nature_management_and_geoecology",
+          "title_ru": "Природопользование и геоэкология",
+          "title_kk": "Табиғатты пайдалану және геоэкология",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "geoecological_research",
+          "title_ru": "Основы геоэкологических исследований",
+          "title_kk": "Геоэкологиялық зерттеулер негіздері",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Социальная география",
+      "title_kk": "Әлеуметтік география",
+      "topics": [
+        {
+          "id": "population_geography",
+          "title_ru": "География населения",
+          "title_kk": "Халық географиясы",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Экономическая география. Геоэкономика",
+      "title_kk": "Экономикалық география. Геоэкономика",
+      "topics": [
+        {
+          "id": "natural_resources",
+          "title_ru": "Природные ресурсы",
+          "title_kk": "Табиғи ресурстар",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "socioeconomic_resources",
+          "title_ru": "Социально-экономические ресурсы",
+          "title_kk": "Әлеуметтік-экономикалық ресурстар",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "world_economy_structure",
+          "title_ru": "Отраслевая и территориальная структура мирового хозяйства",
+          "title_kk": "Дүниежүзілік шаруашылықтың салалық және аумақтық құрылымы",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "world_economy_trends_and_indicators",
+          "title_ru": "Тенденции и показатели развития мирового хозяйства",
+          "title_kk": "Дүниежүзі шаруашылықтың даму үдерістері мен көрсеткіштері",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "geoeconomics_basics",
+          "title_ru": "Основы геоэкономики",
+          "title_kk": "Геоэкономика негіздері",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Страноведение с основами политической географии. Геополитика",
+      "title_kk": "Елтану және саяси география негіздері. Геосаясат",
+      "topics": [
+        {
+          "id": "countries_of_the_world",
+          "title_ru": "Страны мира",
+          "title_kk": "Дүниежүзі елдері",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "world_regions",
+          "title_ru": "Регионы мира",
+          "title_kk": "Дүниежүзі аймақтары",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "country_comparison_methods",
+          "title_ru": "Методы сравнения стран",
+          "title_kk": "Дүниежүзі елдерін салыстыру әдістері",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "geopolitics_basics",
+          "title_ru": "Основы геополитики",
+          "title_kk": "Геосаясат негіздері",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Глобальные проблемы человечества",
+      "title_kk": "Адамзаттың ғаламдық проблемалары",
+      "topics": [
+        {
+          "id": "solving_global_problems",
+          "title_ru": "Решение глобальных проблем",
+          "title_kk": "Ғаламдық проблемаларды шешу",
+          "grades": [],
+          "share": null
+        }
+      ]
+    }
+  ]
+}

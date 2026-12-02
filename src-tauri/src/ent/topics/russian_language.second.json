@@ -1,0 +1,75 @@
+{
+  "subject": "russian_language",
+  "medium": "second",
+  "source": "https://testcenter.kz/wp-content/uploads/2025/10/06_Русский-язык-с-нерусским-языком-обучения.pdf",
+  "edition": "2026",
+  "sections": [
+    {
+      "title_ru": "Орфографические нормы",
+      "title_kk": null,
+      "topics": [
+        {
+          "id": "language_units",
+          "title_ru": "Языковые единицы",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Грамматические и пунктуационные нормы",
+      "title_kk": null,
+      "topics": [
+        {
+          "id": "morphology_nouns_pronouns_adjectives_adverbs_function",
+          "title_ru": "Морфология (существительное, местоимение, прилагательное, наречие, служебные части речи)",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "morphology_numerals",
+          "title_ru": "Морфология (числительное)",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "morphology_verb_participle_gerund",
+          "title_ru": "Морфология (глагол, причастие, деепричастие)",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "simple_sentence_syntax",
+          "title_ru": "Синтаксис простого предложения",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "complex_sentence_syntax",
+          "title_ru": "Синтаксис сложного предложения",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Чтение",
+      "title_kk": null,
+      "topics": [
+        {
+          "id": "text_work",
+          "title_ru": "Работа с текстом",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        }
+      ]
+    }
+  ]
+}

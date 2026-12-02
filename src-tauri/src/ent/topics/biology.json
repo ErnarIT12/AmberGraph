@@ -1,0 +1,109 @@
+{
+  "subject": "biology",
+  "source": "https://testcenter.kz/wp-content/uploads/2025/10/27_Биология_рус.pdf",
+  "edition": "2026",
+  "sections": [
+    {
+      "title_ru": "Многообразие, структура и функции живых организмов. Организмы и окружающая среда",
+      "title_kk": "Тірі ағзалардың көптүрлілігі, құрылымы мен қызметтері. Ағза мен қоршаған орта",
+      "topics": [
+        {
+          "id": "biodiversity_ecosystems_human_impact",
+          "title_ru": "Разнообразие живых организмов. Биосфера, экосистема, популяция. Влияние человеческой деятельности на окружающую среду",
+          "title_kk": "Тірі ағзалардың көптүрлілігі. Биосфера, экожүйе, популяция. Адам қызметінің қоршаған ортаға әсері",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "nutrition",
+          "title_ru": "Питание",
+          "title_kk": "Қоректену",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "substance_transport",
+          "title_ru": "Транспорт веществ",
+          "title_kk": "Заттардың тасымалдануы",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "respiration",
+          "title_ru": "Дыхание",
+          "title_kk": "Тыныс алу",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "excretion",
+          "title_ru": "Выделение",
+          "title_kk": "Бөліп шығару",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "movement_and_biophysics",
+          "title_ru": "Движение. Биофизика",
+          "title_kk": "Қозғалыс. Биофизика",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "coordination_and_regulation",
+          "title_ru": "Координация и регуляция",
+          "title_kk": "Координация және реттелу",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Размножение, наследственность, изменчивость. Эволюционное развитие",
+      "title_kk": "Көбею, тұқым қуалаушылық, өзгергіштік. Эволюциялық даму",
+      "topics": [
+        {
+          "id": "reproduction_growth_development",
+          "title_ru": "Размножение. Рост и развитие",
+          "title_kk": "Көбею. Өсу және даму",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "cell_cycle_and_cell_biology",
+          "title_ru": "Клеточный цикл. Клеточная биология",
+          "title_kk": "Жасушалық айналым. Жасушалық биология",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "genetics_selection_evolution",
+          "title_ru": "Закономерности наследственности и изменчивости. Основы селекции. Эволюционное развитие",
+          "title_kk": "Тұқым қуалаушылық пен өзгергіштік заңдылықтары. Селекция негіздері. Эволюциялық даму",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Прикладные интегрированные науки",
+      "title_kk": "Қолданбалы кіріктірілген ғылымдар",
+      "topics": [
+        {
+          "id": "molecular_biology_and_biochemistry",
+          "title_ru": "Молекулярная биология и биохимия",
+          "title_kk": "Молекулалық биология мен биохимия",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "microbiology_biotechnology_biomedicine_bioinformatics",
+          "title_ru": "Микробиология и биотехнология. Биомедицина и биоинформатика",
+          "title_kk": "Микробиология және биотехнология. Биомедицина және биоинформатика",
+          "grades": [],
+          "share": null
+        }
+      ]
+    }
+  ]
+}

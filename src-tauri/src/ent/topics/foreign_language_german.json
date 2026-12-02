@@ -1,0 +1,107 @@
+{
+  "subject": "foreign_language_german",
+  "source": "https://testcenter.kz/wp-content/uploads/2025/10/32_Немецкий-язык_рус.pdf",
+  "edition": "2026",
+  "sections": [
+    {
+      "title_ru": "Лексика и орфография",
+      "title_kk": "Лексика мен орфография",
+      "topics": [
+        {
+          "id": "lexical_units_synonyms_antonyms_polysemy",
+          "title_ru": "Лексические единицы, синонимы, антонимы. Многозначные слова",
+          "title_kk": "Лексикалық бірліктер, синонимдер, антонимдер, көпмағыналы сөздер",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Морфология",
+      "title_kk": "Морфология",
+      "topics": [
+        {
+          "id": "verb",
+          "title_ru": "Глагол",
+          "title_kk": "Етістік",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "function_words",
+          "title_ru": "Служебные части речи",
+          "title_kk": "Қызметтік сөз таптары",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "noun",
+          "title_ru": "Существительное",
+          "title_kk": "Зат есім",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "adjective_and_adverb",
+          "title_ru": "Прилагательное и наречие",
+          "title_kk": "Сын есім мен үстеу",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "pronoun",
+          "title_ru": "Местоимение",
+          "title_kk": "Есімдік",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "numeral",
+          "title_ru": "Числительное",
+          "title_kk": "Сан есім",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Синтаксис",
+      "title_kk": "Синтаксис",
+      "topics": [
+        {
+          "id": "sentences",
+          "title_ru": "Предложения",
+          "title_kk": "Сөйлем",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Синтез и анализ",
+      "title_kk": "Синтез және талдау",
+      "topics": [
+        {
+          "id": "work_with_speech_norms",
+          "title_ru": "Работа с речевыми нормами",
+          "title_kk": "Сөйлеу нормаларымен жұмыс",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Чтение",
+      "title_kk": "Оқылым",
+      "topics": [
+        {
+          "id": "text_work",
+          "title_ru": "Работа с текстом",
+          "title_kk": "Мәтінмен жұмыс үстеу",
+          "grades": [],
+          "share": null
+        }
+      ]
+    }
+  ]
+}

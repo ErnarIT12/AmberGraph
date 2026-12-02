@@ -4,6 +4,7 @@ pub mod blueprint;
 pub mod model;
 pub mod scoring;
 pub mod store;
+pub mod topics;
 
 #[cfg(test)]
 mod tests;

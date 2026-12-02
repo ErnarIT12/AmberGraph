@@ -1,0 +1,260 @@
+{
+  "subject": "russian_language",
+  "medium": "native",
+  "source": "https://testcenter.kz/wp-content/uploads/2025/10/05_Русский-язык.pdf",
+  "edition": "2026",
+  "sections": [
+    {
+      "title_ru": "Фонетика и орфография",
+      "title_kk": null,
+      "topics": [
+        {
+          "id": "roots_ne_and_endings",
+          "title_ru": "Гласные и согласные в корне слова, НЕ с именами существительными, прилагательными, отрицательными местоимениями, глаголами, а также окончания в разных частях речи",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "hard_soft_signs_compounds_affixes",
+          "title_ru": "Разделительные Ъ и Ь знаки, сложные имена существительные, прилагательные, имена числительные, неопределенные местоимения, а также приставки и суффиксы в разных частях речи",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "vowels_after_sibilants_verb_endings_suffixes",
+          "title_ru": "Гласные после шипящих и Ц, НЕ с разными частями речи, окончания глаголов, суффиксы в разных частях речи",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "homonymous_parts_of_speech",
+          "title_ru": "Омонимичные самостоятельные и служебные части речи",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Лексика",
+      "title_kk": null,
+      "topics": [
+        {
+          "id": "word_meanings_synonyms_antonyms_tropes",
+          "title_ru": "Слова с прямым и переносным значением, синонимы, антонимы, омонимы и многозначные слова, заимствованные слова, эмоционально-окрашенные слова; гиперболы, эпитеты, сравнения",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "phraseology_metaphor_rhetorical_figures",
+          "title_ru": "Фразеологические обороты; метафоры, олицетворения, риторические фигуры, антитеза, перифраз",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "paronyms_terms_allegory_inversion_anaphora",
+          "title_ru": "Паронимы, термины; аллегория, инверсия, анафора",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "professionalisms_neologisms_gradation",
+          "title_ru": "Профессиональные слова, термины, неологизмы, инверсия, градация",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "repetitions_and_cliches",
+          "title_ru": "Повторы и штампы",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "stylistically_marked_words_abbreviations_parcellation",
+          "title_ru": "Стилистически окрашенные слова, аббревиатура, парцелляция",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Стилистика",
+      "title_kk": null,
+      "topics": [
+        {
+          "id": "official_publicistic_scientific_styles",
+          "title_ru": "Лексика официально-делового стиля, публицистического и научного стилей, стилистические фигуры в соответствии с целью и ситуацией общения",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "expressive_means_and_stylistic_figures",
+          "title_ru": "Различные изобразительно-выразительные средства языка, стилистические фигуры в соответствии с целью и ситуацией общения",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Морфология",
+      "title_kk": null,
+      "topics": [
+        {
+          "id": "nominal_parts_of_speech_agreement",
+          "title_ru": "Именные части речи, согласованные в роде, числе и падеже",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "case_forms_numerals_adjectives_pronouns",
+          "title_ru": "Падежные формы имен числительных, имен прилагательных, местоимений",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "verb_forms_and_function_words",
+          "title_ru": "Глагол и его формы, служебные части речи",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "conjunctions_in_complex_sentences",
+          "title_ru": "Морфологические средства связи (союзы и союзные слова) в сложных предложениях",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Синтаксис простого предложения",
+      "title_kk": null,
+      "topics": [
+        {
+          "id": "direct_speech_address_dash_homogeneous",
+          "title_ru": "Знаки препинания при прямой речи и обращении, тире в простом предложении, однородными членами, а также с обобщающим словом при однородных членах предложения",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "introductory_words_direct_indirect_speech",
+          "title_ru": "Знаки препинания в предложениях с вводными конструкциями, при прямой и косвенной речи",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "detached_modifiers_and_adverbials",
+          "title_ru": "Знаки препинания в простых, осложненных обособленным определением и обстоятельством в предложениях",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "clarifying_members_quotations_elliptical",
+          "title_ru": "Знаки препинания при уточняющих, а также членах предложения, цитировании в неполных предложениях",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "punctuation_simple_and_complicated",
+          "title_ru": "Знаки препинания в простых, простых осложненных предложениях",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "punctuation_simple_and_complex_mixed",
+          "title_ru": "Знаки препинания в простых, простых осложненных и сложных предложениях с разными видами связи",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Синтаксис сложного предложения",
+      "title_kk": null,
+      "topics": [
+        {
+          "id": "morphological_connectors_complex_sentences",
+          "title_ru": "Морфологические средства связи (союзы и союзные слова) в сложных предложениях",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "punctuation_complex_sentences",
+          "title_ru": "Знаки препинания в сложных предложениях",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "punctuation_complex_mixed_relations",
+          "title_ru": "Знаки препинания в сложных предложениях с разными видами связи",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Работа с текстом",
+      "title_kk": null,
+      "topics": [
+        {
+          "id": "explicit_implicit_information_texts",
+          "title_ru": "Открытая и скрытая (подтекст), основная и детальная информация сплошных и несплошных текстов, соотнесение заключённой в тексте информации с информацией других источников/ личным опытом",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "text_structure_idea_and_expressive_means",
+          "title_ru": "Особенности структуры текста, раскрывающие основную мысль. Интерпретация содержания предложения, абзаца, соотнесение его с темой, основной идеей, авторской позицией. Роль примечаний, иллюстраций, подзаголовков в передаче основной мысли текста. Специальная лексика, аббревиация, перифраз, аллюзия, эвфемизмы и другие средства выразительности в тексте. Изобразительно-выразительные средства, стилистические фигуры и другие приемы в тексте",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "text_structure_and_main_idea",
+          "title_ru": "Особенности и роль структуры текста в передаче основной мысли.",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "scientific_and_publicistic_text_genres",
+          "title_ru": "Типы, признаки и языковые особенности текстов разных жанров научно-популярного подстиля (статья, очерк, эссе), публицистического стиля (путевой очерк, заметка, пресс-релиз, репортаж, публичное выступление). Стилистические особенности текстов научного (аннотация, научная статья) и публицистического стилей (композиционные, языковые и жанровые)",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "information_synthesis_and_stylistic_analysis",
+          "title_ru": "Извлечение и синтезирование информации из различных источников, определение ее актуальности, противоречивости, достоверности, целевой аудитории. Стилистические особенности текстов (композиционные, языковые и жанровые) на основании темы, основной мысли, проблемы, цели, целевой аудитории, позиции автора",
+          "title_kk": null,
+          "grades": [],
+          "share": null
+        }
+      ]
+    }
+  ]
+}

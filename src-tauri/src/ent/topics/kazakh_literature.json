@@ -1,0 +1,266 @@
+{
+  "subject": "kazakh_literature",
+  "medium": "native",
+  "source": "https://testcenter.kz/wp-content/uploads/2026/04/30_Қазақ-әдебиеті.pdf",
+  "edition": "2026",
+  "sections": [
+    {
+      "title_ru": null,
+      "title_kk": "Ежелгі дәуір әдебиеті",
+      "topics": [
+        {
+          "id": "ancient_turkic_literature",
+          "title_ru": null,
+          "title_kk": "«Алып Ер Тұңға», Орхон-Енисей ескерткіштері, «Күлтегін» жыры, Қорқыт «Байбөрі баласы Бамсы-Байрақ туралы жыр», Қорқыттың нақыл сөздері, Ахмет Йассауи «Даналық кітабы», Ж. Баласағұн «Құтты білік», Әл Фараби \"Қашықтасың туған жер\", \"Тіршілікте құрыштай бол төзімді\"",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "Халық ауыз әдебиеті",
+      "topics": [
+        {
+          "id": "folk_fairy_tales",
+          "title_ru": null,
+          "title_kk": "«Керқұла атты Кендебай» ертегісі, «Аяз би» ертегісі",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "heroic_and_lyric_epics",
+          "title_ru": null,
+          "title_kk": "\"Қобыланды батыр\" жыры, \"Қыз Жібек\" жыры",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "oratory_of_biys",
+          "title_ru": null,
+          "title_kk": "Майқы би мен Мөңке бидің шешендік сөздері, Әнет баба «Не арсыз. Не ғайып. Не даусыз», Төле би «Ердің бақыты – әйел», Әйтеке би «Қасқакөл дауы», Қазыбек би «Кім жақын? Не қымбат? Не қиын?», Сырым Датұлы «Балаби мен Сырым»",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "Жыраулар поэзиясы",
+      "topics": [
+        {
+          "id": "zhyrau_asan_zhiembet_kaztugan_aktamberdi",
+          "title_ru": null,
+          "title_kk": "Асан қайғы \"Асан қайғының жерге айтқан сыны\", Жиембет жырау «Еңсегей бойлы Ер Есім», Қазтуған жырау «Қазтуғанның қонысымен қоштасуы», Ақтамберді жырау «Күлдір-күлдір кісінетіп», «Балаларыма өсиет»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "zhyrau_shalkiiz_dospambet_bukhar",
+          "title_ru": null,
+          "title_kk": "Шалкиіз жырау «Би Темірге бірінші толғауы»; Доспамбет жырау \"Қоғалы көлдер, қом сулар\", \"Айналайын, Ақ Жайық\", Бұқар жырау «Тілек», «Әй, Абылай, Абылай», «Асқар таудың өлгені»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "zar_zaman_and_19c_zhyrau",
+          "title_ru": null,
+          "title_kk": "Ш. Қанайұлы «Зар Заман», С. Аронұлы «Сүйінбай мен Қатағанның айтысы», М. Мөңкеұлы «Үш қиян», «Сарыарқа», Нысанбай жырау «Кенесары-Наурызбай», Дулат Бабатайұлы \"О, Ақтан жас, Ақтан жас\"",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "XIX ғасыр әдебиеті",
+      "topics": [
+        {
+          "id": "makhambet_otemisuly",
+          "title_ru": null,
+          "title_kk": "М. Өтемісұлы «Махамбеттің Баймағамбетке айтқаны», «Мен, мен, мен едім», «Бағаналы терек»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "ualikhanov_and_toraigyrov",
+          "title_ru": null,
+          "title_kk": "Ш. Уәлиханов «Ыстықкөл күнделігі», С. Торайғыров \"Шығамын тірі болсам адам болып\", \"Шәкірт ойы\"",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "altynsarin_prose",
+          "title_ru": null,
+          "title_kk": "Ы. Алтынсарин «Атымтай жомарт», «Қыпшақ Сейітқұл», «Дүние қалай етсең табылады»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "abai_poems_and_iskander",
+          "title_ru": null,
+          "title_kk": "А. Құнанбаев «Сегіз аяқ», «Өлең – сөздің патшасы, сөз сарасы», «Көңілім қайтты достан да, дұшпаннан да», «Сабырсыз, арсыз, еріншек», «Қалың елім, қазағым, қайран жұртым», «Болыс болдым, мінеки», «Лай суға май бітпес қой өткенге» өлеңдері, «Ескендір» поэмасы, \"Мен жазбаймын өлеңді ермек үшін\", \"Ғылым таппай мақтанба\" өлеңдері",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "abai_words_of_edification",
+          "title_ru": null,
+          "title_kk": "А. Құнанбаев қара сөздері: \"Бірінші сөз\", \"Жетінші сөз\", \"Отыз бірінші сөз\", «Он жетінші сөзі», «Отыз екінші сөзі», «Отыз үшінші сөзі»",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "XX ғасырдың I жартысындағы әдебиет",
+      "topics": [
+        {
+          "id": "seifullin_baitursynuly_zhabaev",
+          "title_ru": null,
+          "title_kk": "С. Сейфуллин «Сыр сандық», А. Байтұрсынұлы \"Егіннің бастары\", \"Адамдық диқаншысы\", Ж. Жабаев «Зілді бұйрық»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "shakarim_aimauytov_amanzholov",
+          "title_ru": null,
+          "title_kk": "Ш. Құдайбердіұлы «Еңлік-Кебек» дастаны, «Жастарға», Ж. Аймауытов «Ақбілек», Қ. Аманжолов «Өзім туралы»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "zhansugirov_and_mailin",
+          "title_ru": null,
+          "title_kk": "І. Жансүгіров «Құлагер», Б. Майлин «Шұғаның белгісі»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "zhumabaev_dulatov_musirepov",
+          "title_ru": null,
+          "title_kk": "М. Жұмабаев «Батыр Баян», М. Дулатов «Бақытсыз Жамал», Ғ. Мүсірепов «Ұлпан»",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "XX ғасырдың II жартысындағы әдебиет",
+      "topics": [
+        {
+          "id": "aibergenov_and_sokpakbaev",
+          "title_ru": null,
+          "title_kk": "Т. Айбергенов «Сағыныш», Б. Соқпақбаев \"Менің атым - Қожа\"",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "akhtanov_moldagaliev_makataev",
+          "title_ru": null,
+          "title_kk": "Т. Ахтанов «Күй аңызы», Т. Молдағалиев «Бауырлар», М. Мақатаев «Аққулар ұйықтағанда»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "auezov_sargaskaev_shakhanov",
+          "title_ru": null,
+          "title_kk": "М. Әуезов «Көксерек», С. Сарғасқаев «Тәмпіш қара», М. Шаханов «Нарынқұм зауалы»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "muratbekov_bokei_momyshuly_isabekov",
+          "title_ru": null,
+          "title_kk": "С. Мұратбеков \"Жусан иісі\", О. Бөкей \"Тортай мінер ақбоз ат\", Б. Момышұлы «Ұшқан ұя», Д. Исабеков «Әпке» драмасы",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "auezov_esenberlin_kekilbaev",
+          "title_ru": null,
+          "title_kk": "М. Әуезов «Абай жолы» роман-эпопеясы, І. Есенберлин «Қаһар»; Ә. Кекілбаев «Аңыздың ақыры»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "magauin_kaisenov_zhumadilov_aitmatov",
+          "title_ru": null,
+          "title_kk": "М. Мағауин «Шақан-шері», Қ. Қайсенов «Жау тылындағы бала»; Қ. Жұмаділов «Тағдыр», Ш. Айтматов «Алғашқы ұстаз»",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "Қазіргі заман әдебиеті",
+      "topics": [
+        {
+          "id": "murtaza_abdikov_esdauletov",
+          "title_ru": null,
+          "title_kk": "Ш. Мұртаза «Тәуекел той», Т. Әбдіков «Қонақтар», Ұ. Есдәулетов «Біз түркілерміз»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "nurmagambetov_and_akysh",
+          "title_ru": null,
+          "title_kk": "Т. Нұрмағамбетов \"Анасын сағынған бала\", Н. Ақыш \"Нағыз әже қайда\"",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "mukanova_altai_abdikadyrov",
+          "title_ru": null,
+          "title_kk": "Р. Мұқанова «Мәңгілік бала бейне», А. Алтай \"Прописка\", Қ. Әбдіқадыров «Қажымұқан»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "kabanbai_and_sakhiev",
+          "title_ru": null,
+          "title_kk": "М. Қабанбай \"Бауыр\", Ж. Сахиев «Айдағы жасырынбақ»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "kusaiynov_sakhiev_suleimenov",
+          "title_ru": null,
+          "title_kk": "Ш. Құсайынов «Томирис», Ж. Сахиев «Дабыл», А. Сүлейменов «Бесатар»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "elubai_and_asemkulov",
+          "title_ru": null,
+          "title_kk": "С. Елубай «Жалған дүние», Т. Әсемқұлов «Бекторының қазынасы»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "mukhambetkaliuly_tar_kezen",
+          "title_ru": null,
+          "title_kk": "Қ. Мұхамбетқалиұлы \"Тар кезең\"",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "Көркем шығарма үзіндісімен жұмыс",
+      "topics": [
+        {
+          "id": "literary_excerpt_work",
+          "title_ru": null,
+          "title_kk": "Көркем шығарма үзіндісімен жұмыс",
+          "grades": [],
+          "share": null
+        }
+      ]
+    }
+  ]
+}
