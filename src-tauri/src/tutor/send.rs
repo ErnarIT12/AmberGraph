@@ -1,7 +1,8 @@
 //! One tutor exchange: find passages, ask the model, stream the answer, save the chat.
 //!
-//! The library lock is held by `prepare` (retrieval) and by `finish` (file writes) only;
-//! the model call in between runs without it.
+//! `prepare` (retrieval) and `finish` (file writes) run under the library lock, except that
+//! retrieval gives it back while it embeds the query and scores the vectors; the model call
+//! in between runs without it.
 
 use super::chats::{self, ChatSummary, Mode, Role, Source, Turn};
 use super::citations::cited_numbers;

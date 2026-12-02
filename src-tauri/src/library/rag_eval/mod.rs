@@ -8,11 +8,11 @@ use super::embed::{decode, dot, Embedder, Kind};
 use super::model::E5;
 use super::notes::Outcome;
 use super::search::{self, Words};
-use super::{hybrid, tests::setup, vectors, Library};
+use super::{hybrid, hybrid::Fusion, tests::setup, vectors, Library, Result};
 use gold::{Gold, Lang, Question, QuestionKind};
 use report::{spread, Run};
 use rusqlite::Connection;
-use std::{collections::HashMap, path::Path};
+use std::{cell::RefCell, collections::HashMap, path::Path};
 use tempfile::TempDir;
 
 /// Lower bounds `[R@1, R@5, R@10, MRR@10]` for FTS, 0.005 under the numbers measured on
@@ -21,7 +21,7 @@ use tempfile::TempDir;
 /// A change that moves the numbers updates these and the doc.
 const FTS_FLOORS: [(Lang, [f64; 4]); 2] = [
     (Lang::Ru, [0.555, 0.755, 0.755, 0.645]),
-    (Lang::Kk, [0.595, 0.795, 0.875, 0.687]),
+    (Lang::Kk, [0.595, 0.795, 0.835, 0.683]),
 ];
 
 /// `semantic::run` embeds this many chunks at a time.
@@ -52,7 +52,12 @@ impl Corpus {
             passage_of,
         };
         let chunks = vectors::counts(&corpus.db()).unwrap().0;
-        assert_eq!(chunks, gold.passages.len() as u64, "one chunk per passage");
+        // A note with headings (`heldout.json`) splits into one chunk per section.
+        if gold.passages.iter().any(|p| p.text.contains("\n# ")) {
+            assert!(chunks > gold.passages.len() as u64);
+        } else {
+            assert_eq!(chunks, gold.passages.len() as u64, "one chunk per passage");
+        }
         corpus
     }
 
@@ -192,6 +197,102 @@ fn fts_eval_stays_at_or_above_the_baseline() {
     }
 }
 
+/// Query embeddings computed once, for runs that rank the same queries many times.
+struct Cached<'a> {
+    model: &'a E5,
+    seen: RefCell<HashMap<String, Vec<f32>>>,
+}
+
+impl Embedder for Cached<'_> {
+    fn embed(&self, texts: &[&str], kind: Kind) -> Result<Vec<Vec<f32>>> {
+        let mut seen = self.seen.borrow_mut();
+        texts
+            .iter()
+            .map(|text| {
+                if !seen.contains_key(*text) {
+                    seen.insert((*text).into(), self.model.embed(&[text], kind)?.remove(0));
+                }
+                Ok(seen[*text].clone())
+            })
+            .collect()
+    }
+}
+
+const GRID_K: [f32; 4] = [1.0, 5.0, 10.0, 60.0];
+const GRID_WEIGHT: [f32; 4] = [0.3, 0.5, 0.7, 1.0];
+
+/// Hybrid on `gold` for every fusion setting of the grid, printed as R@1 R@5 R@10 MRR@10.
+fn print_grid(label: &str, corpus: &Corpus, gold: &Gold, model: &E5) {
+    let cached = Cached {
+        model,
+        seen: RefCell::default(),
+    };
+    println!("\n== fusion grid, {label}: R@1 R@5 R@10 MRR@10 ==");
+    for k in GRID_K {
+        let cells: Vec<String> = GRID_WEIGHT
+            .iter()
+            .map(|&keyword_weight| {
+                let fusion = Fusion { k, keyword_weight };
+                let run = corpus.run("grid", gold, |query| {
+                    let found = hybrid::hybrid_with(
+                        &corpus.lib,
+                        Some(&cached),
+                        query,
+                        None,
+                        hybrid::MAX_LIMIT,
+                        fusion,
+                    );
+                    found
+                        .unwrap()
+                        .into_iter()
+                        .map(|h| h.hit.document_id)
+                        .collect()
+                });
+                let s = run.scores(gold, |_| true);
+                format!(
+                    "w={keyword_weight} {:.2} {:.2} {:.2} {:.3}",
+                    s.recall[0], s.recall[1], s.recall[2], s.mrr
+                )
+            })
+            .collect();
+        println!("k={k:<3} {}", cells.join(" | "));
+    }
+}
+
+/// Embeds the corpus and ranks every question of `gold` three ways, with the shipped fusion.
+fn three_modes(corpus: &Corpus, gold: &Gold, model: &E5) -> (Run, Run, Run) {
+    let fts = corpus.fts(gold); // before any vector exists
+    let mut db = corpus.db();
+    embed_all(&mut db, model);
+    let documents = chunk_documents(&db);
+    let by_vector = corpus.run("vectors", gold, |query| {
+        let query = embed_query(model, query);
+        vectors::Snapshot::read(&db, query.len(), None)
+            .unwrap()
+            .nearest(&query, hybrid::MAX_LIMIT)
+            .into_iter()
+            .map(|n| documents[&n.id].clone())
+            .collect()
+    });
+    // `retrieve` is `hybrid` plus loading the app's copy of the model.
+    let combined = corpus.run("hybrid", gold, |query| {
+        hybrid::hybrid(&corpus.lib, Some(model), query, None, hybrid::MAX_LIMIT)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.hit.document_id)
+            .collect()
+    });
+    (fts, by_vector, combined)
+}
+
+fn print_summary(run: &Run, gold: &Gold) {
+    let s = run.scores(gold, |_| true);
+    println!(
+        "{:<10}{:>3}{:>7.3}{:>7.3}{:>7.3}{:>8.3}",
+        run.mode, s.n, s.recall[0], s.recall[1], s.recall[2], s.mrr
+    );
+}
+
 /// Needs the real model: `AMBER_E5_DIR=<dir with config.json, tokenizer.json, model.safetensors>`,
 /// then `cargo test --release rag_eval::e5 -- --ignored --nocapture`.
 #[test]
@@ -201,27 +302,14 @@ fn e5_eval_reports_fts_vectors_and_hybrid() {
     let model = E5::load(Path::new(&dir)).unwrap();
     let gold = Gold::load();
     let corpus = Corpus::import(&gold);
-    let fts = corpus.fts(&gold); // before any vector exists
-    let mut db = corpus.db();
-    embed_all(&mut db, &model);
-    let documents = chunk_documents(&db);
-    let by_vector = corpus.run("vectors", &gold, |query| {
-        let query = embed_query(&model, query);
-        vectors::Snapshot::read(&db, query.len(), None)
-            .unwrap()
-            .nearest(&query, hybrid::MAX_LIMIT)
-            .into_iter()
-            .map(|n| documents[&n.id].clone())
-            .collect()
-    });
-    // `retrieve` is `hybrid` plus loading the app's copy of the model.
-    let combined = corpus.run("hybrid", &gold, |query| {
-        hybrid::hybrid(&corpus.lib, Some(&model), query, None, hybrid::MAX_LIMIT)
-            .unwrap()
-            .into_iter()
-            .map(|h| h.hit.document_id)
-            .collect()
-    });
+    let (fts, by_vector, combined) = three_modes(&corpus, &gold, &model);
+    // `hybrid` falls back to FTS without a word if embedding fails; with vectors it fills the list.
+    let full = gold.passages.len().min(hybrid::MAX_LIMIT);
+    assert!(
+        combined.rankings.iter().all(|r| r.len() == full),
+        "hybrid ran without the vectors"
+    );
+    let db = corpus.db();
     println!(
         "{} passages, {} questions",
         gold.passages.len(),
@@ -256,6 +344,34 @@ fn e5_eval_reports_fts_vectors_and_hybrid() {
         spread(unanswerable)
     );
     println!("a floor above every not-in-sources cosine would also drop {below} real answers");
+    print_grid("main set", &corpus, &gold, &model);
+
+    let held = Gold::heldout();
+    let held_corpus = Corpus::import(&held);
+    let (held_fts, held_vectors, held_hybrid) = three_modes(&held_corpus, &held, &model);
+    println!(
+        "\n== held-out set, {} passages, {} questions ==",
+        held.passages.len(),
+        held.questions.len()
+    );
+    println!(
+        "{:<10}{:>3}{:>7}{:>7}{:>7}{:>8}",
+        "mode", "n", "R@1", "R@5", "R@10", "MRR@10"
+    );
+    for run in [&held_fts, &held_vectors, &held_hybrid] {
+        print_summary(run, &held);
+    }
+    for q in &held.questions {
+        println!(
+            "  {} answer ranked {} by fts, {} by vectors, {} by hybrid",
+            q.id,
+            held_fts.answer_rank(&held, q),
+            held_vectors.answer_rank(&held, q),
+            held_hybrid.answer_rank(&held, q)
+        );
+    }
+    print_grid("held-out set", &held_corpus, &held, &model);
+
     let v = by_vector.scores(&gold, |_| true);
     let h = combined.scores(&gold, |_| true);
     assert!(

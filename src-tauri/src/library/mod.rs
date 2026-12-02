@@ -64,6 +64,8 @@ pub enum Error {
     Model,
     Download,
     Busy,
+    /// The vault was switched while a search was computing without the library lock.
+    VaultChanged,
 }
 type Result<T> = std::result::Result<T, Error>;
 impl From<io::Error> for Error {
@@ -165,7 +167,7 @@ impl Library {
         let value = work();
         lock.lock()?;
         if self.vault()? != vault {
-            return Err(Error::Busy);
+            return Err(Error::VaultChanged);
         }
         Ok(value)
     }

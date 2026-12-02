@@ -56,7 +56,28 @@ pub(super) struct Neighbor<'a> {
     pub bytes: &'a [u8],
 }
 
+/// Whether any chunk of `docs` (any chunk when `None`) has a vector.
+pub(super) fn any(db: &Connection, docs: Option<&[String]>) -> Result<bool> {
+    let mut sql = String::from("SELECT EXISTS(SELECT 1 FROM vectors v");
+    if let Some(docs) = docs {
+        sql.push_str(&format!(
+            " JOIN chunks c ON c.id=v.chunk_id WHERE c.document_id IN ({})",
+            vec!["?"; docs.len()].join(",")
+        ));
+    }
+    sql.push(')');
+    Ok(db.query_row(
+        &sql,
+        rusqlite::params_from_iter(docs.unwrap_or_default()),
+        |r| r.get(0),
+    )?)
+}
+
 impl Snapshot {
+    pub fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+
     pub fn read(db: &Connection, dim: usize, docs: Option<&[String]>) -> Result<Self> {
         let width = dim.checked_mul(4).filter(|&n| n > 0).ok_or(Error::Model)?;
         let mut sql = String::from("SELECT v.chunk_id, v.data FROM vectors v");
@@ -91,7 +112,12 @@ impl Snapshot {
         Ok(snapshot)
     }
 
+    /// The `limit` best chunks, best first. A query of another width than the snapshot's has
+    /// no neighbours.
     pub fn nearest(&self, query: &[f32], limit: usize) -> Vec<Neighbor<'_>> {
+        if query.is_empty() || query.len() * 4 != self.width {
+            return Vec::new();
+        }
         let mut scored = Vec::with_capacity(self.ids.len());
         // Decode contiguous blocks, keeping scratch space bounded and avoiding an
         // allocation for each chunk. Dot products use the same order as the codec.

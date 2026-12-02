@@ -13,8 +13,17 @@ const POOL: usize = 50;
 // find (MRR .775 against .837 for vectors alone, 233 passages). A steep decay (k = 1) and a
 // half-weight keyword vote keep an exact term worth about a third-place vector hit: it lifts a
 // name, date or number to the top without outvoting a clear semantic match (MRR .854).
-const RRF_K: f32 = 1.0;
-const KEYWORD_WEIGHT: f32 = 0.5;
+pub(super) const FUSION: Fusion = Fusion {
+    k: 1.0,
+    keyword_weight: 0.5,
+};
+
+/// The two settings of the rank fusion; the eval compares others.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Fusion {
+    pub k: f32,
+    pub keyword_weight: f32,
+}
 pub(crate) const MAX_QUERY: usize = 2048;
 pub(super) const MAX_LIMIT: usize = 50;
 const MAX_DOCUMENTS: usize = 500;
@@ -33,9 +42,9 @@ pub(crate) struct Passage {
 }
 
 /// Ranks are zero-based here.
-fn score(lexical: Option<usize>, semantic: Option<usize>) -> f32 {
-    let vote = |rank: usize| 1.0 / (RRF_K + 1.0 + rank as f32);
-    lexical.map_or(0.0, |r| KEYWORD_WEIGHT * vote(r)) + semantic.map_or(0.0, vote)
+fn score(fusion: Fusion, lexical: Option<usize>, semantic: Option<usize>) -> f32 {
+    let vote = |rank: usize| 1.0 / (fusion.k + 1.0 + rank as f32);
+    lexical.map_or(0.0, |r| fusion.keyword_weight * vote(r)) + semantic.map_or(0.0, vote)
 }
 
 /// Batch lookup by the lexical document/offset keys and the vector rowids.
@@ -75,6 +84,7 @@ fn passages(
     docs: Option<&[String]>,
     neighbors: &[vectors::Neighbor<'_>],
     limit: usize,
+    fusion: Fusion,
 ) -> Result<Vec<Passage>> {
     let lexical = search::find_in(db, query, POOL as u32, docs, Words::Any)?;
     if lexical.is_empty() && neighbors.is_empty() {
@@ -127,7 +137,7 @@ fn passages(
                 end_utf16: row.get(7)?,
             },
         };
-        let score = score(lexical_rank, semantic_rank);
+        let score = score(fusion, lexical_rank, semantic_rank);
         // Preserve first appearance (FTS, then vectors) when votes tie.
         let order = lexical_rank.unwrap_or(POOL + semantic_rank.unwrap_or_default());
         ranked.push((
@@ -159,21 +169,25 @@ pub(crate) fn retrieve(
     docs: Option<&[uuid::Uuid]>,
     limit: usize,
 ) -> Result<Vec<Passage>> {
-    retrieve_with(lib, query, docs, limit, || {
+    let embed = || {
         model::shared(&lib.models_dir())
             .ok()?
             .embed(&[query], Kind::Query)
             .ok()?
             .pop()
-    })
+    };
+    retrieve_with(lib, query, docs, limit, FUSION, embed, || ())
 }
 
+/// `embed_query` and `before_scan` run in the two gaps where the library lock is released.
 fn retrieve_with(
     lib: &Library,
     query: &str,
     docs: Option<&[uuid::Uuid]>,
     limit: usize,
+    fusion: Fusion,
     embed_query: impl FnOnce() -> Option<Vec<f32>>,
+    before_scan: impl FnOnce(),
 ) -> Result<Vec<Passage>> {
     validate(query, docs, limit)?;
     if limit == 0 || query.trim().is_empty() || docs.is_some_and(<[_]>::is_empty) {
@@ -182,22 +196,34 @@ fn retrieve_with(
     let vault = lib.vault()?;
     let docs = docs.map(|d| d.iter().map(ToString::to_string).collect::<Vec<_>>());
     let docs = docs.as_deref();
-    let indexed: bool = lib.with_index(&vault, |db| {
-        Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM vectors)", [], |r| r.get(0))?)
+    let keywords_only = |db: Connection| passages(&db, query, docs, &[], limit, fusion);
+    // One connection answers whether there is anything to embed for, and if not, the query.
+    let embeddable = lib.with_index(&vault, |db| {
+        if vectors::any(&db, docs)? {
+            Ok(None)
+        } else {
+            keywords_only(db).map(Some)
+        }
     })?;
-    let query_vector = if indexed {
-        lib.compute(&vault, embed_query)?
-    } else {
-        None
-    };
-    let Some(vector) = query_vector.filter(|v| !v.is_empty()) else {
-        return lib.with_index(&vault, |db| passages(&db, query, docs, &[], limit));
+    if let Some(found) = embeddable {
+        return Ok(found);
+    }
+    let Some(vector) = lib.compute(&vault, embed_query)?.filter(|v| !v.is_empty()) else {
+        return lib.with_index(&vault, keywords_only);
     };
     let snapshot = lib.with_index(&vault, |db| {
         vectors::Snapshot::read(&db, vector.len(), docs)
     })?;
-    let neighbors = lib.compute(&vault, || snapshot.nearest(&vector, POOL))?;
-    lib.with_index(&vault, |db| passages(&db, query, docs, &neighbors, limit))
+    if snapshot.is_empty() {
+        return lib.with_index(&vault, keywords_only);
+    }
+    let neighbors = lib.compute(&vault, || {
+        before_scan();
+        snapshot.nearest(&vector, POOL)
+    })?;
+    lib.with_index(&vault, |db| {
+        passages(&db, query, docs, &neighbors, limit, fusion)
+    })
 }
 
 #[cfg(test)]
@@ -208,12 +234,21 @@ pub(super) fn hybrid(
     docs: Option<&[uuid::Uuid]>,
     limit: usize,
 ) -> Result<Vec<ScoredHit>> {
-    Ok(retrieve_with(lib, query, docs, limit, || {
-        model?.embed(&[query], Kind::Query).ok()?.pop()
-    })?
-    .into_iter()
-    .map(|p| p.hit)
-    .collect())
+    hybrid_with(lib, model, query, docs, limit, FUSION)
+}
+
+#[cfg(test)]
+pub(super) fn hybrid_with(
+    lib: &Library,
+    model: Option<&dyn Embedder>,
+    query: &str,
+    docs: Option<&[uuid::Uuid]>,
+    limit: usize,
+    fusion: Fusion,
+) -> Result<Vec<ScoredHit>> {
+    let embed = || model?.embed(&[query], Kind::Query).ok()?.pop();
+    let found = retrieve_with(lib, query, docs, limit, fusion, embed, || ())?;
+    Ok(found.into_iter().map(|p| p.hit).collect())
 }
 
 #[cfg(test)]
@@ -235,6 +270,7 @@ mod tests {
 
     #[test]
     fn fusion_keeps_exact_hits_near_the_top_and_gives_a_keyword_vote_half_the_weight() {
+        let score = |l, s| super::score(FUSION, l, s);
         assert!(score(Some(0), None) > score(None, Some(4)));
         assert!(score(None, Some(0)) > score(Some(25), Some(2)));
         assert!(score(Some(0), Some(0)) > score(None, Some(0)));
@@ -350,7 +386,7 @@ mod tests {
         lib.operation_lock = Some(lib.lock().unwrap());
         let lock_path = lib.config.join("library.lock");
         let index_path = lib.cache.join("index.sqlite");
-        let result = retrieve_with(&lib, "memory", None, 2, || {
+        let embed = || {
             std::thread::scope(|scope| {
                 scope
                     .spawn(|| {
@@ -369,8 +405,8 @@ mod tests {
                     .unwrap();
             });
             Fake.embed(&["memory"], Kind::Query).unwrap().pop()
-        })
-        .unwrap();
+        };
+        let result = retrieve_with(&lib, "memory", None, 2, FUSION, embed, || ()).unwrap();
         assert!(!result.is_empty());
         let reader = OpenOptions::new()
             .read(true)
@@ -380,6 +416,97 @@ mod tests {
         assert!(
             reader.try_lock().is_err(),
             "the enclosing operation must resume under its lock"
+        );
+    }
+
+    /// A library whose current operation holds the lock, so retrieval has gaps to open.
+    fn holding_the_lock(
+        notes: &[(&str, &str)],
+    ) -> (tempfile::TempDir, Library, std::path::PathBuf) {
+        let (temp, mut lib, mut db) = indexed(notes);
+        embed_all(&mut db);
+        drop(db);
+        lib.operation_lock = Some(lib.lock().unwrap());
+        let vault = lib.vault().unwrap();
+        (temp, lib, vault)
+    }
+
+    fn embed(text: &'static str) -> impl FnOnce() -> Option<Vec<f32>> {
+        move || Fake.embed(&[text], Kind::Query).unwrap().pop()
+    }
+
+    #[test]
+    fn a_vault_switch_in_either_gap_is_reported_as_such_not_as_busy() {
+        assert_eq!(
+            serde_json::to_string(&Error::VaultChanged).unwrap(),
+            "\"vault_changed\""
+        );
+        let elsewhere = tempfile::TempDir::new().unwrap();
+        for in_scan in [false, true] {
+            let (_temp, lib, _) = holding_the_lock(&NOTES);
+            let switch = || {
+                lib.set(elsewhere.path()).unwrap();
+            };
+            let result = if in_scan {
+                retrieve_with(&lib, "memory", None, 5, FUSION, embed("memory"), switch)
+            } else {
+                let embed = || {
+                    switch();
+                    embed("memory")()
+                };
+                retrieve_with(&lib, "memory", None, 5, FUSION, embed, || ())
+            };
+            assert_eq!(
+                result.err(),
+                Some(Error::VaultChanged),
+                "in scan: {in_scan}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_rebuild_during_the_scan_cannot_return_a_deleted_note_or_a_stale_vector() {
+        let (_temp, lib, vault) = holding_the_lock(&NOTES);
+        let rebuild = || {
+            fs::remove_file(vault.join("memory.md")).unwrap();
+            lib.rebuild(&vault).unwrap();
+        };
+        let found =
+            retrieve_with(&lib, "memory", None, 5, FUSION, embed("memory"), rebuild).unwrap();
+        let titles: Vec<_> = found.iter().map(|p| p.hit.hit.title.as_str()).collect();
+        assert_eq!(titles, ["palace"], "the deleted note is gone");
+        // Rowid 2 was `palace` before and is `physics` now, and 1 was `memory`: no vector
+        // vote may land on whatever holds a reused rowid, so `palace` has its words only.
+        let keyword_only = score(FUSION, Some(0), None);
+        assert!((found[0].hit.score - keyword_only).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_reused_rowid_outside_the_documents_asked_for_is_never_returned() {
+        let text = "tulips of the steppe";
+        let (_temp, lib, vault) = holding_the_lock(&[("a.md", text), ("b.md", text)]);
+        let a: uuid::Uuid = lib
+            .with_index(&vault, |db| {
+                Ok(
+                    db.query_row("SELECT id FROM documents WHERE title='a'", [], |r| {
+                        r.get::<_, String>(0)
+                    })?,
+                )
+            })
+            .unwrap()
+            .parse()
+            .unwrap();
+        // `a` is deleted during the scan, so `b` takes its rowid with the very same vector.
+        let rebuild = || {
+            fs::remove_file(vault.join("a.md")).unwrap();
+            lib.rebuild(&vault).unwrap();
+        };
+        let found =
+            retrieve_with(&lib, "zzzz", Some(&[a]), 5, FUSION, embed(text), rebuild).unwrap();
+        assert!(
+            found.is_empty(),
+            "{:?}",
+            found.iter().map(|p| &p.hit.hit.title).collect::<Vec<_>>()
         );
     }
 
@@ -407,7 +534,7 @@ mod tests {
             [id],
         )
         .unwrap();
-        assert!(passages(&db, "absent", None, &nearest, 1)
+        assert!(passages(&db, "absent", None, &nearest, 1, FUSION)
             .unwrap()
             .is_empty());
     }

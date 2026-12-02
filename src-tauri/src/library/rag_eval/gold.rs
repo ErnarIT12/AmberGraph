@@ -52,6 +52,15 @@ pub(super) struct Question {
     pub answers: Vec<String>,
 }
 
+/// `heldout.json`: questions that lean on exact terms, with their passages. They were written
+/// after the fusion settings were chosen and judge those settings on data they were not tuned on.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HeldOut {
+    passages: Vec<Passage>,
+    questions: Vec<Question>,
+}
+
 pub(super) struct Gold {
     pub passages: Vec<Passage>,
     pub questions: Vec<Question>,
@@ -73,6 +82,16 @@ impl Gold {
             passages,
             questions,
         }
+    }
+
+    /// The whole corpus plus the held-out passages, with only the held-out questions.
+    pub fn heldout() -> Self {
+        let mut gold = Self::load();
+        let held: HeldOut =
+            serde_json::from_str(include_str!("heldout.json")).expect("heldout.json");
+        gold.passages.extend(held.passages);
+        gold.questions = held.questions;
+        gold
     }
 
     pub fn passage(&self, id: &str) -> &Passage {
@@ -133,6 +152,48 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn heldout_set_is_well_formed_and_has_exact_term_and_multi_chunk_questions() {
+        let gold = Gold::heldout();
+        let mut ids = HashSet::new();
+        for p in &gold.passages {
+            assert!(ids.insert(&p.id), "duplicate passage id {}", p.id);
+        }
+        assert!((15..=20).contains(&gold.questions.len()));
+        for lang in [Lang::Ru, Lang::Kk] {
+            assert!(gold.questions.iter().filter(|q| q.lang == lang).count() >= 8);
+        }
+        for q in &gold.questions {
+            assert!(ids.insert(&q.id), "duplicate id {}", q.id);
+            assert_ne!(q.kind, QuestionKind::Absent);
+            assert_eq!(q.answers.len(), 1, "{}", q.id);
+            assert_eq!(gold.passage(&q.answers[0]).lang, q.lang, "{}", q.id);
+            assert!(
+                q.answers[0].contains("held"),
+                "{} answers from the main set",
+                q.id
+            );
+        }
+        let multi_chunk = |p: &Passage| {
+            p.text
+                .matches(
+                    "
+# ",
+                )
+                .count()
+                >= 2
+        };
+        let long_note_answers = gold
+            .questions
+            .iter()
+            .filter(|q| multi_chunk(gold.passage(&q.answers[0])))
+            .count();
+        assert!(
+            long_note_answers >= 2,
+            "{long_note_answers} answers in long notes"
+        );
     }
 
     #[test]

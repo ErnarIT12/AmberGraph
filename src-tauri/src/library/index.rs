@@ -204,9 +204,11 @@ fn cached_connection(path: &Path, vault: &Path) -> Result<Option<Connection>> {
         return Err(Error::CorruptIndex);
     }
     if valid {
-        // Also install the lookup index in existing v2 caches without re-embedding.
+        // Existing v2 caches get the lookup index of today's schema without re-embedding;
+        // the old index on `document_id` alone is a prefix of it.
         db.execute_batch(
-            "CREATE INDEX IF NOT EXISTS chunks_document_start ON chunks(document_id,start)",
+            "DROP INDEX IF EXISTS chunks_document;
+             CREATE INDEX IF NOT EXISTS chunks_document_start ON chunks(document_id,start);",
         )?;
     }
     Ok(valid.then_some(db))
