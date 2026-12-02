@@ -76,6 +76,38 @@ pub struct ChatRequest {
     pub system: Option<String>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ResponseFormat {
+    JsonObject,
+    JsonSchema { schema: serde_json::Value },
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct ChatOptions {
+    pub response_format: Option<ResponseFormat>,
+    pub temperature: Option<f64>,
+    pub max_tokens: Option<u32>,
+}
+
+/// The IPC request stays flat. Rust callers can pass a plain ChatRequest for the defaults.
+#[derive(Debug, Deserialize)]
+pub struct ChatWithOptions {
+    #[serde(flatten)]
+    pub chat: ChatRequest,
+    #[serde(flatten)]
+    pub options: ChatOptions,
+}
+
+impl From<ChatRequest> for ChatWithOptions {
+    fn from(chat: ChatRequest) -> Self {
+        Self {
+            chat,
+            options: ChatOptions::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StopReason {
@@ -150,6 +182,7 @@ pub(crate) fn provider_summary(id: &str) -> Option<(&'static str, bool)> {
 
 /// A chat request with provider, model and defaults filled in.
 pub struct ResolvedChat {
+    pub options: ChatOptions,
     pub model: String,
     pub system: Option<String>,
     pub messages: Vec<Message>,
@@ -440,7 +473,11 @@ impl Engine {
         self.read(|s| s.default.clone())
     }
 
-    fn resolve(&self, request: ChatRequest) -> Result<(&'static Provider, ResolvedChat)> {
+    fn resolve(&self, configured: ChatWithOptions) -> Result<(&'static Provider, ResolvedChat)> {
+        let ChatWithOptions {
+            chat: request,
+            options,
+        } = configured;
         let default = self.default_model();
         let id = request
             .provider
@@ -463,6 +500,18 @@ impl Engine {
         if !valid {
             return Err(Error::InvalidInput);
         }
+        if options.max_tokens == Some(0)
+            || options
+                .temperature
+                .is_some_and(|t| !(0.0..=2.0).contains(&t))
+        {
+            return Err(Error::InvalidInput);
+        }
+        if let Some(ResponseFormat::JsonSchema { schema }) = &options.response_format {
+            if !schema.is_object() || schema.to_string().len() > MAX_TEXT_BYTES - bytes {
+                return Err(Error::InvalidInput);
+            }
+        }
         let messages = normalise(request.messages)?;
         // Providers reject a conversation that ends on the assistant (prefill).
         if messages.last().is_none_or(|m| m.role != Role::User) {
@@ -472,6 +521,7 @@ impl Engine {
         Ok((
             p,
             ResolvedChat {
+                options,
                 model,
                 system,
                 messages,
@@ -521,7 +571,7 @@ impl Engine {
     /// with `StopReason::Cancelled` and the text received so far.
     pub(crate) async fn complete(
         self: &Arc<Self>,
-        request: ChatRequest,
+        request: impl Into<ChatWithOptions>,
         request_id: &str,
     ) -> Result<Completion> {
         self.complete_streaming(request, request_id, |_| {}).await
@@ -530,11 +580,11 @@ impl Engine {
     /// Like `complete`, handing each text delta to `on_delta` as it arrives.
     pub(crate) async fn complete_streaming(
         self: &Arc<Self>,
-        request: ChatRequest,
+        request: impl Into<ChatWithOptions>,
         request_id: &str,
         mut on_delta: impl FnMut(&str),
     ) -> Result<Completion> {
-        let (p, chat) = self.resolve(request)?;
+        let (p, chat) = self.resolve(request.into())?;
         // Registered first, so a cancel during the key lookup is not lost.
         let (_registered, mut cancelled) = self.register(request_id)?;
         let key = self.key(p).await?;
@@ -575,10 +625,10 @@ impl Engine {
     /// are returned; everything later arrives as events through `emit`.
     pub async fn chat(
         self: &Arc<Self>,
-        request: ChatRequest,
+        request: impl Into<ChatWithOptions>,
         emit: impl Fn(ChatEvent) + Send + Sync + 'static,
     ) -> Result<String> {
-        let (p, chat) = self.resolve(request)?;
+        let (p, chat) = self.resolve(request.into())?;
         let id = uuid::Uuid::new_v4().to_string();
         let (registered, cancelled) = self.register(&id)?;
         let key = self.key(p).await?;
@@ -647,7 +697,7 @@ pub async fn get_default_model(ai: Ai<'_>) -> Result<Option<Selection>> {
 #[tauri::command]
 pub async fn chat_stream(
     ai: Ai<'_>,
-    request: ChatRequest,
+    request: ChatWithOptions,
     on_event: Channel<ChatEvent>,
 ) -> Result<String> {
     ai.inner()

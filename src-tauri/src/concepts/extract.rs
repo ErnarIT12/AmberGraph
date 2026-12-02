@@ -9,7 +9,10 @@ use super::{
     title_key, Candidate, Concept, ConceptError, Draft, Error, ExtractEvent, ExtractionPlan,
     PlanProvider, Result,
 };
-use crate::ai::{self, ChatRequest, Completion, Engine, Message, Role, StopReason};
+use crate::ai::{
+    self, ChatOptions, ChatRequest, ChatWithOptions, Completion, Engine, Message, ResponseFormat,
+    Role, StopReason,
+};
 use std::{
     collections::HashSet,
     ops::Range,
@@ -294,13 +297,47 @@ pub(crate) struct Model<'a> {
     pub cancel: &'a Notify,
 }
 
+fn concept_format() -> ResponseFormat {
+    ResponseFormat::JsonSchema {
+        schema: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "concepts": {"type": "array", "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string"},
+                        "definition": {"type": "string"},
+                        "quote": {"type": "string"},
+                        "requires": {"type": "array", "items": {"type": "string"}}
+                    },
+                    "required": ["title", "definition", "quote", "requires"],
+                    "additionalProperties": false
+                }}
+            },
+            "required": ["concepts"],
+            "additionalProperties": false
+        }),
+    }
+}
+
 impl Model<'_> {
-    async fn attempt(&self, messages: Vec<Message>) -> std::result::Result<Completion, Stop> {
-        let request = ChatRequest {
+    async fn attempt(
+        &self,
+        messages: Vec<Message>,
+        format: Option<&ResponseFormat>,
+    ) -> std::result::Result<Completion, Stop> {
+        let chat = ChatRequest {
             provider: Some(self.provider.to_owned()),
             model: Some(self.model.to_owned()),
             messages,
             system: Some(self.system.to_owned()),
+        };
+        let request = ChatWithOptions {
+            chat,
+            options: ChatOptions {
+                response_format: format.cloned(),
+                ..Default::default()
+            },
         };
         let done = tokio::select! {
             biased;
@@ -322,6 +359,15 @@ impl Model<'_> {
         message: String,
         parse: impl Fn(&str) -> Option<T>,
     ) -> std::result::Result<T, Stop> {
+        self.ask_with_format(message, None, parse).await
+    }
+
+    async fn ask_with_format<T>(
+        &self,
+        message: String,
+        format: Option<ResponseFormat>,
+        parse: impl Fn(&str) -> Option<T>,
+    ) -> std::result::Result<T, Stop> {
         let readable = |done: &Completion| {
             (done.stop_reason != StopReason::MaxTokens)
                 .then(|| parse(&done.text))
@@ -332,7 +378,7 @@ impl Model<'_> {
             content: content.to_owned(),
         };
         let mut messages = vec![say(Role::User, &message)];
-        let first = self.attempt(messages.clone()).await?;
+        let first = self.attempt(messages.clone(), format.as_ref()).await?;
         if let Some(found) = readable(&first) {
             return Ok(found);
         }
@@ -340,7 +386,7 @@ impl Model<'_> {
             messages.push(say(Role::Assistant, &first.text));
         }
         messages.push(say(Role::User, prompt::RETRY));
-        let second = self.attempt(messages).await?;
+        let second = self.attempt(messages, format.as_ref()).await?;
         readable(&second).ok_or(Stop::Failed(ConceptError::UnreadableAnswer.into()))
     }
 }
@@ -448,8 +494,9 @@ pub(super) async fn run(
         emit(ExtractEvent::Part { index });
         let known = known_titles(&draft.candidates, existing);
         match asker
-            .ask(
+            .ask_with_format(
                 prompt::user_message(&known, &text[range.clone()]),
+                Some(concept_format()),
                 prompt::parse,
             )
             .await

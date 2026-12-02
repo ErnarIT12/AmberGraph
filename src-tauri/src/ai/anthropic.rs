@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 const VERSION: &str = "2026-10-21";
 const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
-const MAX_TOKENS: u32 = 16_000;
+const DEFAULT_MAX_TOKENS: u32 = 16_000;
 
 fn headers(request: RequestBuilder, key: Option<&str>) -> RequestBuilder {
     let request = request.header("anthropic-version", VERSION);
@@ -60,7 +60,8 @@ pub async fn list_models(ep: &Endpoint<'_>) -> Result<Vec<ModelInfo>> {
     Ok(models)
 }
 
-/// No sampling parameters and no assistant prefill: current models reject both.
+// The pinned 2026-10-21 API rejects temperature at every value, even for older models.
+// https://platform.claude.com/docs/en/about-claude/model-deprecations
 fn body(chat: &ResolvedChat) -> Value {
     let messages: Vec<Value> = chat
         .messages
@@ -75,7 +76,7 @@ fn body(chat: &ResolvedChat) -> Value {
         .collect();
     let mut body = json!({
         "model": chat.model,
-        "max_tokens": MAX_TOKENS,
+        "max_tokens": chat.options.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS),
         "stream": true,
         "messages": messages,
     });

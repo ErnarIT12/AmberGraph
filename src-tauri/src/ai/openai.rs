@@ -1,8 +1,9 @@
 //! OpenAI-compatible adapter: OpenAI, Gemini, xAI, DeepSeek, OpenRouter, Ollama, LM Studio.
 use super::{
     http::{self, Flow, Timeouts},
-    registry::Provider,
-    Endpoint, Error, Finish, ModelInfo, ResolvedChat, Result, Role, StopReason, Usage,
+    registry::{JsonSupport, Provider},
+    Endpoint, Error, Finish, ModelInfo, ResolvedChat, ResponseFormat, Result, Role, StopReason,
+    Usage,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -103,6 +104,31 @@ fn body(provider: &Provider, chat: &ResolvedChat) -> Value {
     });
     if provider.stream_usage {
         body["stream_options"] = json!({"include_usage": true});
+    }
+    if let Some(format) = &chat.options.response_format {
+        match (provider.json_support, format) {
+            (JsonSupport::PromptOnly, _) => {}
+            (JsonSupport::Object, _)
+            | (JsonSupport::ObjectAndSchema, ResponseFormat::JsonObject) => {
+                body["response_format"] = json!({"type": "json_object"});
+            }
+            (JsonSupport::SchemaOnly, ResponseFormat::JsonObject) => {
+                body["response_format"] = json!({"type": "json_schema", "json_schema": {
+                    "name": "response", "schema": {"type": "object", "additionalProperties": true}
+                }});
+            }
+            (_, ResponseFormat::JsonSchema { schema }) => {
+                body["response_format"] = json!({"type": "json_schema", "json_schema": {
+                    "name": "response", "strict": true, "schema": schema
+                }});
+            }
+        }
+    }
+    if let Some(temperature) = chat.options.temperature {
+        body["temperature"] = json!(temperature);
+    }
+    if let Some(limit) = chat.options.max_tokens {
+        body[provider.token_limit_field] = json!(limit);
     }
     body
 }

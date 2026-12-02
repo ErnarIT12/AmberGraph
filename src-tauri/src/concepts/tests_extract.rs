@@ -8,7 +8,9 @@ use super::{
 };
 use crate::ai::{
     self,
-    tests::{fixture, mock, openai_chunk, reply, sse, Fixture, Mock, Recorded, Reply},
+    tests::{
+        anthropic_wire, fixture, mock, openai_chunk, reply, sse, Fixture, Mock, Recorded, Reply,
+    },
     Engine,
 };
 use serde_json::{json, Value};
@@ -517,6 +519,14 @@ async fn a_two_part_run_locates_quotes_retries_and_merges() {
 
     let seen = env.server.seen.lock().unwrap().clone();
     assert_eq!(seen.len(), 3);
+    for request in &seen {
+        let body: Value = serde_json::from_str(&request.body).unwrap();
+        assert_eq!(body["response_format"]["type"], "json_schema");
+        assert_eq!(
+            body.pointer("/response_format/json_schema/schema/properties/concepts/type"),
+            Some(&json!("array"))
+        );
+    }
     let first = turns(&seen[0]);
     assert_eq!(first[0], ("system".to_owned(), prompt::SYSTEM.to_owned()));
     assert!(first[1]
@@ -531,6 +541,44 @@ async fn a_two_part_run_locates_quotes_retries_and_merges() {
     assert_eq!(roles, ["system", "user", "assistant", "user"]);
     assert_eq!(retry[2].1, bad);
     assert_eq!(retry[3].1, prompt::RETRY);
+}
+
+#[tokio::test]
+async fn extraction_repairs_a_prompt_only_anthropic_answer() {
+    let answer = r#"Here is the JSON:
+{"concepts":[{"title":"Angle","definition":"The angle $\phi$.","quote":"An angle."}]}"#;
+    let server = mock(vec![(
+        "/v1/messages",
+        sse(&anthropic_wire(&[answer], "end_turn")),
+    )])
+    .await;
+    let fx = fixture();
+    let engine = Arc::new(fx.engine(&[("anthropic", &server.base)]));
+    engine
+        .set_key("anthropic", "sk-test-0123456789abcdef")
+        .await
+        .unwrap();
+    engine.set_default("anthropic", "m").await.unwrap();
+    let drafts = TempDir::new().unwrap();
+    let draft = run(
+        &engine,
+        drafts.path(),
+        Uuid::new_v4(),
+        "An angle.",
+        &[],
+        "extract",
+        drop,
+    )
+    .await
+    .unwrap();
+    assert!(draft.failed_parts.is_empty());
+    assert_eq!(draft.candidates.len(), 1);
+    assert_eq!(draft.candidates[0].definition, r"The angle $\phi$.");
+    let seen = server.seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    let body: Value = serde_json::from_str(&seen[0].body).unwrap();
+    assert!(body.get("response_format").is_none());
+    assert_eq!(body["system"], prompt::SYSTEM);
 }
 
 #[tokio::test]

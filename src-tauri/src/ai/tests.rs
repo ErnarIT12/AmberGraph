@@ -216,6 +216,7 @@ fn user(text: &str) -> Message {
 
 fn chat(model: &str) -> ResolvedChat {
     ResolvedChat {
+        options: ChatOptions::default(),
         model: model.to_owned(),
         system: Some("Be brief.".to_owned()),
         messages: vec![user("Hi")],
@@ -236,7 +237,10 @@ fn ignore(_: String) -> Result<()> {
     Ok(())
 }
 
-async fn collect(engine: &Arc<Engine>, request: ChatRequest) -> (String, Vec<ChatEvent>) {
+async fn collect(
+    engine: &Arc<Engine>,
+    request: impl Into<ChatWithOptions>,
+) -> (String, Vec<ChatEvent>) {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let id = engine
         .chat(request, move |e| drop(tx.send(e)))
@@ -975,7 +979,7 @@ async fn a_last_event_without_its_blank_line_still_counts() {
 
 // ---- Anthropic adapter --------------------------------------------------------------------
 
-fn anthropic_wire(text_parts: &[&str], stop: &str) -> String {
+pub(crate) fn anthropic_wire(text_parts: &[&str], stop: &str) -> String {
     let mut wire = format!(
         "event: message_start\ndata: {}\n\n: ping\n\n",
         json!({"type": "message_start", "message": {"usage": {"input_tokens": 11, "output_tokens": 1}}})
@@ -1337,6 +1341,98 @@ async fn a_conversation_that_ends_on_the_assistant_once_blank_turns_go_is_invali
         };
         let result = engine.complete(chat_request, "r1").await;
         assert_eq!(result.map(drop), Err(Error::InvalidInput));
+    }
+}
+
+#[tokio::test]
+async fn chat_options_reach_only_the_supported_wire_fields() {
+    let server = mock(vec![
+        ("/chat/completions", sse("data: [DONE]\n\n")),
+        ("/v1/messages", sse(&anthropic_wire(&["ok"], "end_turn"))),
+    ])
+    .await;
+    let fx = fixture();
+    let schema = json!({"type": "object", "properties": {}, "additionalProperties": false});
+    let object_format = json!({"type": "json_object"});
+    for provider in &registry::PROVIDERS {
+        let id = provider.id;
+        let engine = Arc::new(fx.engine(&[(id, &server.base)]));
+        if provider.key_required {
+            engine.set_key(id, KEY).await.unwrap();
+        }
+        // Deserialize the same flat payload as chat_stream, including a legacy request.
+        let mut payload = json!({"provider": id, "model": "m", "messages": [{"role":"user","content":"Reply in JSON"}]});
+        let bare: ChatWithOptions = serde_json::from_value(payload.clone()).unwrap();
+        engine.complete(bare, "bare").await.unwrap();
+        let body = server.body();
+        assert!(body.get("response_format").is_none(), "{id}");
+        assert!(body.get("temperature").is_none(), "{id}");
+        assert!(body.get("max_completion_tokens").is_none(), "{id}");
+        assert_eq!(
+            body.get("max_tokens"),
+            (id == "anthropic").then_some(&json!(16_000)),
+            "{id}"
+        );
+
+        payload["max_tokens"] = json!(123);
+        payload["temperature"] = json!(0.25);
+        for format in [
+            &object_format,
+            &json!({"type": "json_schema", "schema": schema}),
+        ] {
+            payload["response_format"] = format.clone();
+            let configured: ChatWithOptions = serde_json::from_value(payload.clone()).unwrap();
+            let (_, events) = collect(&engine, configured).await;
+            assert!(matches!(events.last(), Some(ChatEvent::Done { .. })));
+            let body = server.body();
+            let expected_format = match (id, format == &object_format) {
+                ("anthropic", _) => None,
+                ("deepseek", _) => Some(object_format.clone()),
+                ("lmstudio", true) => Some(json!({"type": "json_schema", "json_schema": {
+                    "name": "response", "schema": {"type": "object", "additionalProperties": true}
+                }})),
+                (_, true) => Some(object_format.clone()),
+                (_, false) => Some(json!({"type": "json_schema", "json_schema": {
+                    "name": "response", "strict": true, "schema": schema
+                }})),
+            };
+            assert_eq!(
+                body.get("response_format"),
+                expected_format.as_ref(),
+                "{id}"
+            );
+            if id == "anthropic" {
+                assert!(body.get("temperature").is_none());
+            } else {
+                assert_eq!(body["temperature"], 0.25, "{id}");
+            }
+            let (limit, other) = if id == "openai" {
+                ("max_completion_tokens", "max_tokens")
+            } else {
+                ("max_tokens", "max_completion_tokens")
+            };
+            assert_eq!(body[limit], 123, "{id}");
+            assert!(body.get(other).is_none(), "{id}");
+        }
+    }
+}
+
+#[test]
+fn invalid_chat_options_are_rejected_before_dispatch() {
+    let fx = fixture();
+    let engine = fx.engine(&[]);
+    for options in [
+        json!({"temperature": -0.1}),
+        json!({"temperature": 2.1}),
+        json!({"max_tokens": 0}),
+        json!({"response_format": {"type": "json_schema", "schema": []}}),
+        json!({"response_format": {"type": "json_schema", "schema": {"description": "x".repeat(MAX_TEXT_BYTES)}}}),
+    ] {
+        let configured = ChatWithOptions {
+            chat: request("ollama", "m"),
+            options: serde_json::from_value(options).unwrap(),
+        };
+        assert_eq!(engine.resolve(configured).err(), Some(Error::InvalidInput));
     }
 }
 
