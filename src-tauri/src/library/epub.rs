@@ -1,6 +1,6 @@
 //! EPUB books to Markdown: the spine's chapters in reading order.
 use super::office::{walk, Item, Package};
-use super::{html, notes::MAX_BYTES, Error, Result};
+use super::{cleanup, html, notes::MAX_BYTES, Error, Result};
 use std::collections::HashMap;
 
 /// Returns the book title (if the OPF has one) and the chapters as Markdown.
@@ -39,7 +39,8 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
         _ => (),
     })?;
 
-    let mut out = String::new();
+    let mut chapters = Vec::new();
+    let mut size = 0u64;
     for idref in spine {
         let Some(href) = manifest.get(&idref) else {
             continue;
@@ -49,30 +50,32 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
         let Some(xhtml) = package.read(&path)? else {
             continue;
         };
-        let (chapter_title, text) = html::to_markdown(&xhtml)?;
+        // The page's own `<title>` repeats on every page of a book, so it is not content.
+        let (_, text) = html::to_markdown(&xhtml)?;
         if text.is_empty() {
             continue;
         }
-        append(&mut out, chapter_title, &text, MAX_BYTES)?;
+        size += text.len() as u64 + 2;
+        if size > MAX_BYTES {
+            return Err(Error::TooLarge);
+        }
+        chapters.push(cleanup::join_words(&text));
     }
+    let out = assemble(chapters, MAX_BYTES)?;
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     Ok(((!title.is_empty()).then_some(title), out))
 }
 
-/// Adds a chapter, checking the size first so `out` never grows past `cap`.
-fn append(out: &mut String, title: Option<String>, text: &str, cap: u64) -> Result<()> {
-    let heading = match title {
-        Some(t) if !text.starts_with('#') => format!("## {t}\n\n"),
-        _ => String::new(),
-    };
-    let gap = if out.is_empty() { 0 } else { 2 };
-    if (out.len() + gap + heading.len() + text.len()) as u64 > cap {
-        return Err(Error::TooLarge);
+/// The chapters as one Markdown text, without lines that repeat on most of them. Fails with
+/// `TooLarge` rather than grow past `cap`.
+fn assemble(mut chapters: Vec<String>, cap: u64) -> Result<String> {
+    cleanup::drop_running_lines(&mut chapters);
+    let mut out = String::new();
+    for text in chapters.iter().filter(|t| !t.trim().is_empty()) {
+        let gap = if out.is_empty() { "" } else { "\n\n" };
+        super::notes::append_markdown(&mut out, &[gap, text.trim()], cap)?;
     }
-    out.push_str(&"\n".repeat(gap));
-    out.push_str(&heading);
-    out.push_str(text);
-    Ok(())
+    Ok(out)
 }
 
 /// `href` (percent-encoded, relative to `dir`) as an archive path. Absolute references and
@@ -139,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn chapters_follow_the_spine_with_headings() {
+    fn chapters_follow_the_spine_without_page_titles() {
         let manifest = r#"<item id="b" href="text/b%20two.xhtml" media-type="application/xhtml+xml"/>
             <item id="a" href="a.xhtml#top" media-type="application/xhtml+xml"/>
             <item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#;
@@ -162,7 +165,7 @@ mod tests {
         let note = note_of(&lib, &outcome);
         assert!(note.contains("title: Биология & жизнь") && note.contains("kind: epub"));
         assert!(
-            note.ends_with("## Глава 1\n\nПервая.\n\n# Вторая\n\nТекст."),
+            note.ends_with("Первая.\n\n# Вторая\n\nТекст.") && !note.contains("Глава 1"),
             "{note}"
         );
     }
@@ -186,16 +189,95 @@ mod tests {
 
     #[test]
     fn chapters_past_the_cap_are_refused_before_they_are_added() {
-        let mut out = String::new();
-        append(&mut out, None, "12345", 12).unwrap();
+        let chapters = |parts: &[&str]| parts.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(
-            append(&mut out, Some("T".into()), "x", 12),
+            assemble(chapters(&["12345", "12345"]), 12).unwrap(),
+            "12345\n\n12345"
+        );
+        assert_eq!(
+            assemble(chapters(&["12345", "123456"]), 12),
             Err(Error::TooLarge)
         );
-        assert_eq!(out, "12345");
-        append(&mut out, None, "123456", 12).unwrap_err();
-        append(&mut out, None, "12345", 12).unwrap();
-        assert_eq!(out, "12345\n\n12345");
+    }
+
+    fn book(pages: usize, page: impl Fn(usize) -> String) -> Vec<u8> {
+        let items: String = (0..pages)
+            .map(|i| format!(r#"<item id="p{i}" href="p{i}.xhtml"/>"#))
+            .collect();
+        let spine: String = (0..pages)
+            .map(|i| format!(r#"<itemref idref="p{i}"/>"#))
+            .collect();
+        let opf = opf(&items, &spine);
+        let pages: Vec<(String, String)> = (0..pages)
+            .map(|i| (format!("OEBPS/p{i}.xhtml"), page(i)))
+            .collect();
+        let mut files = vec![
+            ("META-INF/container.xml", CONTAINER),
+            ("OEBPS/content.opf", opf.as_str()),
+        ];
+        files.extend(pages.iter().map(|(n, c)| (n.as_str(), c.as_str())));
+        zip_of(&files)
+    }
+
+    #[test]
+    fn textbook_noise_is_removed_and_words_are_whole() {
+        let epub = book(4, |i| {
+            xhtml(
+                "Физика 8",
+                &format!(
+                    "<p>Физика 8 сынып</p><p>Тема {t}: Паскаль-\nдың заңы. \
+                     Спект- р света, северо-запад, Алтын-Орда. \
+                     кине{shy}\nти{shy}\nка</p><p>стр {}</p>",
+                    i + 10,
+                    t = "абвг".chars().nth(i).unwrap(),
+                    shy = '\u{ad}'
+                ),
+            )
+        });
+        let (_temp, lib, outcome) = import_file("физика.epub", &epub);
+        let note = note_of(&lib, &outcome);
+        let body = note.split("---\n").last().unwrap();
+        assert!(!body.contains("Физика 8") && !body.contains("##"), "{body}");
+        assert!(!body.contains("стр"), "{body}");
+        assert_eq!(body.matches("Паскальдың заңы.").count(), 4, "{body}");
+        assert_eq!(
+            body.matches("Спектр света, северо-запад, Алтын-Орда. кинетика")
+                .count(),
+            4
+        );
+        assert_eq!(body.matches("кинетика").count(), 4);
+    }
+
+    #[test]
+    fn a_book_over_the_old_input_cap_imports_when_its_text_is_small() {
+        // Over 50 MiB of stored image bytes, written in chunks so the test stays light.
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("big.epub");
+        let opf_text = opf(
+            r#"<item id="a" href="a.xhtml"/>"#,
+            r#"<itemref idref="a"/>"#,
+        );
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, text) in [
+            ("META-INF/container.xml", CONTAINER.to_owned()),
+            ("OEBPS/content.opf", opf_text),
+            ("OEBPS/a.xhtml", xhtml("t", "<p>Текст книги.</p>")),
+        ] {
+            zip.start_file(name, stored).unwrap();
+            std::io::Write::write_all(&mut zip, text.as_bytes()).unwrap();
+        }
+        zip.start_file("OEBPS/cover.jpg", stored).unwrap();
+        let chunk = vec![1u8; 1024 * 1024];
+        for _ in 0..51 {
+            std::io::Write::write_all(&mut zip, &chunk).unwrap();
+        }
+        zip.finish().unwrap();
+        assert!(std::fs::metadata(&path).unwrap().len() > MAX_BYTES);
+        let (_temp_lib, lib) = super::super::tests::setup();
+        let outcome = lib.import(&[path]).unwrap().pop().unwrap().outcome;
+        assert!(note_of(&lib, &outcome).ends_with("Текст книги."));
     }
 
     #[test]

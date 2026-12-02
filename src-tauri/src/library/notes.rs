@@ -6,7 +6,11 @@ use std::io::Read;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
+/// Largest Markdown a file may produce.
 pub(super) const MAX_BYTES: u64 = 50 * 1024 * 1024;
+/// Largest input file. Textbooks are mostly images (55-76 MB seen), so this is far above
+/// `MAX_BYTES`; the text they produce is still held to that. It bounds the memory a read takes.
+const MAX_FILE_BYTES: u64 = 300 * 1024 * 1024;
 const MAX_IMPORT_PATHS: usize = 1000;
 /// Note kinds written by an import; other frontmatter is treated as a hand-written note.
 pub(super) const KINDS: [&str; 15] = [
@@ -56,17 +60,20 @@ fn pdf_text(bytes: &[u8]) -> Result<String> {
         return Err(Error::InvalidPdf);
     }
     let pages = doc.get_pages().into_keys().collect::<Vec<_>>();
-    let mut text = String::new();
+    let mut sections = Vec::with_capacity(pages.len());
+    let mut size = 0usize;
     for page in pages {
         let extracted = doc
             .extract_text_with_limit(&[page], MAX_BYTES as usize)
             .map_err(|_| Error::InvalidPdf)?;
-        if extracted.len() + text.len() + 1 > MAX_BYTES as usize {
+        size += extracted.len() + 1;
+        if size > MAX_BYTES as usize {
             return Err(Error::TooLarge);
         }
-        text.push_str(&extracted);
-        text.push('\n');
+        sections.push(cleanup::join_words(&extracted));
     }
+    cleanup::drop_running_lines(&mut sections);
+    let text = sections.join("\n");
     if text.trim().is_empty() {
         return Err(Error::NoText);
     }
@@ -91,16 +98,7 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
         .unwrap_or("")
         .to_ascii_lowercase();
     let note_kind = formats::kind(&kind).ok_or(Error::UnsupportedFormat)?;
-    if meta.len() > MAX_BYTES {
-        return Err(Error::TooLarge);
-    }
-    let mut bytes = Vec::new();
-    File::open(&path)?
-        .take(MAX_BYTES + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err(Error::TooLarge);
-    }
+    let bytes = read_limited(&path, meta.len(), input_cap(&kind))?;
     let digest = Sha256::digest(&bytes);
     let hash = format!("{digest:x}");
     if let Some(outcome) = existing(db, &hash)? {
@@ -127,6 +125,28 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
         origin,
         &text,
     )
+}
+
+/// Largest input file of `ext`. Only formats that bundle images can be much larger than the
+/// text they hold; a plain text, HTML or RTF file is its own text.
+fn input_cap(ext: &str) -> u64 {
+    match ext {
+        "pdf" | "epub" | "docx" | "pptx" | "odt" | "odp" | "xlsx" => MAX_FILE_BYTES,
+        _ => MAX_BYTES,
+    }
+}
+
+/// The whole file, refusing one over `cap` (also if it grows while being read).
+fn read_limited(path: &Path, len: u64, cap: u64) -> Result<Vec<u8>> {
+    if len > cap {
+        return Err(Error::TooLarge);
+    }
+    let mut bytes = Vec::with_capacity(len as usize);
+    File::open(path)?.take(cap + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > cap {
+        return Err(Error::TooLarge);
+    }
+    Ok(bytes)
 }
 
 /// The title (if the file has one) and Markdown of a file with extension `ext`.
@@ -439,6 +459,101 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A PDF with one page per entry; each page's lines are `(y, bytes)` in Helvetica.
+    fn pdf_of(pages: &[Vec<(i64, &[u8])>]) -> Vec<u8> {
+        use lopdf::content::{Content, Operation};
+        use lopdf::{dictionary, Document, Object, Stream};
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let font = doc.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+            "Encoding" => "WinAnsiEncoding",
+        });
+        let resources = doc.add_object(dictionary! { "Font" => dictionary! { "F1" => font } });
+        let mut kids = Vec::new();
+        for lines in pages {
+            let mut ops = Vec::new();
+            for (y, text) in lines {
+                ops.push(Operation::new("BT", vec![]));
+                ops.push(Operation::new("Tf", vec!["F1".into(), 12.into()]));
+                ops.push(Operation::new("Td", vec![50.into(), (*y).into()]));
+                ops.push(Operation::new("Tj", vec![Object::string_literal(*text)]));
+                ops.push(Operation::new("ET", vec![]));
+            }
+            let content = Content { operations: ops }.encode().unwrap();
+            let content = doc.add_object(Stream::new(dictionary! {}, content));
+            let page = doc.add_object(
+                dictionary! { "Type" => "Page", "Parent" => pages_id, "Contents" => content },
+            );
+            kids.push(page.into());
+        }
+        let count = kids.len() as i64;
+        doc.objects.insert(
+            pages_id,
+            dictionary! {
+                "Type" => "Pages", "Kids" => kids, "Count" => count, "Resources" => resources,
+                "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            }
+            .into(),
+        );
+        let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", catalog);
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn pdf_text_loses_hyphenation_and_running_headers() {
+        let pages: Vec<Vec<(i64, &[u8])>> = [
+            (
+                &b"Topic one: kine\xADtics and spect-"[..],
+                &b"rum of light, north-west, Altyn-Orda."[..],
+                &b"1"[..],
+            ),
+            (b"Topic two: Pas- cal law", b"is about pressure", b"2"),
+            (b"Topic three: galvano-", b"plating", b"3"),
+        ]
+        .into_iter()
+        .map(|(a, b, n)| vec![(800, &b"Physics Grade 8"[..]), (700, a), (680, b), (50, n)])
+        .collect();
+        let text = pdf_text(&pdf_of(&pages)).unwrap();
+        assert!(
+            !text.contains("Physics") && !text.contains('\u{ad}'),
+            "{text}"
+        );
+        for word in [
+            "spectrum of light",
+            "north-west",
+            "Altyn-Orda",
+            "Pascal law",
+        ] {
+            assert!(text.contains(word), "{word}: {text}");
+        }
+        assert!(text.contains("galvanoplating"), "{text}");
+        assert!(
+            !text.lines().any(|l| matches!(l.trim(), "1" | "2" | "3")),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn input_files_are_read_up_to_the_cap_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("a.bin");
+        fs::write(&path, [7u8; 10]).unwrap();
+        assert_eq!(read_limited(&path, 10, 10).unwrap(), vec![7u8; 10]);
+        assert_eq!(read_limited(&path, 10, 9), Err(Error::TooLarge));
+        // A file that grew after its length was taken is still stopped.
+        assert_eq!(read_limited(&path, 5, 9), Err(Error::TooLarge));
+        for ext in ["pdf", "epub", "docx"] {
+            assert_eq!(input_cap(ext), MAX_FILE_BYTES, "{ext}");
+        }
+        for ext in ["md", "txt", "html", "csv", "rs"] {
+            assert_eq!(input_cap(ext), MAX_BYTES, "{ext}");
+        }
+    }
 
     #[test]
     fn a_redirected_sources_folder_is_refused() {

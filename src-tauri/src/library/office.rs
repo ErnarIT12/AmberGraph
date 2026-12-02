@@ -4,8 +4,12 @@ use quick_xml::{events::Event, Reader, XmlVersion};
 use std::io::{Cursor, Read};
 use zip::ZipArchive;
 
-/// Total uncompressed bytes read from one package (zip-bomb guard).
+/// Total uncompressed bytes read from one package (zip-bomb guard). Entries that are never
+/// read, such as the images of a textbook, do not count against it.
 const MAX_UNCOMPRESSED: u64 = 50 * 1024 * 1024;
+/// Total size the entries of a package may declare, read or not. Real books are mostly images,
+/// so this is far above `MAX_UNCOMPRESSED`; it only rejects absurd headers early.
+const MAX_DECLARED: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 
 pub(super) struct Package<'a> {
@@ -15,6 +19,10 @@ pub(super) struct Package<'a> {
 
 impl<'a> Package<'a> {
     pub fn open(bytes: &'a [u8]) -> Result<Self> {
+        Self::open_within(bytes, MAX_DECLARED)
+    }
+
+    fn open_within(bytes: &'a [u8], max_declared: u64) -> Result<Self> {
         let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| Error::InvalidDocument)?;
         if zip.len() > MAX_ENTRIES {
             return Err(Error::TooLarge);
@@ -24,7 +32,7 @@ impl<'a> Package<'a> {
             let entry = zip.by_index_raw(i).map_err(|_| Error::InvalidDocument)?;
             declared = declared.saturating_add(entry.size());
         }
-        if declared > MAX_UNCOMPRESSED {
+        if declared > max_declared {
             return Err(Error::TooLarge);
         }
         Ok(Self {
@@ -193,10 +201,12 @@ pub(super) mod tests {
 
     #[test]
     fn declared_size_and_entry_count_are_capped() {
-        let big = "0".repeat(51 * 1024 * 1024);
-        let bomb = zip_of(&[("word/document.xml", &big)]);
-        assert!(bomb.len() < 1024 * 1024, "the bomb compresses well");
-        assert_eq!(Package::open(&bomb).err(), Some(Error::TooLarge));
+        let bomb = zip_of(&[("word/document.xml", &"0".repeat(2 * 1024 * 1024))]);
+        assert_eq!(
+            Package::open_within(&bomb, 1024 * 1024).err(),
+            Some(Error::TooLarge)
+        );
+        assert!(Package::open_within(&bomb, 2 * 1024 * 1024).is_ok());
 
         let names: Vec<String> = (0..=MAX_ENTRIES).map(|i| format!("f{i}")).collect();
         let entries: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "")).collect();
@@ -204,6 +214,14 @@ pub(super) mod tests {
             Package::open(&zip_of(&entries)).err(),
             Some(Error::TooLarge)
         );
+    }
+
+    #[test]
+    fn a_big_entry_opens_but_cannot_be_read_past_the_budget() {
+        let bomb = zip_of(&[("a", &"0".repeat(51 * 1024 * 1024))]);
+        assert!(bomb.len() < 1024 * 1024, "the bomb compresses well");
+        let mut package = Package::open(&bomb).unwrap();
+        assert_eq!(package.read("a"), Err(Error::TooLarge));
     }
 
     #[test]
