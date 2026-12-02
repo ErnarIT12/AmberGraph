@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseInline, parseMarkdown, stripPreferences } from './parseMarkdown';
+import citationCases from '../../../src-tauri/src/tutor/citation_cases.json';
+import { parseInline, parseMarkdown, stripPreferences, type Inline } from './parseMarkdown';
 
 describe('parseInline', () => {
   it('finds bold, italic, code and citations', () => {
@@ -11,20 +12,34 @@ describe('parseInline', () => {
       { type: 'text', text: ' ' },
       { type: 'code', text: 'd' },
       { type: 'text', text: ' ' },
-      { type: 'cite', numbers: [2] },
+      { type: 'cite', numbers: [2], raw: '[2]' },
     ]);
   });
 
   it('reads grouped citations and citations inside bold', () => {
-    expect(parseInline('see [1, 3]')).toContainEqual({ type: 'cite', numbers: [1, 3] });
+    expect(parseInline('see [1, 3]')).toContainEqual({
+      type: 'cite',
+      numbers: [1, 3],
+      raw: '[1, 3]',
+    });
     expect(parseInline('**term [2]**')).toEqual([
       {
         type: 'strong',
         children: [
           { type: 'text', text: 'term ' },
-          { type: 'cite', numbers: [2] },
+          { type: 'cite', numbers: [2], raw: '[2]' },
         ],
       },
+    ]);
+  });
+
+  it('keeps a citation group as it was written', () => {
+    expect(parseInline('[01, 02] and [1,2] and [3 ,\n4]')).toEqual([
+      { type: 'cite', numbers: [1, 2], raw: '[01, 02]' },
+      { type: 'text', text: ' and ' },
+      { type: 'cite', numbers: [1, 2], raw: '[1,2]' },
+      { type: 'text', text: ' and ' },
+      { type: 'cite', numbers: [3, 4], raw: '[3 ,\n4]' },
     ]);
   });
 
@@ -36,6 +51,32 @@ describe('parseInline', () => {
   it('does not treat multiplication or an unclosed marker as emphasis', () => {
     expect(parseInline('2 * 3 * 4')).toEqual([{ type: 'text', text: '2 * 3 * 4' }]);
     expect(parseInline('**still typ')).toEqual([{ type: 'text', text: '**still typ' }]);
+  });
+});
+
+/** The numbers the app shows as chips, for sources 1 to 9: what the backend keeps sources for. */
+function chips(markdown: string): number[] {
+  const found = new Set<number>();
+  const read = (nodes: Inline[]) => {
+    for (const node of nodes) {
+      if (node.type === 'cite') node.numbers.forEach((n) => found.add(n));
+      else if (node.type === 'strong' || node.type === 'em') read(node.children);
+    }
+  };
+  for (const block of parseMarkdown(markdown)) {
+    if (block.type === 'list') block.items.forEach(read);
+    else if (block.type === 'table')
+      [block.header, ...block.rows].forEach((row) => row.forEach(read));
+    else if (block.type !== 'code' && block.type !== 'math') read(block.children);
+  }
+  return [...found].filter((n) => n >= 1 && n <= 9).sort((a, b) => a - b);
+}
+
+describe('citations', () => {
+  // The cases are shared with src-tauri/src/tutor/tests_citations.rs: the backend saves the
+  // sources of exactly the citations the app shows as chips.
+  it.each(citationCases)('are shown for $text', ({ text, cited }) => {
+    expect(chips(text)).toEqual(cited);
   });
 });
 
@@ -82,6 +123,18 @@ describe('inline math', () => {
     ]);
   });
 
+  it('reads \\[…\\] inside a line as a formula, like the display form it came from', () => {
+    expect(parseInline('The set \\[ [1, 2] \\] is closed')).toEqual([
+      t('The set '),
+      m('[1, 2]'),
+      t(' is closed'),
+    ]);
+    expect(parseMarkdown('\\[x^2\\] is a square')).toEqual([
+      { type: 'paragraph', children: [m('x^2'), t(' is a square')] },
+    ]);
+    expect(parseInline('so \\[x + 1')).toEqual([t('so \\[x + 1')]);
+  });
+
   it('keeps prices as text', () => {
     expect(parseInline('It costs $5 and $10 today')).toEqual([t('It costs $5 and $10 today')]);
     expect(parseInline('$5 or $x$')).toEqual([t('$5 or '), m('x')]);
@@ -111,7 +164,7 @@ describe('inline math', () => {
     expect(parseInline('$E=mc^2$ [2]')).toEqual([
       m('E=mc^2'),
       t(' '),
-      { type: 'cite', numbers: [2] },
+      { type: 'cite', numbers: [2], raw: '[2]' },
     ]);
     expect(parseInline('**$x$**')).toEqual([{ type: 'strong', children: [m('x')] }]);
   });
@@ -129,7 +182,7 @@ describe('inline math', () => {
 
 describe('long lines', () => {
   it('parses 100 KB of unclosed openers quickly and keeps the text', () => {
-    for (const unit of ['x \\( ', 'x **a ', 'x $a ']) {
+    for (const unit of ['x \\( ', 'x \\[ ', 'x **a ', 'x $a ']) {
       const text = unit.repeat(Math.ceil(100_000 / unit.length));
       const start = performance.now();
       const nodes = parseInline(text);
@@ -199,7 +252,7 @@ describe('tables', () => {
       header: [[t('Term')], [t('Value')], [t('Note')]],
       rows: [
         [[{ type: 'strong', children: [t('a')] }], [m('x^2')], [{ type: 'code', text: 'c' }]],
-        [[t('b')], [t('2 '), { type: 'cite', numbers: [1] }], []],
+        [[t('b')], [t('2 '), { type: 'cite', numbers: [1], raw: '[1]' }], []],
       ],
     });
   });
@@ -266,10 +319,18 @@ describe('tables', () => {
 });
 
 describe('stripPreferences', () => {
-  it('removes finished, unfinished and half-typed preference notes', () => {
+  it('removes complete preferences and preserves text the backend released', () => {
     expect(stripPreferences('Ok.\n<preference>short sessions</preference>')).toBe('Ok.');
-    expect(stripPreferences('Ok.\n<preference>short ses')).toBe('Ok.');
-    expect(stripPreferences('Ok. <prefer')).toBe('Ok.');
+    expect(stripPreferences(`<preference>${'a'.repeat(512)}</preference>`)).toBe('');
+    // A second opener means the first one started no block, as the backend reads the stream.
+    expect(stripPreferences('Write <preference> to save one.\n<preference>x</preference>')).toBe(
+      'Write <preference> to save one.',
+    );
+    expect(stripPreferences('<preference><preference>a</preference>')).toBe('<preference>');
+    expect(stripPreferences('Ok.\n<preference>short ses')).toBe('Ok.\n<preference>short ses');
+    expect(stripPreferences('Ok. <prefer')).toBe('Ok. <prefer');
+    const long = `<preference>${'😀'.repeat(513)}</preference>`;
+    expect(stripPreferences(long)).toBe(long);
     expect(stripPreferences('a < b and c')).toBe('a < b and c');
   });
 });

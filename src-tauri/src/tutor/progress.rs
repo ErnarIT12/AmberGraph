@@ -1,8 +1,8 @@
 //! The `<progress>` block: what the student remembers of the concepts behind the notebook's
 //! sources, from the review history. Built best effort; any failure just omits it.
 
-use super::chats::Source;
-use crate::concepts::{prompt::defuse, Concept};
+use super::{chats::Source, prompt::safe};
+use crate::concepts::Concept;
 use crate::scheduler::ConceptMemory;
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -66,10 +66,7 @@ enum Tier {
 
 fn one_line(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    defuse(
-        &line.chars().take(MAX_TITLE).collect::<String>(),
-        "progress",
-    )
+    safe(&line.chars().take(MAX_TITLE).collect::<String>())
 }
 
 /// The lines of the block, or an empty string when there is nothing to say.

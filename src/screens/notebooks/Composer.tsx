@@ -1,11 +1,11 @@
 import { ArrowUp, Square } from 'lucide-react';
-import { useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { ChatMode } from '@/lib/api/notebooks';
 import type { Notebook } from '@/lib/api/notebooks';
-import { useNotebooksStore } from '@/store/notebooks';
+import { currentDraft, useNotebooksStore } from '@/store/notebooks';
 import { ModelNote } from './ModelNote';
 import { noneSelected } from './selection';
 
@@ -16,7 +16,7 @@ export interface ComposerHandle {
 /** Message box: Enter sends, Shift+Enter starts a new line. Becomes Stop while the tutor answers. */
 export function Composer({ notebook, ref }: { notebook: Notebook; ref?: Ref<ComposerHandle> }) {
   const { t } = useTranslation();
-  const [text, setText] = useState('');
+  const text = useNotebooksStore(currentDraft);
   const field = useRef<HTMLTextAreaElement>(null);
   const sending = useNotebooksStore((s) => s.sending);
   const sendError = useNotebooksStore((s) => s.sendError);
@@ -24,16 +24,17 @@ export function Composer({ notebook, ref }: { notebook: Notebook; ref?: Ref<Comp
   const blocked = noneSelected(notebook);
   useImperativeHandle(ref, () => ({ focus: () => field.current?.focus() }));
 
-  const grow = (el: HTMLTextAreaElement) => {
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-  };
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (el) {
+      el.style.height = 'auto';
+      if (text) el.style.height = `${el.scrollHeight}px`;
+    }
+  }, [text]);
 
   const submit = () => {
     if (!text.trim() || sending || blocked) return;
-    void useNotebooksStore.getState().send(text);
-    setText('');
-    if (field.current) field.current.style.height = 'auto';
+    void useNotebooksStore.getState().send();
     field.current?.focus();
   };
 
@@ -52,10 +53,7 @@ export function Composer({ notebook, ref }: { notebook: Notebook; ref?: Ref<Comp
           value={text}
           aria-label={t('notebooks.chat.placeholder')}
           placeholder={t('notebooks.chat.placeholder')}
-          onChange={(event) => {
-            setText(event.target.value);
-            grow(event.target);
-          }}
+          onChange={(event) => useNotebooksStore.getState().setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();

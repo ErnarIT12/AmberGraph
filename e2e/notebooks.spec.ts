@@ -277,7 +277,8 @@ test('stopping before the first word is quiet and sends nothing to the chat', as
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(page.getByRole('button', { name: 'Send' })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(log(page)).not.toContainText('measures how fast');
+  await expect(log(page)).toHaveCount(0);
+  await expect(composer(page)).toHaveValue('Explain');
 });
 
 test('a refused question shows the reason and the model note leads to Settings', async ({
@@ -287,6 +288,8 @@ test('a refused question shows the reason and the model note leads to Settings',
   await composer(page).fill('Hello');
   await composer(page).press('Enter');
   await expect(page.getByRole('alert')).toHaveText('Choose a default model first.');
+  await expect(log(page)).toHaveCount(0);
+  await expect(composer(page)).toHaveValue('Hello');
 
   await page.getByRole('button', { name: 'Choose a model in Settings › AI models' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'AI models' })).toBeVisible();

@@ -6,8 +6,8 @@ export type Inline =
   | { type: 'code'; text: string }
   /** TeX source of a formula inside a line; never parsed further. */
   | { type: 'math'; text: string }
-  /** `[2]` or `[2, 3]`: numbers of the passages the sentence rests on. */
-  | { type: 'cite'; numbers: number[] };
+  /** `[2]` or `[2, 3]`: numbers of the passages the sentence rests on, and the group as written. */
+  | { type: 'cite'; numbers: number[]; raw: string };
 
 export type Align = 'left' | 'center' | 'right' | null;
 
@@ -25,8 +25,10 @@ const MAX_MATH_LINES = 200;
 
 // At one position the first alternative wins. `$x$` opens at a non-space and closes at a
 // non-space that is not followed by a digit, so prices like "$5 and $10" stay text.
+// The backend reads the same pattern to keep the sources a chat cites (tutor/citations.rs); the
+// cases in tutor/citation_cases.json test both.
 const INLINE =
-  /\\\$|`([^`\n]+)`|\$\$([^\n]+?)\$\$|\\\((.+?)\\\)|(?<!\d)\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<![\s\\])\$(?!\d)|\*\*(?=\S)([^\n]+?)(?<=\S)\*\*|(?<![*\w])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![*\w])|\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\]/gu;
+  /\\\$|`([^`\n]+)`|\$\$([^\n]+?)\$\$|\\\((.+?)\\\)|\\\[(.+?)\\\]|(?<!\d)\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<![\s\\])\$(?!\d)|\*\*(?=\S)([^\n]+?)(?<=\S)\*\*|(?<![*\w])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![*\w])|\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\]/gu;
 
 function pushText(out: Inline[], text: string) {
   const prev = out[out.length - 1];
@@ -59,16 +61,18 @@ function parseChunk(text: string): Inline[] {
   const out: Inline[] = [];
   let last = 0;
   for (const match of text.matchAll(INLINE)) {
-    const [whole, code, display, paren, dollar, strong, em, cite] = match;
+    const [whole, code, display, paren, square, dollar, strong, em, cite] = match;
     pushText(out, text.slice(last, match.index));
-    const math = display ?? paren ?? dollar;
+    const math = display ?? paren ?? square ?? dollar;
     if (whole === '\\$') pushText(out, '$');
     else if (code !== undefined) out.push({ type: 'code', text: code });
     else if (math !== undefined) out.push({ type: 'math', text: math.trim() });
     else if (strong !== undefined) out.push({ type: 'strong', children: parseInline(strong) });
     else if (em !== undefined) out.push({ type: 'em', children: parseInline(em) });
-    else if (cite !== undefined)
-      out.push({ type: 'cite', numbers: cite.split(',').map((n) => Number(n.trim())) });
+    else if (cite !== undefined) {
+      const numbers = cite.split(',').map((n) => Number(n.trim()));
+      out.push({ type: 'cite', numbers, raw: whole });
+    }
     last = match.index + whole.length;
   }
   pushText(out, text.slice(last));
@@ -274,18 +278,13 @@ export function parseMarkdown(source: string): Block[] {
   return blocks;
 }
 
-const PREFERENCE_TAG = '<preference>';
-
 /**
- * Hides the tutor's memory notes (`<preference>…</preference>`) from view, including one that
- * is still being streamed.
+ * Hides complete `<preference>…</preference>` notes. The backend holds a possible note back while
+ * it streams and releases it as text when it turns out to be none: a block over 512 characters,
+ * one that a second opener interrupts, or one the answer ends inside. Those stay visible.
  */
 export function stripPreferences(text: string): string {
-  const whole = text
-    .replace(/<preference>[\s\S]*?<\/preference>/g, '')
-    .replace(/<preference>[\s\S]*$/, '');
-  for (let n = PREFERENCE_TAG.length - 1; n >= 2; n -= 1) {
-    if (whole.endsWith(PREFERENCE_TAG.slice(0, n))) return whole.slice(0, -n).trimEnd();
-  }
-  return whole.trimEnd();
+  return text
+    .replace(/<preference>(?:(?!<preference>)[\s\S]){0,512}?<\/preference>/gu, '')
+    .trimEnd();
 }

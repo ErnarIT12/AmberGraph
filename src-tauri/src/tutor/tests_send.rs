@@ -5,7 +5,7 @@ use super::prompt::system;
 use super::send::{finish, prepare, send, TutorEvent};
 use super::{Error, NotebookPatch, TutorError};
 use crate::ai::{
-    tests::{fixture, mock, openai_chunk, Fixture, Mock, Reply},
+    tests::{fixture, mock, openai_chunk, sse, Fixture, Mock, Reply},
     Engine, StopReason,
 };
 use crate::library::{tests::indexed_vault, Library};
@@ -295,6 +295,95 @@ async fn only_the_passages_an_answer_cites_are_kept_with_it() {
     )
     .unwrap()
     .contains("## Sources"));
+}
+
+#[tokio::test]
+async fn an_answer_out_of_tokens_inside_a_preference_drops_the_half_note() {
+    let cut_off = openai_chunk("Done. <preference>stud")
+        + "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n";
+    let w = world(sse(&cut_off), true).await;
+    let (result, events) = w.say(w.calc, None, "What is a derivative?", "r1").await;
+    let chat = chats::load(&w.vault, w.calc, &result.unwrap().id).unwrap();
+    assert_eq!(shown(&events), "Done. ");
+    assert_eq!(chat.turns[1].text, "Done.");
+    assert_eq!(
+        events.last(),
+        Some(&TutorEvent::Done {
+            stop_reason: StopReason::MaxTokens
+        })
+    );
+}
+
+#[tokio::test]
+async fn stopping_inside_a_preference_before_any_text_saves_nothing() {
+    let partial = Reply::Sse {
+        chunks: vec![openai_chunk("<preference>stud").into_bytes()],
+        hold: true,
+    };
+    let w = world(partial, true).await;
+    let stop = async {
+        while w.requests() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        w.engine.cancel("r1");
+    };
+    let ((result, events), ()) =
+        tokio::join!(w.say(w.calc, None, "What is a derivative?", "r1"), stop);
+    assert_eq!(result.unwrap_err(), Error::Tutor(TutorError::Cancelled));
+    assert_eq!(shown(&events), "");
+    assert!(chats::list(&w.vault, w.calc).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_preference_that_cannot_be_stored_does_not_fail_the_saved_exchange() {
+    let w = world(streaming(&ANSWER), true).await;
+    // A preference written by hand past the limit makes every preference patch invalid.
+    let file = w.vault.join("Notebooks/Calculus/notebook.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let long = format!("preferences:\n- {}", "x".repeat(301));
+    let edited = text.replace("preferences: []", &long);
+    assert_ne!(edited, text);
+    std::fs::write(&file, edited).unwrap();
+    let (result, events) = w.say(w.calc, None, "What is a derivative?", "r1").await;
+    let summary = result.unwrap();
+    assert_eq!(
+        events.last(),
+        Some(&TutorEvent::Done {
+            stop_reason: StopReason::EndTurn
+        })
+    );
+    let chat = chats::load(&w.vault, w.calc, &summary.id).unwrap();
+    assert_eq!(chat.turns.len(), 2);
+}
+
+#[tokio::test]
+async fn grouped_passages_and_unclosed_preference_text_survive_a_reload() {
+    let answer = "Both readings [1, 2, 7]. <preference>unfinished";
+    let w = world(streaming(&[answer]), true).await;
+    update(
+        &w.vault,
+        w.calc,
+        NotebookPatch {
+            sources: Some(vec![w.calc_doc, w.history_doc]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let (result, events) = w.say(w.calc, None, "derivative Silk Road", "r1").await;
+    let chat = chats::load(&w.vault, w.calc, &result.unwrap().id).unwrap();
+    let reply = &chat.turns[1];
+    assert_eq!(shown(&events), answer);
+    assert_eq!(reply.text, answer);
+    assert_eq!(
+        reply.sources.iter().map(|s| s.n).collect::<Vec<_>>(),
+        [1, 2]
+    );
+    assert!(notebook::find(&w.vault, w.calc)
+        .unwrap()
+        .notebook
+        .preferences
+        .is_empty());
 }
 
 #[tokio::test]

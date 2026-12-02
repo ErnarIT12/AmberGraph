@@ -4,6 +4,7 @@
 //! the model call in between runs without it.
 
 use super::chats::{self, ChatSummary, Mode, Role, Source, Turn};
+use super::citations::cited_numbers;
 use super::notebook::{self, vault_of};
 use super::progress;
 use super::prompt::{self, Preferences};
@@ -216,7 +217,10 @@ async fn ask(
     let done = engine
         .complete_streaming(request, request_id, |piece| show(filter.push(piece)))
         .await?;
-    show(filter.finish());
+    show(filter.finish(matches!(
+        done.stop_reason,
+        StopReason::Cancelled | StopReason::MaxTokens
+    )));
     Ok(Outcome {
         text: text.trim().to_owned(),
         preferences: filter.found,
@@ -271,10 +275,11 @@ where
 /// Call inside `blocking`.
 pub(super) fn finish(lib: &Library, prepared: Prepared, outcome: Outcome) -> Result<ChatSummary> {
     let vault = vault_of(lib)?;
+    let numbers = cited_numbers(&outcome.text, prepared.sources.len());
     let cited = prepared
         .sources
         .into_iter()
-        .filter(|s| outcome.text.contains(&format!("[{}]", s.n)))
+        .filter(|s| numbers.contains(&s.n))
         .collect();
     let turns = vec![
         Turn {
@@ -295,20 +300,26 @@ pub(super) fn finish(lib: &Library, prepared: Prepared, outcome: Outcome) -> Res
         turns,
         prepared.mode,
     )?;
+    // The exchange is saved now, so a preference that cannot be stored must not fail the send:
+    // the app takes a failed send as unsaved and hands the message back to be sent again.
     if !outcome.preferences.is_empty() {
-        let known = notebook::find(&vault, prepared.notebook)?
-            .notebook
-            .preferences;
-        let merged = prompt::merge_preferences(&known, &outcome.preferences);
-        if merged != known {
-            let patch = NotebookPatch {
-                preferences: Some(merged),
-                ..Default::default()
-            };
-            notebook::update(&vault, prepared.notebook, patch)?;
-        }
+        let _ = learn(&vault, prepared.notebook, &outcome.preferences);
     }
     Ok(summary)
+}
+
+/// Adds what the tutor learned about the student to the notebook's preferences.
+fn learn(vault: &Path, notebook_id: Uuid, found: &[String]) -> Result<()> {
+    let known = notebook::find(vault, notebook_id)?.notebook.preferences;
+    let merged = prompt::merge_preferences(&known, found);
+    if merged != known {
+        let patch = NotebookPatch {
+            preferences: Some(merged),
+            ..Default::default()
+        };
+        notebook::update(vault, notebook_id, patch)?;
+    }
+    Ok(())
 }
 
 /// Sends a message to the tutor. Events arrive on `on_event`; `cancel_chat(requestId)` stops

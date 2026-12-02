@@ -7,13 +7,13 @@ import { MathBlock, MathSpan } from './Math';
 import { parseInline, parseMarkdown, stripPreferences, type Inline } from './parseMarkdown';
 
 function renderInline(nodes: Inline[], sources: Source[]): ReactNode[] {
+  const sourceOf = (n: number | undefined) => sources.find((s) => s.n === n);
   return nodes.map((node, index) => {
     switch (node.type) {
       case 'text': {
         // A chip hugs the word it follows, so the space the model put before `[n]` goes.
         const next = nodes[index + 1];
-        const chipFollows =
-          next?.type === 'cite' && next.numbers.some((n) => sources.some((s) => s.n === n));
+        const chipFollows = next?.type === 'cite' && sourceOf(next.numbers[0]) !== undefined;
         return <Fragment key={index}>{chipFollows ? node.text.trimEnd() : node.text}</Fragment>;
       }
       case 'strong':
@@ -31,15 +31,21 @@ function renderInline(nodes: Inline[], sources: Source[]): ReactNode[] {
         );
       case 'math':
         return <MathSpan key={index} tex={node.text} />;
-      case 'cite':
+      case 'cite': {
+        // With no passage behind any number it is not a citation (an interval, say): as written.
+        if (!node.numbers.some(sourceOf)) return <Fragment key={index}>{node.raw}</Fragment>;
+        // A number without a passage keeps the space it had in the group: "2", " 07".
+        const written = node.raw.slice(1, -1).split(',');
         return (
           <Fragment key={index}>
-            {node.numbers.map((n) => {
-              const source = sources.find((s) => s.n === n);
-              return source ? <CitationChip key={n} source={source} /> : `[${n}]`;
+            {node.numbers.map((n, occurrence) => {
+              const source = sourceOf(n);
+              if (source) return <CitationChip key={occurrence} source={source} />;
+              return (written[occurrence] ?? String(n)).trimEnd().replace(/\S+$/, '[$&]');
             })}
           </Fragment>
         );
+      }
     }
   });
 }
