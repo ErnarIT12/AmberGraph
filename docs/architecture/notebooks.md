@@ -154,7 +154,7 @@ invoke<Checked>("check_quiz_answer", { notebookId, itemId, index, answer })
 
 ## Studio
 
-Studio looks up the selected documents’ indexed titles in batches of up to 500 IDs for title-based searches and labels fallback passages with those titles. When searching by title, Studio distributes up to 30 indexed titles across three queries. Each title gets a share of its query’s 500-byte budget and contributes whole words. The generation prompts treat the goal, preferences and topic as untrusted data in separate single-line blocks. The goal and combined preferences each have a 1,200-byte limit. Preferences can shape study style and pacing within the generation rules. An absent topic requests coverage of the whole notebook.
+Studio looks up the selected documents’ indexed titles in batches of up to 500 IDs for title-based searches and labels fallback passages with those titles. When searching by title, Studio distributes up to 30 indexed titles across three queries. Each title gets a share of its query’s 1,200-byte budget and contributes whole words. The generation prompts treat the goal, preferences and topic as untrusted data in separate single-line blocks. The goal and combined preferences each have a 1,200-byte limit. Preferences can shape study style and pacing within the generation rules. An absent topic requests coverage of the whole notebook.
 
 Every generated quiz question and flashcard needs at least one citation to a supplied passage. Studio drops entries that have none. Theory notes need at least one inline citation. Mind maps and plans keep their passages in the item’s source list because their node and day formats have no citation field.
 

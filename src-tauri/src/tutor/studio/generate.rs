@@ -24,12 +24,12 @@ const MAX_TITLE: usize = 120;
 /// Passages taken for each query.
 const LIMIT: usize = 12;
 /// Maximum UTF-8 bytes per search query (the library limit is 2048).
-const QUERY: usize = 500;
+const QUERY: usize = 1200;
 const TITLE_QUERIES: usize = 3;
 const TITLES_PER_QUERY: usize = 10;
 /// Sources whose titles feed the broad queries.
 const MAX_TITLES: usize = TITLE_QUERIES * TITLES_PER_QUERY;
-/// Maximum UTF-8 bytes sent for each of the notebook goal and combined preferences.
+/// Maximum UTF-8 bytes taken from each of the notebook goal and combined preferences.
 const CONTEXT_FIELD_BYTES: usize = 1200;
 /// Bytes of a source's opening used when no search finds anything.
 const OPENING: usize = 1500;
@@ -101,10 +101,14 @@ fn interleave(lists: Vec<Vec<hybrid::Passage>>) -> Vec<hybrid::Passage> {
     out
 }
 
-/// Fit whole words into a byte budget, including the spaces between them.
+/// Fit whole words into a byte budget, including the spaces between them. Words end where
+/// keyword search ends them, so a URL or a hyphenated title is not one long word.
 fn query_words(text: &str, budget: usize) -> String {
     let mut out = String::new();
-    for word in text.split_whitespace().filter(|w| w.len() <= budget) {
+    for word in text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && w.len() <= budget)
+    {
         if !out.is_empty() {
             if out.len() + 1 + word.len() > budget {
                 break;
@@ -227,10 +231,10 @@ fn message(
     spec: &Spec,
     cited: &[Cited],
 ) -> String {
-    let goal = safe(&one_line(&nb.goal));
-    let preferences = safe(&one_line(&nb.preferences.join(" | ")));
-    let goal = head(&goal, CONTEXT_FIELD_BYTES);
-    let preferences = head(&preferences, CONTEXT_FIELD_BYTES);
+    // Cut first: cutting escaped text could split an escape.
+    let field = |text: &str| safe(head(&one_line(text), CONTEXT_FIELD_BYTES));
+    let goal = field(&nb.goal);
+    let preferences = field(&nb.preferences.join(" | "));
     let topic = safe(topic.unwrap_or("none: cover the whole notebook"));
     let exam = nb.exam_date.as_deref().unwrap_or("not set");
     let task = task(spec);
