@@ -31,6 +31,7 @@ fn right(item: &Item) -> Vec<TaskResult> {
         answer,
         points,
         elapsed_ms: 1500,
+        flagged: false,
     };
     match &item.content {
         Content::Single { correct, .. } => vec![task(item.id, Answer::Single(Some(*correct)), 1)],
@@ -68,6 +69,9 @@ fn attempt(started: u64) -> Attempt {
         started,
         finished: started + 90_000,
         items,
+        id: None,
+        limit_ms: None,
+        pauses: Default::default(),
     }
 }
 

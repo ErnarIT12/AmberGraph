@@ -112,8 +112,8 @@ pub struct Notebook {
     pub path: String,
     /// `YYYY-MM-DDTHH:MM:SSZ`, from the frontmatter; older notebooks use the file's age.
     pub created: String,
-    /// `YYYY-MM-DDTHH:MM:SSZ`: the newest of `notebook.md` and the files in `chats`, `studio`,
-    /// `ent/bank` and `ent/attempts`.
+    /// `YYYY-MM-DDTHH:MM:SSZ`: the newest of `notebook.md`, `ent/session.md` and the files in
+    /// `chats`, `studio`, `ent/bank` and `ent/attempts`.
     pub updated: String,
 }
 

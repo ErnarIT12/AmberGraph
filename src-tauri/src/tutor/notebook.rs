@@ -2,7 +2,7 @@
 //! Logic lives in plain functions over paths; the Tauri commands only wrap them.
 
 use super::{calendar, Notebook, NotebookPatch, Result, TutorError};
-use crate::ent::store::{self as ent_store, ATTEMPTS, BANK, ROOT as ENT};
+use crate::ent::store::{self as ent_store, ATTEMPTS, BANK, ROOT as ENT, SESSION};
 use crate::library::Library;
 use crate::mdfile::write_atomic;
 use crate::mdfile::{
@@ -58,7 +58,8 @@ fn born_at(file: &Path) -> String {
     calendar::timestamp(when)
 }
 
-/// The newest change in the notebook, chats, Studio items, ENT bank or attempt history.
+/// The newest change in the notebook, chats, Studio items, ENT bank, open test or attempt
+/// history.
 fn updated_at(dir: &Path) -> String {
     let modified = |p: &Path| {
         fs::symlink_metadata(p)
@@ -69,6 +70,7 @@ fn updated_at(dir: &Path) -> String {
     let mut newest = modified(&dir.join(FILE));
     let mut folders = vec![dir.join(CHATS), dir.join("studio")];
     if let Ok(ent) = checked_dir(&dir.join(ENT)) {
+        newest = newest.max(modified(&ent.join(SESSION)));
         folders.extend([ent.join(BANK), ent.join(ATTEMPTS)]);
     }
     for path in folders {

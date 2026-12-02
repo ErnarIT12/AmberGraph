@@ -857,6 +857,12 @@
     },
     "updated": "Updated {{date}}"
   },
+  "ent": {
+    "error": {
+      "session_open": "This notebook already has a test in progress. Finish or discard it first.",
+      "no_items": "The question bank has nothing that fits this test. Generate more questions first."
+    }
+  },
   "shell": {
     "skip": "Skip to content"
   },

@@ -1,6 +1,7 @@
 use super::{
     blueprint::Subject,
     model::{require, Content, Item, SCHEMA},
+    plan::ItemType,
     scoring::{score, Answer},
 };
 use crate::tutor::Result;
@@ -15,12 +16,47 @@ pub enum Mode {
     TopicPractice,
 }
 
+/// The item types in the order their tasks come in a test.
+pub const KINDS: [ItemType; 4] = [
+    ItemType::Single,
+    ItemType::Context,
+    ItemType::Matching,
+    ItemType::Multiple,
+];
+
+pub fn kind(item: &Item) -> ItemType {
+    match item.content {
+        Content::Single { .. } => ItemType::Single,
+        Content::Context { .. } => ItemType::Context,
+        Content::Matching { .. } => ItemType::Matching,
+        Content::Multiple { .. } => ItemType::Multiple,
+    }
+}
+
+/// The tasks of an item with their maximum points: one per question of a context block,
+/// otherwise the item itself.
+pub fn tasks(item: &Item) -> Vec<(Uuid, u8)> {
+    match &item.content {
+        Content::Single { .. } => vec![(item.id, 1)],
+        Content::Context { questions, .. } => questions.iter().map(|q| (q.id, 1)).collect(),
+        Content::Matching { .. } | Content::Multiple { .. } => vec![(item.id, 2)],
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TaskResult {
     pub task_id: Uuid,
     pub answer: Answer,
     pub points: u8,
     pub elapsed_ms: u64,
+    #[serde(default)]
+    pub flagged: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Pauses {
+    pub count: u32,
+    pub total_ms: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -39,6 +75,14 @@ pub struct Attempt {
     pub started: u64,
     pub finished: u64,
     pub items: Vec<AttemptItem>,
+    /// The session the attempt came from, so that it is never saved twice.
+    #[serde(default)]
+    pub id: Option<Uuid>,
+    /// The time allowed; absent for an untimed test.
+    #[serde(default)]
+    pub limit_ms: Option<u64>,
+    #[serde(default)]
+    pub pauses: Pauses,
 }
 
 impl Attempt {
@@ -52,22 +96,10 @@ impl Attempt {
             item.validate(self.subject)?;
             require(ids.insert(item.id))?;
             let mut expected = HashSet::new();
-            match &item.content {
-                Content::Context { questions, .. } => {
-                    for q in questions {
-                        require(ids.insert(q.id))?;
-                        expected.insert(q.id);
-                    }
-                    maximum += questions.len();
-                }
-                content => {
-                    expected.insert(item.id);
-                    maximum += if matches!(content, Content::Single { .. }) {
-                        1
-                    } else {
-                        2
-                    };
-                }
+            for (id, points) in tasks(item) {
+                require(id == item.id || ids.insert(id))?;
+                expected.insert(id);
+                maximum += usize::from(points);
             }
             for result in &entry.results {
                 require(expected.remove(&result.task_id))?;
