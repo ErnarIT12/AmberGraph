@@ -1,5 +1,6 @@
 mod ai;
 mod concepts;
+pub mod ent;
 mod library;
 mod mdfile;
 mod scheduler;

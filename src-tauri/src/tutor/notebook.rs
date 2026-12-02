@@ -2,6 +2,7 @@
 //! Logic lives in plain functions over paths; the Tauri commands only wrap them.
 
 use super::{calendar, Notebook, NotebookPatch, Result, TutorError};
+use crate::ent::store::{self as ent_store, ATTEMPTS, BANK, ROOT as ENT};
 use crate::library::Library;
 use crate::mdfile::write_atomic;
 use crate::mdfile::{
@@ -57,8 +58,7 @@ fn born_at(file: &Path) -> String {
     calendar::timestamp(when)
 }
 
-/// The newest change in a notebook: `notebook.md` and the files directly in `chats` and
-/// `studio`. Reads metadata of this folder only.
+/// The newest change in the notebook, chats, Studio items, ENT bank or attempt history.
 fn updated_at(dir: &Path) -> String {
     let modified = |p: &Path| {
         fs::symlink_metadata(p)
@@ -67,8 +67,12 @@ fn updated_at(dir: &Path) -> String {
             .map_or(0, secs)
     };
     let mut newest = modified(&dir.join(FILE));
-    for sub in [CHATS, "studio"] {
-        let Ok(sub) = checked_dir(&dir.join(sub)) else {
+    let mut folders = vec![dir.join(CHATS), dir.join("studio")];
+    if let Ok(ent) = checked_dir(&dir.join(ENT)) {
+        folders.extend([ent.join(BANK), ent.join(ATTEMPTS)]);
+    }
+    for path in folders {
+        let Ok(sub) = checked_dir(&path) else {
             continue;
         };
         if let Ok(files) = fs::read_dir(sub) {
@@ -109,6 +113,9 @@ fn parse(dir: &Path, text: &str) -> Option<Entry> {
         notebook: Notebook {
             id,
             title,
+            ent_subject: map
+                .get("ent_subject")
+                .and_then(|v| serde_yaml_ng::from_value(v.clone()).ok()),
             goal: map.get("goal").and_then(string).unwrap_or_default(),
             exam_date: map
                 .get("exam_date")
@@ -201,6 +208,14 @@ fn render(mut header: Mapping, nb: &Notebook) -> Result<String> {
     header.insert(key("title"), Value::String(nb.title.clone()));
     header.insert(key("created"), Value::String(nb.created.clone()));
     header.insert(key("goal"), Value::String(nb.goal.clone()));
+    if let Some(subject) = nb.ent_subject {
+        header.insert(
+            key("ent_subject"),
+            serde_yaml_ng::to_value(subject).map_err(|_| crate::library::Error::Io)?,
+        );
+    } else {
+        header.remove("ent_subject");
+    }
     header.insert(
         key("exam_date"),
         nb.exam_date.clone().map_or(Value::Null, Value::String),
@@ -250,6 +265,9 @@ pub(super) fn dedupe(items: &[String]) -> Vec<String> {
 /// Checks the patch and applies it. Nothing changes when it is refused.
 fn apply(nb: &mut Notebook, patch: NotebookPatch) -> Result<()> {
     let mut next = nb.clone();
+    if let Some(subject) = patch.ent_subject {
+        next.ent_subject = subject;
+    }
     if let Some(title) = patch.title {
         next.title = one_line(&title);
         if next.title.is_empty() || next.title.chars().count() > MAX_TITLE {
@@ -355,6 +373,7 @@ pub fn create(vault: &Path, title: &str) -> Result<Notebook> {
         title: String::new(),
         goal: String::new(),
         exam_date: None,
+        ent_subject: None,
         sources: vec![],
         excluded_sources: vec![],
         preferences: vec![],
@@ -435,6 +454,7 @@ pub fn delete(vault: &Path, id: Uuid, force: bool) -> Result<()> {
     } else if has_chats(&dir)? {
         return Err(TutorError::HasChats.into());
     } else {
+        ent_store::delete_records(&dir)?;
         fs::remove_file(dir.join(FILE))?;
         // Best effort: foreign files in these folders stay.
         let _ = fs::remove_dir(dir.join(CHATS));
