@@ -18,7 +18,7 @@ use super::view::SessionView;
 use crate::library::{tests::indexed_vault, Library};
 use crate::tutor::notebook::{self, create, update};
 use crate::tutor::{Error, NotebookPatch, TutorError};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -447,6 +447,8 @@ fn a_session_that_cannot_be_read_is_an_error_not_damage() {
         let error = act(&dir, action, T).unwrap_err();
         assert!(matches!(error, Error::Library(_)), "{error:?}");
     }
+    // Deleting the notebook leaves what it cannot recognise.
+    delete_records(&dir).unwrap();
     release();
     view(act(&dir, Action::Get, T).unwrap());
 
@@ -671,14 +673,21 @@ fn the_test_that_starts_is_the_one_previewed() {
     update(&vault, nb.id, patch).unwrap();
     let dir = notebook::find(&vault, nb.id).unwrap().dir;
     let blocks = [2, 3, 5, 2, 3, 5, 2, 3, 5].map(context).to_vec();
-    bank_of(&lib, &dir, docs[0].1, subject, blocks);
-    let request: TestRequest = serde_json::from_value(json!({
-        "lang": "ru",
-        "timed": true,
-        "test": {"mode": "topic_practice", "types": ["context"], "count": 1}
-    }))
-    .unwrap();
+    let saved = bank_of(&lib, &dir, docs[0].1, subject, blocks);
+    let request = |test: Value| -> TestRequest {
+        serde_json::from_value(json!({"lang": "ru", "timed": true, "test": test})).unwrap()
+    };
     let ids = |view: &SessionView| view.items.iter().map(|i| i.id).collect::<Vec<_>>();
+    // The same items in another order once a test is finished: the seed comes from the history.
+    let listed = request(json!({"mode": "items", "ids": saved}));
+    let mut orders = Vec::new();
+    for now in [T - 2000, T - 1000] {
+        orders.push(ids(&view(start(&lib, nb.id, &listed, now).unwrap())));
+        act(&dir, Action::Submit, now + 500).unwrap();
+    }
+    assert_ne!(orders[0], orders[1]);
+
+    let request = request(json!({"mode": "topic_practice", "types": ["context"], "count": 1}));
     let (mut now, mut last) = (T, Vec::new());
     for _ in 0..4 {
         let shown = preview(&lib, nb.id, &request).unwrap();

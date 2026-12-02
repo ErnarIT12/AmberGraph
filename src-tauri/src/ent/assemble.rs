@@ -125,9 +125,11 @@ fn shuffled(seed: u64, id: Uuid) -> u64 {
     hasher.finish()
 }
 
-/// Fills the wanted places from `pool`. Items never seen always come first; then, in a drill,
-/// the ones that keep the difficulty mix closest to 50/30/20; then the ones seen longest ago;
-/// then the topics used least here.
+/// Fills the wanted places from `pool`. Items never seen always come first, even when they are
+/// all of one difficulty: a new question is worth more than an exact mix. Then come the ones
+/// seen longest ago, so that the bank goes round; then, in a drill, the ones that keep the mix
+/// closest to 50/30/20; then the topics used least here. Single tasks are many and even out the
+/// mix, so among the seen ones theirs comes before their age.
 fn pick<'a>(
     pool: &[&'a Item],
     mut wants: Vec<Want>,
@@ -164,8 +166,10 @@ fn pick<'a>(
             .min_by_key(|item| {
                 let last = seen.get(&item.id).copied();
                 let fit = if drill { imbalance(mix, item) } else { 0 };
+                let single = want.kind == ItemType::Single;
                 (
                     last.is_some(),
+                    last.filter(|_| !single),
                     fit,
                     last,
                     used.get(item.topic.as_str()).copied(),

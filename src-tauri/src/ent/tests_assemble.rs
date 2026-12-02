@@ -250,7 +250,7 @@ fn block(subject: Subject, questions_of: &[Difficulty], topic: usize) -> BankIte
 }
 
 #[test]
-fn three_drills_over_three_tests_of_items_repeat_nothing_and_stay_balanced() {
+fn drills_use_every_item_before_repeating_any_and_stay_balanced() {
     use Difficulty::{A, B, C};
     let s = Subject::Informatics;
     // 60, 36 and 24 tasks of A, B and C in all; the singles are what can even a drill out.
@@ -269,12 +269,17 @@ fn three_drills_over_three_tests_of_items_repeat_nothing_and_stay_balanced() {
     bank.extend(many(s, || multiple(&[0]), 15));
     for first in 0..20 {
         let mut seen = HashMap::new();
-        for turn in 1..=3 {
+        // The bank holds three tests; the second round goes through it again.
+        for turn in 1..=6 {
             let made = assemble(s, &drill(), &bank, &seen, first + turn).unwrap();
             assert!(made.preview.full);
             for item in &made.items {
-                let again = seen.insert(item.id, turn);
-                assert!(again.is_none(), "repeated in drill {turn}: {item:?}");
+                let before = seen.insert(item.id, turn);
+                if turn <= 3 {
+                    assert_eq!(before, None, "repeated in drill {turn}: {item:?}");
+                } else if kind(item) != ItemType::Single {
+                    assert_eq!(before, Some(turn - 3), "drill {turn}: {item:?}");
+                }
             }
             let found = mix(&made.items);
             let close = found
