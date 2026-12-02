@@ -1,0 +1,153 @@
+//! The gold set: self-written passages and questions in `passages.json` and `questions.json`.
+use serde::Deserialize;
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Lang {
+    Ru,
+    Kk,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Subject {
+    History,
+    Geography,
+    Math,
+    Reading,
+}
+
+/// How a question relates to the wording of the passage that answers it.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum QuestionKind {
+    /// Reuses the passage's key words.
+    Direct,
+    /// Says it in other words.
+    Paraphrase,
+    /// Same words in other grammatical forms (case endings, number, tense).
+    WordForm,
+    /// Not answered by any passage.
+    Absent,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Passage {
+    pub id: String,
+    pub subject: Subject,
+    pub lang: Lang,
+    pub text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Question {
+    pub id: String,
+    pub lang: Lang,
+    pub kind: QuestionKind,
+    pub question: String,
+    /// Ids of the passages that answer it; empty for `absent`.
+    pub answers: Vec<String>,
+}
+
+pub(super) struct Gold {
+    pub passages: Vec<Passage>,
+    pub questions: Vec<Question>,
+}
+
+impl Gold {
+    pub fn load() -> Self {
+        Self {
+            passages: serde_json::from_str(include_str!("passages.json")).expect("passages.json"),
+            questions: serde_json::from_str(include_str!("questions.json"))
+                .expect("questions.json"),
+        }
+    }
+
+    pub fn passage(&self, id: &str) -> &Passage {
+        self.passages
+            .iter()
+            .find(|p| p.id == id)
+            .unwrap_or_else(|| panic!("no passage {id}"))
+    }
+
+    /// `q` is Russian and its answer spells a Kazakh name with Kazakh letters.
+    pub fn has_kazakh_name(&self, q: &Question) -> bool {
+        q.lang == Lang::Ru && self.answers_any(q, |p| has_kazakh_letters(&p.text))
+    }
+
+    /// `q` is Kazakh and its answer happens to use none of the Kazakh-only letters.
+    pub fn lacks_kazakh_letters(&self, q: &Question) -> bool {
+        q.lang == Lang::Kk && self.answers_any(q, |p| !has_kazakh_letters(&p.text))
+    }
+
+    fn answers_any(&self, q: &Question, test: impl Fn(&Passage) -> bool) -> bool {
+        q.answers.iter().any(|id| test(self.passage(id)))
+    }
+}
+
+fn has_kazakh_letters(text: &str) -> bool {
+    text.to_lowercase()
+        .contains(['ә', 'ғ', 'қ', 'ң', 'ө', 'ұ', 'ү', 'һ', 'і'])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn gold_set_is_well_formed_and_covers_what_it_claims_to() {
+        let gold = Gold::load();
+        let mut ids = HashSet::new();
+        for id in gold.passages.iter().map(|p| &p.id) {
+            assert!(ids.insert(id), "duplicate passage id {id}");
+        }
+        for q in &gold.questions {
+            assert!(ids.insert(&q.id), "duplicate id {}", q.id);
+            assert_eq!(
+                q.kind == QuestionKind::Absent,
+                q.answers.is_empty(),
+                "{}",
+                q.id
+            );
+            let mut answers = HashSet::new();
+            for id in &q.answers {
+                assert!(answers.insert(id), "{} repeats {id}", q.id);
+                assert_eq!(gold.passage(id).lang, q.lang, "{} -> {id}", q.id);
+            }
+        }
+        for lang in [Lang::Ru, Lang::Kk] {
+            for subject in [
+                Subject::History,
+                Subject::Geography,
+                Subject::Math,
+                Subject::Reading,
+            ] {
+                assert!(
+                    gold.passages
+                        .iter()
+                        .any(|p| p.lang == lang && p.subject == subject),
+                    "no {lang:?} {subject:?} passage"
+                );
+            }
+        }
+        let total = gold.questions.len();
+        assert!(total >= 40, "{total} questions");
+        let count =
+            |test: &dyn Fn(&Question) -> bool| gold.questions.iter().filter(|q| test(q)).count();
+        let russian = count(&|q| q.lang == Lang::Ru);
+        assert!(
+            (total * 2 / 5..=total * 3 / 5).contains(&russian),
+            "{russian} Russian"
+        );
+        let absent = count(&|q| q.kind == QuestionKind::Absent);
+        assert!(
+            (total / 20..=total * 3 / 20).contains(&absent),
+            "{absent} absent"
+        );
+        assert!(count(&|q| gold.has_kazakh_name(q)) >= 4);
+        assert!(count(&|q| gold.lacks_kazakh_letters(q)) >= 3);
+    }
+}

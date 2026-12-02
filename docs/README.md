@@ -4,6 +4,7 @@
 |---|---|
 | [design-system.md](design-system.md) | Design tokens, components, accessibility rules. Read before any UI work. |
 | [architecture/library-core.md](architecture/library-core.md) | Vault, document import, SQLite FTS5 search. |
+| [architecture/rag-eval.md](architecture/rag-eval.md) | Retrieval quality on Russian and Kazakh ENT-like material: gold set, how to run it, baseline. |
 | [architecture/ai-providers.md](architecture/ai-providers.md) | Model providers, key storage, streaming chat commands. |
 | [architecture/concepts.md](architecture/concepts.md) | Concept files, extraction with the default model, review before saving. |
 | [architecture/learning-session.md](architecture/learning-session.md) | The Recall → Explain → Connect → Retain session, queue, AI check and ratings. |
