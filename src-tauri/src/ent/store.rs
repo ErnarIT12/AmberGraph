@@ -127,6 +127,35 @@ pub fn load_item(notebook: &Path, id: Uuid) -> Result<(Subject, Item)> {
     read_item(&folder(notebook, BANK, false)?.join(format!("{id}.md")), id)
 }
 
+/// Removes a bank item, only if its file is a valid Amber item. One already gone is fine.
+pub fn delete_item(notebook: &Path, id: Uuid) -> Result<()> {
+    let path = folder(notebook, BANK, false)?.join(format!("{id}.md"));
+    if !path.try_exists()? {
+        return Ok(());
+    }
+    read_item(&path, id)?;
+    Ok(fs::remove_file(path)?)
+}
+
+/// Every item in the bank. Files that are not valid Amber items are skipped.
+pub fn list_items(notebook: &Path) -> Result<Vec<(Subject, Item)>> {
+    let dir = folder(notebook, BANK, false)?;
+    if !dir.try_exists()? {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        let id = path.file_stem().and_then(|s| s.to_str());
+        if let Some(Ok(id)) = id.map(Uuid::try_parse) {
+            if is_md(&path) {
+                out.extend(read_item(&path, id));
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[derive(Serialize, Deserialize)]
 struct AttemptHeader {
     schema: u8,

@@ -159,7 +159,7 @@ fn opens_tag(after: &str) -> bool {
 
 /// Notebook text, passages and model-written text are data: a `<`, or its full-width or small
 /// form, that opens one of the app's tags becomes `&lt;`.
-pub(super) fn safe(text: &str) -> String {
+pub(crate) fn safe(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for (at, c) in text.char_indices() {
         if matches!(c, '<' | '\u{ff1c}' | '\u{fe64}') && opens_tag(&text[at + c.len_utf8()..]) {
@@ -173,7 +173,7 @@ pub(super) fn safe(text: &str) -> String {
 
 /// One passage as the prompts list it. The title goes on one line, so that it cannot pass
 /// for another passage's header.
-pub(super) fn passage_line(passage: &Cited) -> String {
+pub(crate) fn passage_line(passage: &Cited) -> String {
     let title = safe(&passage.source.title);
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     format!("[{}] ({title}) {}\n", passage.source.n, safe(&passage.text))
