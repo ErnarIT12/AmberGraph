@@ -53,32 +53,90 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
         .filter(|s| !s.is_empty())
 }
 
-pub(super) fn analyze(text: &str, stemmer: &Stemmer) -> (&'static str, String) {
-    let lower = text.to_lowercase();
-    let cyrillic = lower
-        .chars()
-        .filter(|c| ('а'..='я').contains(c) || *c == 'ё')
-        .count();
-    let latin = lower.chars().filter(char::is_ascii_alphabetic).count();
-    let lang = if lower.contains(['ә', 'ғ', 'қ', 'ң', 'ө', 'ұ', 'ү', 'һ', 'і']) {
-        "kk"
-    } else if cyrillic > 0 && cyrillic >= latin {
-        "ru"
-    } else {
-        "other"
-    };
-    let tokens = words(&lower)
-        .map(|w| {
-            if lang == "ru" {
-                stemmer.stem(w)
-            } else {
-                w.into()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    (lang, tokens)
+fn has_kazakh_letters(word: &str) -> bool {
+    word.contains(['ә', 'ғ', 'қ', 'ң', 'ө', 'ұ', 'ү', 'һ', 'і'])
 }
+
+/// The index terms of one lowercase word, the same for notes and queries. A Cyrillic word
+/// without a Kazakh letter may be Russian or Kazakh, so it gets both readings; the prefixes keep
+/// the Russian stems (r), Kazakh forms (k) and everything else (x) apart.
+fn readings(word: &str, russian: &Stemmer) -> Vec<String> {
+    let kazakh = has_kazakh_letters(word);
+    if !kazakh && !word.chars().all(|c| matches!(c, 'а'..='я' | 'ё')) {
+        return vec![format!("x{word}")];
+    }
+    let mut terms = Vec::new();
+    if !kazakh {
+        terms.push(format!("r{}", russian.stem(word)));
+    }
+    // The whole word too: a bare name can look suffixed (Қазақстан ends in -тан).
+    terms.push(format!("k{word}"));
+    terms.extend(
+        kazakh::stems(word)
+            .into_iter()
+            .map(|form| format!("k{form}")),
+    );
+    terms
+}
+
+pub(super) fn analyze(text: &str, stemmer: &Stemmer) -> String {
+    // FTS5 splits tokens at `|`, while `snippet` splits its marked copy at spaces only, so
+    // a hit on any reading of a word lands on that word.
+    words(text)
+        .map(|word| readings(&word.to_lowercase(), stemmer).join("|"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Common Russian and Kazakh words, left out of queries.
+const STOP_WORDS: &[&str] = &[
+    // Russian
+    "а",
+    "в",
+    "во",
+    "для",
+    "до",
+    "же",
+    "за",
+    "и",
+    "из",
+    "или",
+    "к",
+    "как",
+    "ко",
+    "ли",
+    "на",
+    "не",
+    "но",
+    "о",
+    "об",
+    "от",
+    "по",
+    "при",
+    "с",
+    "со",
+    "у",
+    "что",
+    "это",
+    // Kazakh (мен, да, де, та, те and не are spelt like Russian words too)
+    "бен",
+    "бұл",
+    "да",
+    "де",
+    "және",
+    "қалай",
+    "қай",
+    "қандай",
+    "мен",
+    "неге",
+    "немесе",
+    "ол",
+    "пен",
+    "та",
+    "те",
+    "туралы",
+    "үшін",
+];
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Hit {
@@ -157,13 +215,36 @@ pub(super) fn find_in(
     }
     let stemmer = russian();
     let lower = query.to_lowercase();
+    let mut searched: Vec<&str> = words(&lower)
+        .filter(|word| !STOP_WORDS.contains(word))
+        .collect();
+    // A library search for nothing but common words still means those words.
+    if searched.is_empty() && matches!(mode, Words::All) {
+        searched = words(&lower).collect();
+    }
     let mut seen = std::collections::HashSet::new();
     // Only generated literals and operators reach MATCH.
-    let mut clauses = words(&lower)
+    let mut clauses = searched
+        .into_iter()
         .filter(|word| !matches!(mode, Words::Any) || seen.insert(*word))
         .map(|word| {
-            let stem = stemmer.stem(word);
-            format!("(ru:\"{stem}\" OR kk:\"{word}\"* OR other:\"{word}\")")
+            // A long word also matches as a prefix of the whole word: whatever is typed in
+            // library search, and in retrieval Kazakh words, whose endings are not all known
+            // (a Russian one on a Kazakh name: Жәнібек, Жәнібека). Short prefixes are noise.
+            let prefix = word.chars().count() >= 5
+                && (matches!(mode, Words::All) || has_kazakh_letters(word));
+            let terms: Vec<_> = readings(word, &stemmer)
+                .into_iter()
+                .map(|term| {
+                    let star = if prefix && term.strip_prefix('k') == Some(word) {
+                        "*"
+                    } else {
+                        ""
+                    };
+                    format!(r#""{term}"{star}"#)
+                })
+                .collect();
+            format!("({})", terms.join(" OR "))
         })
         .collect::<Vec<_>>();
     if clauses.is_empty() || limit == 0 {
@@ -186,11 +267,12 @@ pub(super) fn find_in(
         format!("AND d.id IN ({})", vec!["?"; docs.len()].join(","))
     });
     args.push(Value::from(i64::from(limit.min(100))));
-    let mut statement=db.prepare(&format!("SELECT d.id,d.title,c.text,c.start,c.end,
-        CASE c.lang WHEN 'ru' THEN highlight(terms,0,'[',']') WHEN 'kk' THEN highlight(terms,1,'[',']')
-        ELSE highlight(terms,2,'[',']') END, c.start_utf16, c.end_utf16
+    let mut statement = db.prepare(&format!(
+        "SELECT d.id,d.title,c.text,c.start,c.end,
+        highlight(terms,0,'[',']'), c.start_utf16, c.end_utf16
         FROM terms JOIN chunks c ON c.id=terms.rowid JOIN documents d ON d.id=c.document_id
-        WHERE terms MATCH ? {restriction} ORDER BY bm25(terms),d.id,c.start LIMIT ?"))?;
+        WHERE terms MATCH ? {restriction} ORDER BY bm25(terms),d.id,c.start LIMIT ?"
+    ))?;
     let rows = statement.query_map(params_from_iter(args), |r| {
         let id: String = r.get(0)?;
         let start: i64 = r.get(3)?;
@@ -206,4 +288,68 @@ pub(super) fn find_in(
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::tests::indexed_vault;
+
+    fn titles(db: &Connection, query: &str, mode: Words) -> Vec<String> {
+        let hits = find_in(db, query, 10, None, mode).unwrap();
+        let mut titles: Vec<_> = hits.into_iter().map(|hit| hit.title).collect();
+        titles.sort();
+        titles
+    }
+
+    #[test]
+    fn mixed_readings_match_and_highlight_the_original_words() {
+        let (_temp, lib, _) = indexed_vault(&[
+            ("mixed.md", "В Қазақстан свод законов и жайлауда."),
+            ("kk.md", "Мемлекеттің тарихы."),
+        ]);
+        let db = lib.connection(&lib.vault().unwrap()).unwrap();
+        let hits = find(&db, "на Қазақстан и законы жайлау", 10).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].snippet, "В ⟦Қазақстан⟧ свод ⟦законов⟧ и ⟦жайлауда⟧");
+        for mode in [Words::All, Words::Any] {
+            let hits = find_in(&db, "мемлекетте", 10, None, mode).unwrap();
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].snippet, "⟦Мемлекеттің⟧ тарихы");
+            assert_eq!(titles(&db, "законы және мен бұл", mode), ["mixed"]);
+            assert!(titles(&db, "мем", mode).is_empty());
+        }
+    }
+
+    #[test]
+    fn kazakh_forms_meet_each_other() {
+        for (note, query) in [
+            ("хандықтың", "хандығы"),
+            ("Көлдердегі", "көл"),
+            ("Алматы", "Алматыда"),
+            ("Қарағанды", "Қарағандыда"),
+            // A Russian ending on a Kazakh name: only the prefix reaches it.
+            ("Жәнібека", "Жәнібек"),
+        ] {
+            let (_temp, lib, _) = indexed_vault(&[("note.md", note)]);
+            let db = lib.connection(&lib.vault().unwrap()).unwrap();
+            for mode in [Words::All, Words::Any] {
+                let hits = find_in(&db, query, 10, None, mode).unwrap();
+                assert_eq!(hits.len(), 1, "{query} -> {note}");
+                assert_eq!(hits[0].snippet, format!("⟦{note}⟧"));
+            }
+        }
+    }
+
+    #[test]
+    fn stop_words_count_only_when_a_library_search_has_nothing_else() {
+        let (_temp, lib, _) =
+            indexed_vault(&[("common.md", "и в на және мен бұл"), ("law.md", "Закон.")]);
+        let db = lib.connection(&lib.vault().unwrap()).unwrap();
+        for mode in [Words::All, Words::Any] {
+            assert_eq!(titles(&db, "закон и бұл", mode), ["law"]);
+        }
+        assert_eq!(titles(&db, "және мен", Words::All), ["common"]);
+        assert!(titles(&db, "және мен", Words::Any).is_empty());
+    }
 }

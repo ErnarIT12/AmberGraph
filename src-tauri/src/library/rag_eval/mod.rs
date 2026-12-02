@@ -4,7 +4,7 @@
 mod gold;
 mod report;
 
-use super::embed::{decode, dot, Embedder, Kind};
+use super::embed::{Embedder, Kind};
 use super::model::E5;
 use super::notes::Outcome;
 use super::search::{self, Words};
@@ -16,12 +16,12 @@ use std::{cell::RefCell, collections::HashMap, path::Path};
 use tempfile::TempDir;
 
 /// Lower bounds `[R@1, R@5, R@10, MRR@10]` for FTS, 0.005 under the numbers measured on
-/// 2026-12-02 on the corpus with distractors (233 passages): a regression gate, not a goal.
+/// 2026-12-03 on the corpus with distractors (233 passages): a regression gate, not a goal.
 /// Losing one answer fails it (a question is 0.04).
 /// A change that moves the numbers updates these and the doc.
 const FTS_FLOORS: [(Lang, [f64; 4]); 2] = [
-    (Lang::Ru, [0.555, 0.755, 0.755, 0.645]),
-    (Lang::Kk, [0.595, 0.795, 0.835, 0.683]),
+    (Lang::Ru, [0.675, 0.835, 0.875, 0.749]),
+    (Lang::Kk, [0.795, 0.995, 0.995, 0.872]),
 ];
 
 /// `semantic::run` embeds this many chunks at a time.
@@ -31,41 +31,61 @@ const BATCH: usize = 16;
 struct Corpus {
     _temp: TempDir,
     lib: Library,
-    /// Index document id to gold passage id.
+    /// SQLite row id returned by vector search to stable chunk id.
+    chunk_ids: HashMap<i64, String>,
+    /// Stable chunk id to its gold label (passage id and optional section heading).
     passage_of: HashMap<String, String>,
 }
 
 impl Corpus {
     fn import(gold: &Gold) -> Self {
         let (temp, lib) = setup();
-        let mut passage_of = HashMap::new();
         for passage in &gold.passages {
             let result = lib.import_text(&passage.id, &passage.text).unwrap();
-            let Outcome::Imported { document_id } = result.outcome else {
+            let Outcome::Imported { .. } = result.outcome else {
                 panic!("{}: {:?}", passage.id, result.outcome);
             };
-            passage_of.insert(document_id, passage.id.clone());
         }
-        let corpus = Self {
+        let db = lib.connection(&lib.vault().unwrap()).unwrap();
+        let mut chunk_ids = HashMap::new();
+        let mut passage_of = HashMap::new();
+        let mut stmt = db
+            .prepare("SELECT c.id,d.id,c.start,c.text,d.title FROM chunks c JOIN documents d ON c.document_id=d.id")
+            .unwrap();
+        let mut rows = stmt.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            let chunk = search::chunk_id(&row.get::<_, String>(1).unwrap(), row.get(2).unwrap());
+            let text: String = row.get(3).unwrap();
+            let passage: String = row.get(4).unwrap();
+            let label = match text.lines().next().and_then(|s| s.strip_prefix("# ")) {
+                Some(heading) => format!("{passage}#{heading}"),
+                None => passage,
+            };
+            chunk_ids.insert(row.get(0).unwrap(), chunk.clone());
+            passage_of.insert(chunk, label);
+        }
+        let labels: std::collections::HashSet<_> = passage_of.values().collect();
+        assert_eq!(
+            labels.len(),
+            passage_of.len(),
+            "every chunk needs a distinct label"
+        );
+        for answer in gold.questions.iter().flat_map(|q| &q.answers) {
+            assert!(labels.contains(answer), "missing gold chunk {answer}");
+        }
+        Self {
             _temp: temp,
             lib,
+            chunk_ids,
             passage_of,
-        };
-        let chunks = vectors::counts(&corpus.db()).unwrap().0;
-        // A note with headings (`heldout.json`) splits into one chunk per section.
-        if gold.passages.iter().any(|p| p.text.contains("\n# ")) {
-            assert!(chunks > gold.passages.len() as u64);
-        } else {
-            assert_eq!(chunks, gold.passages.len() as u64, "one chunk per passage");
         }
-        corpus
     }
 
     fn db(&self) -> Connection {
         self.lib.connection(&self.lib.vault().unwrap()).unwrap()
     }
 
-    /// Searches every question; `search` returns index document ids, best first.
+    /// Searches every question; `search` returns stable chunk ids, best first.
     fn run(&self, mode: &'static str, gold: &Gold, search: impl Fn(&str) -> Vec<String>) -> Run {
         let rankings = gold
             .questions
@@ -86,44 +106,50 @@ impl Corpus {
             hybrid::retrieve(&self.lib, query, None, hybrid::MAX_LIMIT)
                 .unwrap()
                 .into_iter()
-                .map(|p| p.hit.hit.document_id)
+                .map(|p| p.hit.hit.chunk_id)
                 .collect()
         })
     }
 
-    fn document_of<'a>(&'a self, passage: &str) -> &'a String {
-        self.passage_of
-            .iter()
-            .find_map(|(document, id)| (id == passage).then_some(document))
+    fn nearest(&self, db: &Connection, query: &[f32], limit: usize) -> Vec<(&str, f32)> {
+        vectors::Snapshot::read(db, query.len(), None)
             .unwrap()
+            .nearest(query, limit)
+            .into_iter()
+            .map(|n| (self.chunk_ids[&n.id].as_str(), n.cosine))
+            .collect()
     }
 
     /// What a similarity floor would see for `q`: the best cosine of an answering passage (`MIN`
     /// when none answers it) and the best cosine of any passage.
     fn answer_and_top_cosine(&self, db: &Connection, model: &E5, q: &Question) -> (f32, f32) {
-        let scores = cosines(db, &embed_query(model, &q.question));
-        let answer = q.answers.iter().map(|id| scores[self.document_of(id)]);
+        let scores = self.nearest(db, &embed_query(model, &q.question), self.chunk_ids.len());
+        let answer = scores
+            .iter()
+            .find(|(id, _)| q.answers.contains(&self.passage_of[*id]));
         (
-            answer.fold(f32::MIN, f32::max),
-            scores.into_values().fold(f32::MIN, f32::max),
+            answer.map_or(f32::MIN, |r| r.1),
+            scores.first().map_or(f32::MIN, |r| r.1),
         )
     }
 
     /// The query words that match anywhere in an answering passage: the evidence for an FTS miss.
     fn reaching_words(&self, db: &Connection, q: &Question) -> String {
-        let documents: Vec<String> = q
-            .answers
+        let documents: Vec<String> = self
+            .passage_of
             .iter()
-            .map(|id| self.document_of(id).clone())
+            .filter(|(_, label)| q.answers.contains(label))
+            .map(|(chunk, _)| chunk.rsplit_once(':').unwrap().0.to_owned())
             .collect();
         let lower = q.question.to_lowercase();
         let words: Vec<&str> = lower
             .split(|c: char| !c.is_alphanumeric())
             .filter(|word| !word.is_empty())
             .filter(|word| {
-                !search::find_in(db, word, 1, Some(&documents), Words::Any)
+                search::find_in(db, word, 100, Some(&documents), Words::Any)
                     .unwrap()
-                    .is_empty()
+                    .iter()
+                    .any(|hit| q.answers.contains(&self.passage_of[&hit.chunk_id]))
             })
             .collect();
         format!("words matching the answer: [{}]", words.join(" "))
@@ -145,32 +171,6 @@ fn embed_all(db: &mut Connection, model: &E5) {
 
 fn embed_query(model: &E5, query: &str) -> Vec<f32> {
     model.embed(&[query], Kind::Query).unwrap().remove(0)
-}
-
-fn chunk_documents(db: &Connection) -> HashMap<i64, String> {
-    db.prepare("SELECT id,document_id FROM chunks")
-        .unwrap()
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
-        .unwrap()
-}
-
-/// The cosine of `query` with every passage, by document id.
-fn cosines(db: &Connection, query: &[f32]) -> HashMap<String, f32> {
-    let mut statement = db
-        .prepare("SELECT c.document_id,v.data FROM vectors v JOIN chunks c ON c.id=v.chunk_id")
-        .unwrap();
-    statement
-        .query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
-        })
-        .unwrap()
-        .map(|row| {
-            let (document, data) = row.unwrap();
-            (document, dot(query, &decode(&data).unwrap()))
-        })
-        .collect()
 }
 
 #[test]
@@ -195,6 +195,29 @@ fn fts_eval_stays_at_or_above_the_baseline() {
             );
         }
     }
+}
+
+#[test]
+fn heldout_requires_the_answering_section() {
+    let mut gold = Gold::heldout();
+    gold.questions.retain(|q| q.id == "kk-h-04");
+    gold.passages.retain(|p| p.id == "kk-held-note-parks");
+    let corpus = Corpus::import(&gold);
+    let section = |heading: &str| {
+        corpus
+            .passage_of
+            .iter()
+            .find(|(_, label)| label.ends_with(heading))
+            .unwrap()
+            .0
+            .clone()
+    };
+    let wrong = section("#Іле-Алатау");
+    let right = section("#Баянауыл");
+    let run = corpus.run("test", &gold, |_| vec![wrong.clone(), right.clone()]);
+    let score = run.scores(&gold, |_| true);
+    assert_eq!(score.recall, [0.0, 1.0, 1.0]);
+    assert_eq!(score.mrr, 0.5);
 }
 
 /// Query embeddings computed once, for runs that rank the same queries many times.
@@ -242,11 +265,7 @@ fn print_grid(label: &str, corpus: &Corpus, gold: &Gold, model: &E5) {
                         hybrid::MAX_LIMIT,
                         fusion,
                     );
-                    found
-                        .unwrap()
-                        .into_iter()
-                        .map(|h| h.hit.document_id)
-                        .collect()
+                    found.unwrap().into_iter().map(|h| h.hit.chunk_id).collect()
                 });
                 let s = run.scores(gold, |_| true);
                 format!(
@@ -264,14 +283,11 @@ fn three_modes(corpus: &Corpus, gold: &Gold, model: &E5) -> (Run, Run, Run) {
     let fts = corpus.fts(gold); // before any vector exists
     let mut db = corpus.db();
     embed_all(&mut db, model);
-    let documents = chunk_documents(&db);
     let by_vector = corpus.run("vectors", gold, |query| {
-        let query = embed_query(model, query);
-        vectors::Snapshot::read(&db, query.len(), None)
-            .unwrap()
-            .nearest(&query, hybrid::MAX_LIMIT)
+        corpus
+            .nearest(&db, &embed_query(model, query), hybrid::MAX_LIMIT)
             .into_iter()
-            .map(|n| documents[&n.id].clone())
+            .map(|(id, _)| id.to_owned())
             .collect()
     });
     // `retrieve` is `hybrid` plus loading the app's copy of the model.
@@ -279,7 +295,7 @@ fn three_modes(corpus: &Corpus, gold: &Gold, model: &E5) -> (Run, Run, Run) {
         hybrid::hybrid(&corpus.lib, Some(model), query, None, hybrid::MAX_LIMIT)
             .unwrap()
             .into_iter()
-            .map(|h| h.hit.document_id)
+            .map(|h| h.hit.chunk_id)
             .collect()
     });
     (fts, by_vector, combined)

@@ -48,7 +48,7 @@ pub(super) struct Question {
     pub lang: Lang,
     pub kind: QuestionKind,
     pub question: String,
-    /// Ids of the passages that answer it; empty for `absent`.
+    /// Passage ids, qualified with #heading for multi-section notes.
     pub answers: Vec<String>,
 }
 
@@ -95,9 +95,10 @@ impl Gold {
     }
 
     pub fn passage(&self, id: &str) -> &Passage {
+        let document = id.split_once('#').map_or(id, |(doc, _)| doc);
         self.passages
             .iter()
-            .find(|p| p.id == id)
+            .find(|p| p.id == document)
             .unwrap_or_else(|| panic!("no passage {id}"))
     }
 
@@ -176,15 +177,7 @@ mod tests {
                 q.id
             );
         }
-        let multi_chunk = |p: &Passage| {
-            p.text
-                .matches(
-                    "
-# ",
-                )
-                .count()
-                >= 2
-        };
+        let multi_chunk = |p: &Passage| p.text.matches("\n# ").count() >= 2;
         let long_note_answers = gold
             .questions
             .iter()

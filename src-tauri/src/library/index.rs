@@ -3,18 +3,18 @@ use notes::Metadata;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 
+const SCHEMA_VERSION: i64 = 3;
 const SCHEMA: &str = "
-PRAGMA user_version=2;
 CREATE TABLE catalog(vault TEXT NOT NULL, dirty INTEGER NOT NULL);
 CREATE TABLE documents(id TEXT PRIMARY KEY, title TEXT NOT NULL, path TEXT NOT NULL UNIQUE,
  kind TEXT NOT NULL, source_sha256 TEXT);
 CREATE TABLE skipped_paths(path TEXT NOT NULL, error TEXT NOT NULL);
 CREATE INDEX documents_sha ON documents(source_sha256);
 CREATE TABLE chunks(id INTEGER PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents,
- start INTEGER NOT NULL, end INTEGER NOT NULL, start_utf16 INTEGER NOT NULL,end_utf16 INTEGER NOT NULL, lang TEXT NOT NULL, text TEXT NOT NULL);
+ start INTEGER NOT NULL, end INTEGER NOT NULL, start_utf16 INTEGER NOT NULL,end_utf16 INTEGER NOT NULL, text TEXT NOT NULL);
 CREATE INDEX chunks_document_start ON chunks(document_id,start);
 CREATE TABLE vectors(chunk_id INTEGER PRIMARY KEY, dim INTEGER NOT NULL, data BLOB NOT NULL);
-CREATE VIRTUAL TABLE terms USING fts5(ru, kk, other, tokenize='unicode61 remove_diacritics 0');";
+CREATE VIRTUAL TABLE terms USING fts5(tokens, tokenize='unicode61 remove_diacritics 0');";
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Document {
@@ -121,15 +121,16 @@ pub(super) fn insert(
     if inserted == 0 {
         return Err(Error::ConflictingId);
     }
-    let mut chunk =
-        tx.prepare("INSERT INTO chunks(document_id,start,end,start_utf16,end_utf16,lang,text) VALUES (?,?,?,?,?,?,?)")?;
-    let mut terms = tx.prepare("INSERT INTO terms(rowid,ru,kk,other) VALUES (?,?,?,?)")?;
+    let mut chunk = tx.prepare(
+        "INSERT INTO chunks(document_id,start,end,start_utf16,end_utf16,text) VALUES (?,?,?,?,?,?)",
+    )?;
+    let mut terms = tx.prepare("INSERT INTO terms(rowid,tokens) VALUES (?,?)")?;
     let stemmer = search::russian();
     let (mut previous_byte, mut previous_utf16) = (0, 0);
     for (from, to) in search::chunks(&note[body_start..]) {
         let (from, to) = (body_start + from, body_start + to);
         let text = &note[from..to];
-        let (lang, tokens) = search::analyze(text, &stemmer);
+        let tokens = search::analyze(text, &stemmer);
         let start_utf16 = previous_utf16 + note[previous_byte..from].encode_utf16().count();
         let end_utf16 = start_utf16 + text.encode_utf16().count();
         chunk.execute(params![
@@ -138,23 +139,11 @@ pub(super) fn insert(
             (bom + to) as i64,
             start_utf16 as i64,
             end_utf16 as i64,
-            lang,
             text
         ])?;
         previous_byte = to;
         previous_utf16 = end_utf16;
-        let mut fields = ["", "", ""];
-        fields[match lang {
-            "ru" => 0,
-            "kk" => 1,
-            _ => 2,
-        }] = &tokens;
-        terms.execute(params![
-            tx.last_insert_rowid(),
-            fields[0],
-            fields[1],
-            fields[2]
-        ])?;
+        terms.execute(params![tx.last_insert_rowid(), tokens])?;
     }
     Ok(())
 }
@@ -179,7 +168,7 @@ pub(super) fn inventory_matches(db: &Connection, vault: &Path) -> Result<bool> {
 fn cached_connection(path: &Path, vault: &Path) -> Result<Option<Connection>> {
     let db = Connection::open(path)?;
     let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if version != 2 {
+    if version != SCHEMA_VERSION {
         return Ok(None);
     }
     let valid = db
@@ -204,7 +193,7 @@ fn cached_connection(path: &Path, vault: &Path) -> Result<Option<Connection>> {
         return Err(Error::CorruptIndex);
     }
     if valid {
-        // Existing v2 caches get the lookup index of today's schema without re-embedding;
+        // Existing caches get the lookup index of today's schema without re-embedding;
         // the old index on `document_id` alone is a prefix of it.
         db.execute_batch(
             "DROP INDEX IF EXISTS chunks_document;
@@ -223,6 +212,7 @@ impl Library {
         let mut db = Connection::open(temp.path())?;
         let tx = db.transaction()?;
         tx.execute_batch(SCHEMA)?;
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.execute(
             "INSERT INTO catalog VALUES (?,0)",
             [vault.to_str().ok_or(Error::InvalidPath)?],
@@ -302,5 +292,41 @@ impl Library {
             return Err(Error::InvalidPath);
         }
         Ok(scan::read_note(&real)?.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::tests::indexed_vault;
+
+    #[test]
+    fn v2_cache_rebuilds_mixed_terms_and_carries_matching_vectors() {
+        let (_temp, lib, _) = indexed_vault(&[("mixed.md", "Законов Қазақстан")]);
+        let vault = lib.vault().unwrap();
+        let mut old = lib.connection(&vault).unwrap();
+        let chunks = vectors::missing(&old, 1).unwrap();
+        vectors::store(&mut old, &chunks, &[vec![1.0]]).unwrap();
+        old.execute_batch(
+            "DROP TABLE terms;
+            ALTER TABLE chunks ADD COLUMN lang TEXT NOT NULL DEFAULT 'kk';
+            CREATE VIRTUAL TABLE terms USING fts5(ru, kk, other);
+            INSERT INTO terms(rowid,kk) SELECT id,lower(text) FROM chunks;
+            PRAGMA user_version=2;",
+        )
+        .unwrap();
+        drop(old);
+
+        let db = lib.connection(&vault).unwrap();
+        assert_eq!(
+            db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+                .unwrap(),
+            SCHEMA_VERSION
+        );
+        assert_eq!(vectors::counts(&db).unwrap(), (1, 1));
+        assert_eq!(
+            search::find(&db, "законы", 5).unwrap()[0].snippet,
+            "⟦Законов⟧ Қазақстан"
+        );
     }
 }

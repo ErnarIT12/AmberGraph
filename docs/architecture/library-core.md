@@ -27,7 +27,7 @@ Rebuild recursively reads Markdown files, ignores linked entries, dot directorie
 | `list_skipped()` | Array of {path, error} stored by the last rebuild (same shape as rebuild_index). |
 | `rebuild_index()` | Returns an array of {path, error} after publishing the replacement database. Paths are vault-relative; invalid filenames are displayed lossily. |
 
-Import accepts the extensions in `library::formats::EXTENSIONS` (the single list; see Formats), up to 50 MiB each, except books: pdf and epub may be up to 300 MiB (mostly images). An EPUB is hashed as a stream and read from disk entry by entry; a PDF is held in memory only until it is parsed; the Markdown they produce is capped at 50 MiB either way, so a big textbook with normal text imports and one with too much text gives `too_large`. Scans without a text layer return `no_text`. Russian terms use Snowball stems. Kazakh-specific letters select Kazakh tokenization with prefix matching and preserved diacritics. Multiple query words combine with AND.
+Import accepts the extensions in `library::formats::EXTENSIONS` (the single list; see Formats), up to 50 MiB each, except books: pdf and epub may be up to 300 MiB (mostly images). An EPUB is hashed as a stream and read from disk entry by entry; a PDF is held in memory only until it is parsed; the Markdown they produce is capped at 50 MiB either way, so a big textbook with normal text imports and one with too much text gives `too_large`. Scans without a text layer return `no_text`. Keyword search decides the language per word: Russian words use Snowball stems, Kazakh words a light suffix stemmer (`library/kazakh.rs`), and a Cyrillic word without a Kazakh letter gets both readings; see [rag-eval.md](rag-eval.md). Common words are left out of queries, words of five letters or more also match as prefixes, and several query words combine with AND.
 The guarded TypeScript wrappers return null outside Tauri. Native command failures reject with a LibraryError code. File-specific import failures are returned inline.
 
 ## Formats
@@ -67,7 +67,7 @@ Failure modes: a video that is private, removed, age or region restricted, or ha
 
 ## Search
 
-`search` is lexical only (FTS5, every word must match). `hybrid_search` and the crate-visible `library::hybrid::retrieve(lib, query, doc_ids, limit)` (returns the chunk text too, for the tutor) fuse two rankings with reciprocal rank fusion, `score = sum 1/(60 + rank)`:
+`search` is lexical only (FTS5, every word must match). `hybrid_search` and the crate-visible `library::hybrid::retrieve(lib, query, doc_ids, limit)` (returns the chunk text too, for the tutor) fuse two rankings with reciprocal rank fusion, `score = 0.5/(1 + keyword rank) + 1/(1 + vector rank)` (tuned in [rag-eval.md](rag-eval.md)):
 
 - **Lexical:** top 50 from FTS5 where any query word may match (bm25 ranks), so a long natural-language question still finds passages. At most 32 distinct words are used.
 - **Semantic:** top 50 by cosine over the `vectors` table, brute force over the restricted set (measured fine to about 200k chunks; add an ANN index beyond that).

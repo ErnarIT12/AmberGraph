@@ -9,6 +9,7 @@ pub(crate) mod hybrid;
 #[cfg(test)]
 mod import_tests;
 mod index;
+mod kazakh;
 mod model;
 mod notes;
 mod office;
