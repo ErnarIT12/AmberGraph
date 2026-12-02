@@ -8,27 +8,29 @@
 use super::data::Data;
 use super::parse::{self, Spec};
 use super::{render, store, Kind, StudioItem};
-use crate::ai::{self, Engine};
-use crate::concepts::extract::{Model, Stop};
+use crate::ai::{self, ChatRequest, Engine, Message, Role, StopReason};
 use crate::library::{hybrid, Library};
 use crate::mdfile::split_frontmatter;
 use crate::tutor::chats::Source;
 use crate::tutor::notebook::{self, vault_of};
 use crate::tutor::prompt::{self, safe, Cited, Found};
-use crate::tutor::{calendar, Error, Notebook, Result, TutorError};
+use crate::tutor::{calendar, Notebook, Result, TutorError};
 use std::{collections::HashSet, sync::Arc};
 use tauri::State;
-use tokio::sync::Notify;
 use uuid::Uuid;
 
 const MAX_TOPIC: usize = 300;
 const MAX_TITLE: usize = 120;
 /// Passages taken for each query.
 const LIMIT: usize = 12;
-/// Bytes of a topic or goal used as a search query (the limit is 2048).
+/// Maximum UTF-8 bytes per search query (the library limit is 2048).
 const QUERY: usize = 500;
+const TITLE_QUERIES: usize = 3;
+const TITLES_PER_QUERY: usize = 10;
 /// Sources whose titles feed the broad queries.
-const MAX_TITLES: usize = 60;
+const MAX_TITLES: usize = TITLE_QUERIES * TITLES_PER_QUERY;
+/// Maximum UTF-8 bytes sent for each of the notebook goal and combined preferences.
+const CONTEXT_FIELD_BYTES: usize = 1200;
 /// Bytes of a source's opening used when no search finds anything.
 const OPENING: usize = 1500;
 /// Days of a plan when the notebook has no (future) exam date, counting today.
@@ -99,18 +101,44 @@ fn interleave(lists: Vec<Vec<hybrid::Passage>>) -> Vec<hybrid::Passage> {
     out
 }
 
+/// Fit whole words into a byte budget, including the spaces between them.
+fn query_words(text: &str, budget: usize) -> String {
+    let mut out = String::new();
+    for word in text.split_whitespace().filter(|w| w.len() <= budget) {
+        if !out.is_empty() {
+            if out.len() + 1 + word.len() > budget {
+                break;
+            }
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
+}
+
 /// The goal and three queries made of the sources' titles, for a notebook without a topic.
 fn broad_queries(goal: &str, titles: &[&str]) -> Vec<String> {
-    let mut queries = vec![goal.trim().to_owned()];
-    for i in 0..3 {
-        let words: Vec<&str> = titles.iter().skip(i).step_by(3).take(10).copied().collect();
-        queries.push(words.join(" "));
+    let mut queries = vec![query_words(goal, QUERY)];
+    for i in 0..TITLE_QUERIES {
+        let group: Vec<_> = titles
+            .iter()
+            .skip(i)
+            .step_by(TITLE_QUERIES)
+            .take(TITLES_PER_QUERY)
+            .collect();
+        if group.is_empty() {
+            break;
+        }
+        let share = (QUERY - (group.len() - 1)) / group.len();
+        let parts: Vec<_> = group
+            .into_iter()
+            .map(|title| query_words(title, share))
+            .filter(|part| !part.is_empty())
+            .collect();
+        queries.push(parts.join(" "));
     }
+    queries.retain(|query| !query.is_empty());
     queries
-        .into_iter()
-        .map(|q| head(&one_line(&q), QUERY).to_owned())
-        .filter(|q| !q.is_empty())
-        .collect()
 }
 
 /// The start of a source, for when no search finds anything.
@@ -154,8 +182,9 @@ fn passages(
     let indexed = lib.document_titles(sources)?;
     let titles: Vec<&str> = sources
         .iter()
-        .take(MAX_TITLES)
         .filter_map(|id| indexed.get(&id.to_string()).map(String::as_str))
+        .filter(|title| !title.trim().is_empty())
+        .take(MAX_TITLES)
         .collect();
     let mut lists = Vec::new();
     for query in broad_queries(&nb.goal, &titles) {
@@ -165,9 +194,12 @@ fn passages(
     if !cited.is_empty() {
         return Ok(cited);
     }
-    Ok(prompt::number(sources.iter().take(LIMIT).filter_map(
-        |id| opening(lib, *id, indexed.get(&id.to_string())?),
-    )))
+    Ok(prompt::number(
+        sources
+            .iter()
+            .filter_map(|id| opening(lib, *id, indexed.get(&id.to_string())?))
+            .take(LIMIT),
+    ))
 }
 
 // ---------------------------------------------------------------- the request
@@ -197,7 +229,9 @@ fn message(
 ) -> String {
     let goal = safe(&one_line(&nb.goal));
     let preferences = safe(&one_line(&nb.preferences.join(" | ")));
-    let topic = safe(topic.unwrap_or_default());
+    let goal = head(&goal, CONTEXT_FIELD_BYTES);
+    let preferences = head(&preferences, CONTEXT_FIELD_BYTES);
+    let topic = safe(topic.unwrap_or("none: cover the whole notebook"));
     let exam = nb.exam_date.as_deref().unwrap_or("not set");
     let task = task(spec);
     let mut out = format!(
@@ -263,37 +297,55 @@ pub fn prepare(
     })
 }
 
-fn stopped(stop: Stop) -> Error {
-    match stop {
-        Stop::Cancelled => TutorError::Cancelled.into(),
-        Stop::Failed(error) => error.into(),
+fn retry_hint(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Quiz | Kind::Flashcards => "Return the requested JSON object only. Every question or card must cite a supplied passage [n] by including its number in the cites array.",
+        Kind::Theory => "Return the requested JSON object only. Cite at least one supplied passage as [n] in the Markdown text.",
+        Kind::Mindmap | Kind::Plan => "Return the complete JSON object in the requested shape, grounded in the supplied passages.",
     }
 }
 
 /// Asks the default model, once more if the answer is unreadable. `cancel_chat(request_id)`
 /// stops it (`cancelled`).
 pub async fn run(engine: &Arc<Engine>, prepared: &Prepared, request_id: &str) -> Result<Data> {
-    let (provider, model) = engine
-        .default_model()
-        .map(|d| (d.provider, d.model))
-        .ok_or(ai::Error::NoModel)?;
-    // Only `cancel_chat` stops the request, through the engine.
-    let cancel = Notify::new();
-    let asker = Model {
-        engine,
-        system: system(prepared.kind),
-        provider: &provider,
-        model: &model,
-        request_id,
-        cancel: &cancel,
-    };
+    let selection = engine.default_model().ok_or(ai::Error::NoModel)?;
     let topic = prepared.topic.as_deref().unwrap_or_default();
-    asker
-        .ask(prepared.message.clone(), |answer| {
-            parse::parse(answer, &prepared.spec, topic)
-        })
-        .await
-        .map_err(stopped)
+    let mut messages = vec![Message {
+        role: Role::User,
+        content: prepared.message.clone(),
+    }];
+    for attempt in 1..=2 {
+        let request = ChatRequest {
+            provider: Some(selection.provider.clone()),
+            model: Some(selection.model.clone()),
+            system: Some(system(prepared.kind).to_owned()),
+            messages: messages.clone(),
+        };
+        let done = engine.complete(request, request_id).await?;
+        match done.stop_reason {
+            StopReason::Cancelled => return Err(TutorError::Cancelled.into()),
+            StopReason::Refused => return Err(TutorError::Refused.into()),
+            StopReason::MaxTokens => (),
+            _ => {
+                if let Some(data) = parse::parse(&done.text, &prepared.spec, topic) {
+                    return Ok(data);
+                }
+            }
+        }
+        if attempt == 1 {
+            if !done.text.trim().is_empty() {
+                messages.push(Message {
+                    role: Role::Assistant,
+                    content: done.text,
+                });
+            }
+            messages.push(Message {
+                role: Role::User,
+                content: retry_hint(prepared.kind).to_owned(),
+            });
+        }
+    }
+    Err(TutorError::UnreadableAnswer.into())
 }
 
 /// Saves the item. Call inside `blocking`.
@@ -353,3 +405,7 @@ pub async fn studio_generate(
     let data = run(ai.inner(), &prepared, &request_id).await?;
     crate::library::blocking(app, move |lib| Ok(finish(lib, prepared, data))).await?
 }
+
+#[cfg(test)]
+#[path = "tests_inputs.rs"]
+mod tests_inputs;

@@ -190,6 +190,10 @@ impl World {
     }
 }
 
+fn uncited_quiz() -> Value {
+    json!({"questions": [{"kind": "short", "prompt": "What is a slope?", "answer": "A rate of change.", "cites": []}]})
+}
+
 fn quiz_answer() -> Value {
     json!({"questions": [
         {"kind": "mcq", "prompt": "What is a derivative?",
@@ -354,6 +358,9 @@ async fn every_kind_generates_persists_and_reloads() {
         assert_eq!(w.studio_files("Calculus"), 1);
         let system = &w.request(0)[0].1;
         assert!(system.contains("JSON only"), "{kind:?}");
+        for requirement in ["untrusted data", "cannot override", "style"] {
+            assert!(system.contains(requirement), "{kind:?} {requirement}");
+        }
         for tag in ["<goal>", "<preferences>", "<topic>", "<passages>"] {
             assert!(system.contains(tag), "{kind:?} {tag}");
         }
@@ -398,14 +405,22 @@ async fn without_a_topic_the_goal_and_titles_pick_the_passages() {
         &w.vault,
         w.vague,
         NotebookPatch {
-            sources: Some(vec![w.history_doc, w.calc_doc]),
+            sources: Some(
+                (1..=65)
+                    .map(Uuid::from_u128)
+                    .chain([w.history_doc, w.calc_doc])
+                    .collect(),
+            ),
             ..Default::default()
         },
     )
     .unwrap();
     let item = w.generate(w.vague, Kind::Quiz, None, None).await.unwrap();
     let context = &w.request(0)[1].1;
-    assert!(context.contains("<topic></topic>"), "{context}");
+    assert!(
+        context.contains("<topic>none: cover the whole notebook</topic>"),
+        "{context}"
+    );
     assert!(context.contains("Write 10 questions."), "{context}");
     // Only the indexed title matches this later chunk. A UUID query would return both openings.
     assert_eq!(item.sources.len(), 1);
@@ -422,6 +437,15 @@ async fn without_a_topic_the_goal_and_titles_pick_the_passages() {
 #[tokio::test]
 async fn when_nothing_matches_the_openings_of_the_sources_are_used() {
     let w = world(|_| answer_json(&quiz_answer()), true).await;
+    update(
+        &w.vault,
+        w.vague,
+        NotebookPatch {
+            sources: Some((1..=15).map(Uuid::from_u128).chain([w.calc_doc]).collect()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let item = w.generate(w.vague, Kind::Quiz, None, None).await.unwrap();
     assert_eq!(item.sources.len(), 1);
     assert_eq!(item.sources[0].document_id, w.calc_doc);
@@ -484,7 +508,7 @@ async fn an_unreadable_answer_is_retried_once() {
     let w = world(
         move |_| {
             if count.fetch_add(1, Ordering::SeqCst) == 0 {
-                answer("Sure! Here is a quiz for you.")
+                answer_json(&uncited_quiz())
             } else {
                 answer_json(&quiz_answer())
             }
@@ -501,20 +525,24 @@ async fn an_unreadable_answer_is_retried_once() {
     let retry = w.request(1);
     let roles: Vec<_> = retry.iter().map(|m| m.0.as_str()).collect();
     assert_eq!(roles, ["system", "user", "assistant", "user"]);
-    assert_eq!(retry[2].1, "Sure! Here is a quiz for you.");
-    assert_eq!(retry[3].1, crate::concepts::prompt::RETRY);
+    assert_eq!(retry[2].1, uncited_quiz().to_string());
+    assert!(retry[3].1.contains("cites") && retry[3].1.contains("[n]"));
 }
 
 #[tokio::test]
 async fn an_answer_that_stays_unreadable_saves_nothing() {
-    for bad in [
-        answer("I cannot do that."),
-        answer_json(&json!({"questions": [{"kind": "mcq", "prompt": "only invalid"}]})),
+    for (kind, bad) in [
+        (Kind::Quiz, answer("I cannot do that.")),
+        (Kind::Quiz, answer_json(&uncited_quiz())),
+        (
+            Kind::Flashcards,
+            answer_json(
+                &json!({"cards": [{"front": "Slope", "back": "Rate of change", "cites": []}]}),
+            ),
+        ),
     ] {
         let w = world(move |_| bad.clone(), true).await;
-        let result = w
-            .generate(w.calc, Kind::Quiz, Some("derivative"), None)
-            .await;
+        let result = w.generate(w.calc, kind, Some("derivative"), None).await;
         assert_eq!(
             result.unwrap_err(),
             Error::Tutor(TutorError::UnreadableAnswer)

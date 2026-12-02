@@ -81,6 +81,14 @@ fn an_answer_with_nothing_valid_is_unreadable() {
     for (kind, answer) in [
         (Kind::Quiz, json!({"questions": []})),
         (Kind::Quiz, json!({"other": 1})),
+        (
+            Kind::Quiz,
+            json!({"questions": [{"kind": "short", "prompt": "Q", "answer": "A", "cites": []}]}),
+        ),
+        (
+            Kind::Flashcards,
+            json!({"cards": [{"front": "F", "back": "B", "cites": []}]}),
+        ),
         (Kind::Flashcards, json!({"cards": [{"front": "x"}]})),
         (Kind::Mindmap, json!({"root": {"title": "Only a root"}})),
         (Kind::Mindmap, json!({"root": {"children": []}})),
