@@ -3,6 +3,8 @@ use dom_query::{Document, NodeRef};
 
 /// Deeper nesting is cut off: the parser slows down quadratically and the renderer recurses.
 const MAX_DEPTH: usize = 200;
+/// Nested list levels that still indent; deeper ones would multiply the output size.
+const MAX_INDENT: usize = 8;
 /// Never nest (void) or close themselves, so they do not count as open.
 const FLAT: [&str; 29] = [
     "br", "hr", "img", "input", "meta", "link", "area", "base", "col", "embed", "source", "track",
@@ -147,7 +149,8 @@ impl Out {
     fn flush(&mut self, prefix: &str, gap: &str) {
         let line = std::mem::take(&mut self.line);
         let line = line.trim();
-        if !line.is_empty() {
+        // Stop building at the note budget; the import then refuses the oversized note.
+        if !line.is_empty() && self.text.len() as u64 <= super::notes::MAX_BYTES {
             self.text.push_str(&std::mem::take(&mut self.item));
             self.text.push_str(prefix);
             self.text.push_str(line);
@@ -196,7 +199,7 @@ impl Out {
             }
             "li" => {
                 self.flush("", self.gap());
-                let indent = "  ".repeat(self.lists.len().saturating_sub(1));
+                let indent = "  ".repeat(self.lists.len().saturating_sub(1).min(MAX_INDENT));
                 let marker = match self.lists.last_mut() {
                     Some(Some(n)) => {
                         *n += 1;
@@ -283,6 +286,8 @@ pub(super) fn to_markdown(html: &str) -> (Option<String>, String) {
                 .skip(1)
                 .take(super::notes::MAX_TITLE_CHARS)
                 .collect::<String>()
+                .trim_end()
+                .to_owned()
         })
         .find(|t| !t.is_empty());
     let mut out = Out::default();
@@ -306,6 +311,37 @@ pub(super) fn to_markdown(html: &str) -> (Option<String>, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deeply_nested_lists_do_not_multiply_the_output() {
+        let html = format!("{}{}", "<ul><li>".repeat(150), "<li>x</li>".repeat(20_000));
+        let (_, md) = to_markdown(&html);
+        assert!(md.len() < html.len() * 3, "{} vs {}", md.len(), html.len());
+    }
+
+    #[test]
+    fn output_stops_at_the_note_budget() {
+        let mut out = Out {
+            text: "x".repeat(super::super::notes::MAX_BYTES as usize + 1),
+            ..Out::default()
+        };
+        out.line = "more".into();
+        out.flush(
+            "", "
+",
+        );
+        assert_eq!(out.text.len() as u64, super::super::notes::MAX_BYTES + 1);
+    }
+
+    #[test]
+    fn titles_end_without_trailing_space() {
+        let title = format!("{} z", "a".repeat(super::super::notes::MAX_TITLE_CHARS - 1));
+        let (title, _) = to_markdown(&format!("<title>{title}</title>"));
+        assert_eq!(
+            title.unwrap(),
+            "a".repeat(super::super::notes::MAX_TITLE_CHARS - 1)
+        );
+    }
 
     #[test]
     fn bounds_both_html_title_sources_in_unicode_characters() {

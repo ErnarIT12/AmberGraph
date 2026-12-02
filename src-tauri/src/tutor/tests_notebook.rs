@@ -342,21 +342,12 @@ fn redirected_notebooks_root_refuses_creation_and_deletion() {
     let root = vault.join("Notebooks");
     let archive = vault.join("Archive");
     fs::rename(&root, &archive).unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&archive, &root).unwrap();
-    #[cfg(windows)]
-    assert!(std::process::Command::new("cmd")
-        .args(["/d", "/c", "mklink", "/j"])
-        .arg(&root)
-        .arg(&archive)
-        .output()
-        .unwrap()
-        .status
-        .success());
+    crate::mdfile::link_dir(&archive, &root);
 
-    assert!(create(vault, "New").is_err());
+    let refused: super::Error = crate::library::Error::InvalidPath.into();
+    assert_eq!(create(vault, "New").unwrap_err(), refused);
     for force in [false, true] {
-        assert!(delete(vault, nb.id, force).is_err());
+        assert_eq!(delete(vault, nb.id, force).unwrap_err(), refused);
         assert!(archive.join("Math/notebook.md").is_file());
     }
     assert!(!archive.join("New").exists());

@@ -4,7 +4,10 @@
 use super::{calendar, Notebook, NotebookPatch, Result, TutorError};
 use crate::library::Library;
 use crate::mdfile::write_atomic;
-use crate::mdfile::{file_name, key, split_frontmatter, string, strings, unique_stem};
+use crate::mdfile::{
+    checked_dir, ensure_checked_dir, file_name, key, split_frontmatter, string, strings,
+    unique_stem,
+};
 use serde_yaml_ng::{Mapping, Value};
 use std::{
     collections::HashSet,
@@ -47,7 +50,7 @@ fn secs(time: std::time::SystemTime) -> u64 {
 
 /// When a file was created, or last changed where the system does not say.
 fn born_at(file: &Path) -> String {
-    let when = fs::metadata(file)
+    let when = fs::symlink_metadata(file)
         .ok()
         .and_then(|m| m.created().or_else(|_| m.modified()).ok())
         .map_or(0, secs);
@@ -58,14 +61,17 @@ fn born_at(file: &Path) -> String {
 /// `studio`. Reads metadata of this folder only.
 fn updated_at(dir: &Path) -> String {
     let modified = |p: &Path| {
-        fs::metadata(p)
+        fs::symlink_metadata(p)
             .ok()
             .and_then(|m| m.modified().ok())
             .map_or(0, secs)
     };
     let mut newest = modified(&dir.join(FILE));
     for sub in [CHATS, "studio"] {
-        if let Ok(files) = fs::read_dir(dir.join(sub)) {
+        let Ok(sub) = checked_dir(&dir.join(sub)) else {
+            continue;
+        };
+        if let Ok(files) = fs::read_dir(sub) {
             for file in files.flatten() {
                 newest = newest.max(modified(&file.path()));
             }
@@ -127,18 +133,8 @@ fn parse(dir: &Path, text: &str) -> Option<Entry> {
     })
 }
 
-/// The parent is already canonical. Refuse links and junctions even within the vault.
-pub(super) fn checked_dir(dir: PathBuf) -> Result<PathBuf> {
-    match fs::symlink_metadata(&dir) {
-        Ok(meta) if meta.is_dir() && dir.canonicalize()? == dir => Ok(dir),
-        Ok(_) => Err(crate::library::Error::InvalidPath.into()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(dir),
-        Err(e) => Err(e.into()),
-    }
-}
-
 fn root_dir(vault: &Path) -> Result<PathBuf> {
-    checked_dir(vault.canonicalize()?.join(DIR))
+    Ok(checked_dir(&vault.canonicalize()?.join(DIR))?)
 }
 
 pub(super) fn read_all(vault: &Path) -> Result<Vec<Entry>> {
@@ -147,7 +143,7 @@ pub(super) fn read_all(vault: &Path) -> Result<Vec<Entry>> {
         Ok(root) => {
             for entry in root {
                 let entry = entry?;
-                if entry.file_type()?.is_dir() && entry.path().canonicalize()? == entry.path() {
+                if entry.file_type()?.is_dir() && checked_dir(&entry.path()).is_ok() {
                     dirs.push(entry.path());
                 }
             }
@@ -374,11 +370,7 @@ pub fn create(vault: &Path, title: &str) -> Result<Notebook> {
             ..Default::default()
         },
     )?;
-    let root = root_dir(vault)?;
-    if !root.try_exists()? {
-        fs::create_dir(&root)?;
-    }
-    let root = checked_dir(root)?;
+    let root = ensure_checked_dir(&vault.canonicalize()?.join(DIR))?;
     let stem = unique_stem(
         &file_name(&nb.title, "Notebook"),
         "",
@@ -420,7 +412,7 @@ pub fn update(vault: &Path, id: Uuid, patch: NotebookPatch) -> Result<Notebook> 
 }
 
 fn has_chats(dir: &Path) -> Result<bool> {
-    match fs::read_dir(checked_dir(dir.join(CHATS))?) {
+    match fs::read_dir(checked_dir(&dir.join(CHATS))?) {
         Ok(chats) => {
             for chat in chats {
                 if chat?.path().extension().is_some_and(|e| e == "md") {
@@ -437,7 +429,7 @@ fn has_chats(dir: &Path) -> Result<bool> {
 /// Deletes a notebook. Chats are only deleted with `force`; without it the folder keeps
 /// any file that is not Amber's, and goes away only when nothing is left.
 pub fn delete(vault: &Path, id: Uuid, force: bool) -> Result<()> {
-    let dir = checked_dir(find(vault, id)?.dir)?;
+    let dir = checked_dir(&find(vault, id)?.dir)?;
     if force {
         fs::remove_dir_all(&dir)?;
     } else if has_chats(&dir)? {

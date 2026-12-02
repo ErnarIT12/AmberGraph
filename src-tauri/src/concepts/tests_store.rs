@@ -575,3 +575,31 @@ fn saving_cannot_create_a_missing_vault() {
     assert!(save(&missing, Uuid::new_v4(), NOTE_PATH, &[item("A", "q", 0, 1)]).is_err());
     assert!(!missing.exists());
 }
+
+#[test]
+fn a_redirected_concepts_folder_is_refused() {
+    let tmp = TempDir::new().unwrap();
+    let elsewhere = tmp.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    crate::mdfile::link_dir(&elsewhere, &tmp.path().join("Concepts"));
+    let refused: crate::library::Error = crate::library::Error::InvalidPath;
+    let saved = save(
+        tmp.path(),
+        Uuid::new_v4(),
+        NOTE_PATH,
+        &[item("A", "q", 0, 1)],
+    );
+    assert_eq!(saved.unwrap_err(), refused.into());
+    assert_eq!(load_all(tmp.path()).unwrap_err(), refused.into());
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+}
+
+#[test]
+fn an_absurd_end_offset_is_refused_without_building_the_text() {
+    let (_tmp, lib, docs) = crate::library::tests::indexed_vault(&[("a.md", "abc")]);
+    let bad = item("A", "abc", 0, u32::MAX);
+    assert_eq!(
+        super::store::save_accepted(&lib, docs[0].1, &[bad]).unwrap_err(),
+        ConceptError::InvalidInput.into()
+    );
+}

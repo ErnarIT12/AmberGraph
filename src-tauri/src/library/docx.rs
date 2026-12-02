@@ -1,5 +1,6 @@
 //! Word documents to Markdown: headings, paragraphs, list items and simple tables.
 use super::office::{walk, Item, Package};
+use super::table::{render, MAX_COLUMNS, MAX_ROWS};
 use super::{Error, Result};
 
 /// Returns the document title (if the file has one) and its Markdown.
@@ -34,19 +35,29 @@ fn heading_level(style: &str) -> usize {
         .map_or(0, |n| n.clamp(1, 3))
 }
 
-pub(super) fn table(rows: &[Vec<String>]) -> Option<String> {
-    let columns = rows.iter().map(Vec::len).max()?;
+/// A Markdown table of at most `MAX_ROWS` x `MAX_COLUMNS`; `extra` counts the rows dropped
+/// while reading. `None` for a table without any text.
+pub(super) fn table(rows: &[Vec<String>], extra: usize) -> Option<String> {
     if rows.iter().flatten().all(|cell| cell.is_empty()) {
         return None;
     }
-    let line = |row: &[String]| {
-        let cells = (0..columns).map(|i| row.get(i).map_or("", String::as_str).replace('|', "\\|"));
-        format!("| {} |", cells.collect::<Vec<_>>().join(" | "))
-    };
-    let divider = format!("|{}", " --- |".repeat(columns));
-    let mut lines = vec![line(&rows[0]), divider];
-    lines.extend(rows[1..].iter().map(|row| line(row)));
-    Some(lines.join("\n"))
+    Some(render(rows, extra))
+}
+
+/// Keeps memory bounded while a table is read: cells past the column cap are dropped, rows
+/// past the row cap are only counted.
+pub(super) fn push_cell(row: &mut Vec<String>, cell: String) {
+    if row.len() < MAX_COLUMNS {
+        row.push(cell);
+    }
+}
+
+pub(super) fn push_row(rows: &mut Vec<Vec<String>>, extra: &mut usize, row: Vec<String>) {
+    if rows.len() < MAX_ROWS {
+        rows.push(row);
+    } else {
+        *extra += 1;
+    }
 }
 
 pub(super) fn markdown(xml: &str) -> Result<String> {
@@ -62,6 +73,7 @@ pub(super) fn markdown(xml: &str) -> Result<String> {
     let mut paras: Vec<Para> = Vec::new();
     let mut in_text = false;
     let (mut depth, mut rows, mut row, mut cell) = (0, Vec::new(), Vec::new(), String::new());
+    let mut extra = 0;
     walk(xml, |item| match item {
         Item::Start(tag) => match tag.name.as_str() {
             "p" => paras.push(Para::default()),
@@ -84,7 +96,7 @@ pub(super) fn markdown(xml: &str) -> Result<String> {
             "tbl" => {
                 depth += 1;
                 if depth == 1 {
-                    rows = Vec::new();
+                    (rows, extra) = (Vec::new(), 0);
                 }
             }
             // Nested tables flatten into the cell of the outer one.
@@ -119,12 +131,12 @@ pub(super) fn markdown(xml: &str) -> Result<String> {
                     push(text.to_owned(), false);
                 }
             }
-            "tc" if depth == 1 => row.push(std::mem::take(&mut cell)),
-            "tr" if depth == 1 => rows.push(std::mem::take(&mut row)),
+            "tc" if depth == 1 => push_cell(&mut row, std::mem::take(&mut cell)),
+            "tr" if depth == 1 => push_row(&mut rows, &mut extra, std::mem::take(&mut row)),
             "tbl" => {
                 depth -= 1;
                 if depth == 0 {
-                    if let Some(block) = table(&rows) {
+                    if let Some(block) = table(&rows, extra) {
                         push(block, false);
                     }
                 }
@@ -189,6 +201,22 @@ mod tests {
         assert_eq!(
             markdown(&xml).unwrap(),
             "| Term | Def\\|n |\n| --- | --- |\n| x | inner |\n\nafter"
+        );
+    }
+
+    #[test]
+    fn huge_tables_are_cut_while_they_are_read() {
+        let row = "<w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr>";
+        let wide = format!("<w:tr>{}</w:tr>", "<w:tc/>".repeat(500));
+        let xml = body(&format!(
+            "<w:tbl>{wide}{}</w:tbl>",
+            row.repeat(MAX_ROWS + 10)
+        ));
+        let md = markdown(&xml).unwrap();
+        assert!(md.ends_with("… 11 more rows"), "{}", &md[md.len() - 30..]);
+        assert_eq!(
+            md.lines().next().unwrap().matches(" | ").count(),
+            MAX_COLUMNS - 1
         );
     }
 

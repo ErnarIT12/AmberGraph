@@ -52,8 +52,38 @@ pub fn is_downloaded(dir: &Path) -> bool {
     FILES.iter().all(|f| dir.join(f.name).is_file())
 }
 
+/// A server that keeps the connection alive with one byte per idle period must not hold the
+/// download (and its exclusive flag) forever.
+const TOTAL_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
+
 pub async fn download(dir: &Path, progress: impl FnMut(u64, u64)) -> Result<()> {
-    fetch(dir, BASE_URL, &FILES, Duration::from_secs(30), progress).await
+    let idle = Duration::from_secs(30);
+    download_within(dir, BASE_URL, &FILES, idle, TOTAL_TIMEOUT, progress).await
+}
+
+async fn download_within(
+    dir: &Path,
+    base: &str,
+    pins: &[Pin],
+    idle_timeout: Duration,
+    total: Duration,
+    progress: impl FnMut(u64, u64),
+) -> Result<()> {
+    // Dropping the timed-out future drops its temporary file.
+    tokio::time::timeout(total, fetch(dir, base, pins, idle_timeout, progress))
+        .await
+        .map_err(|_| Error::Download)?
+}
+
+/// Removes partial downloads of any earlier run, including random temporary names.
+fn remove_partials(dir: &Path) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().ends_with(".part") && entry.file_type()?.is_file() {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 async fn fetch(
@@ -67,6 +97,7 @@ async fn fetch(
         return Err(Error::Download);
     }
     fs::create_dir_all(dir)?;
+    remove_partials(dir)?;
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(30))
         .read_timeout(idle_timeout)
@@ -75,11 +106,6 @@ async fn fetch(
     let mut done = 0;
     for pin in pins {
         let target = dir.join(pin.name);
-        // Older versions used a fixed partial filename and could leave it after a failure.
-        match fs::remove_file(dir.join(format!("{}.part", pin.name))) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-            _ => (),
-        }
         if target.is_file() {
             continue;
         }
@@ -334,6 +360,66 @@ mod tests {
             assert!(seen <= pin.max_bytes);
             assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
         }
+    }
+
+    #[tokio::test]
+    async fn a_dripping_server_hits_the_overall_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buf = [0; 1024];
+            let _ = socket.read(&mut buf);
+            let _ = write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n");
+            for byte in b"abcd" {
+                std::thread::sleep(Duration::from_millis(300));
+                if socket.write_all(&[*byte]).is_err() {
+                    break;
+                }
+            }
+        });
+        let pins = [Pin {
+            name: "tiny",
+            sha256: Box::leak(sha(b"abcd").into_boxed_str()),
+            max_bytes: 4,
+        }];
+        let result = download_within(
+            dir.path(),
+            &base,
+            &pins,
+            Duration::from_secs(1),
+            Duration::from_millis(600),
+            |_, _| (),
+        )
+        .await;
+        assert_eq!(result, Err(Error::Download));
+        server.join().unwrap();
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn partial_files_of_earlier_runs_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [".tmpAb12.part", "model.safetensors.part"] {
+            fs::write(dir.path().join(name), b"half").unwrap();
+        }
+        fs::write(dir.path().join("keep.json"), b"{}").unwrap();
+        let pins = [Pin {
+            name: "tiny",
+            sha256: Box::leak(sha(b"ok").into_boxed_str()),
+            max_bytes: 2,
+        }];
+        let base = serve(b"ok");
+        fetch(dir.path(), &base, &pins, Duration::from_secs(2), |_, _| ())
+            .await
+            .unwrap();
+        let mut names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["keep.json", "tiny"]);
     }
 
     #[tokio::test]

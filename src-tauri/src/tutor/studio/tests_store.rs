@@ -333,3 +333,23 @@ fn progress_must_fit_the_stored_kind_and_item() {
         assert_eq!(load(tmp.path(), nb, &made.id).unwrap().progress, valid);
     }
 }
+
+#[test]
+fn a_redirected_studio_folder_is_refused_for_reading_and_writing() {
+    let (tmp, nb) = setup();
+    let studio = tmp.path().join("Notebooks/Math/studio");
+    let elsewhere = tmp.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let _ = fs::remove_dir(&studio);
+    crate::mdfile::link_dir(&elsewhere, &studio);
+    let refused: Error = crate::library::Error::InvalidPath.into();
+    assert_eq!(list(tmp.path(), nb).unwrap_err(), refused);
+    let made = create(
+        tmp.path(),
+        nb,
+        item(Kind::Theory, "2026-11-26T10:00:00Z"),
+        "x",
+    );
+    assert_eq!(made.unwrap_err(), refused);
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+}

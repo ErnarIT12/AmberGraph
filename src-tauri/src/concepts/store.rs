@@ -4,7 +4,8 @@
 use super::{title_key, AcceptedConcept, Anchor, Concept, ConceptError, ConceptMark, Result};
 use crate::library::Library;
 use crate::mdfile::{
-    file_name, key, split_frontmatter, string, strings, unique_stem, vault_dir, write_atomic,
+    checked_dir, ensure_checked_dir, file_name, key, split_frontmatter, string, strings,
+    unique_stem, write_atomic,
 };
 use serde_yaml_ng::{Mapping, Value};
 use std::{
@@ -168,7 +169,11 @@ impl<T: Copy> Lookup<T> {
 }
 
 fn concepts_dir(vault: &Path) -> Result<PathBuf> {
-    Ok(vault_dir(vault, DIR)?)
+    match vault.canonicalize() {
+        Ok(vault) => Ok(checked_dir(&vault.join(DIR))?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vault.join(DIR)),
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn read_entries(vault: &Path) -> Result<Vec<Entry>> {
@@ -193,7 +198,7 @@ fn read_entries(vault: &Path) -> Result<Vec<Entry>> {
     let mut seen = HashSet::new();
     let mut entries = Vec::new();
     for path in paths {
-        if fs::metadata(&path)?.len() > MAX_FILE_BYTES {
+        if fs::symlink_metadata(&path)?.len() > MAX_FILE_BYTES {
             continue;
         }
         let Ok(text) = String::from_utf8(fs::read(&path)?) else {
@@ -392,10 +397,7 @@ pub fn save(
     let entries = read_entries(vault)?;
     let mut groups = group(&entries, note, note_path, items);
 
-    let dir = concepts_dir(&vault.canonicalize()?)?;
-    if !dir.try_exists()? {
-        fs::create_dir(&dir)?;
-    }
+    let dir = ensure_checked_dir(&vault.canonicalize()?.join(DIR))?;
     let mut taken = HashSet::new();
     for entry in fs::read_dir(&dir)? {
         taken.insert(entry?.file_name().to_string_lossy().to_lowercase());
@@ -581,6 +583,10 @@ pub(super) fn save_accepted(
     }
     if let Some(end) = items.iter().map(|item| item.end).max() {
         let text = lib.note_text(note)?;
+        // Check the offsets against the length first: nothing is built for a huge `end`.
+        if end as usize > text.encode_utf16().count() {
+            return Err(ConceptError::InvalidInput.into());
+        }
         let units: Vec<_> = text.encode_utf16().take(end as usize).collect();
         if items.iter().any(|item| {
             !units

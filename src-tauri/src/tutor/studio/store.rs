@@ -129,7 +129,7 @@ fn parse(file: &Path, text: &str) -> Option<Entry> {
 
 /// The studio folder of a notebook; a link out of the notebook is refused.
 fn studio_dir(notebook_dir: &Path) -> Result<PathBuf> {
-    notebook::checked_dir(notebook_dir.join(STUDIO))
+    Ok(crate::mdfile::checked_dir(&notebook_dir.join(STUDIO))?)
 }
 
 fn read_all(notebook_dir: &Path) -> Result<Vec<Entry>> {
@@ -153,7 +153,7 @@ fn read_all(notebook_dir: &Path) -> Result<Vec<Entry>> {
     files.sort();
     let mut entries: Vec<Entry> = Vec::new();
     for file in files {
-        if fs::metadata(&file)?.len() > MAX_FILE_BYTES {
+        if fs::symlink_metadata(&file)?.len() > MAX_FILE_BYTES {
             continue;
         }
         let Ok(text) = String::from_utf8(fs::read(&file)?) else {
@@ -227,8 +227,7 @@ pub(super) fn create(
     if text.len() as u64 > MAX_FILE_BYTES {
         return Err(TutorError::InvalidInput.into());
     }
-    let studio = studio_dir(&dir)?;
-    fs::create_dir_all(&studio)?;
+    let studio = crate::mdfile::ensure_checked_dir(&dir.join(STUDIO))?;
     let name = format!(
         "{}-{}-{}.md",
         item.kind.as_str(),

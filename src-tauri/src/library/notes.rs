@@ -74,16 +74,8 @@ fn pdf_text(bytes: &[u8]) -> Result<String> {
 }
 
 fn sources_dir(vault: &Path) -> Result<PathBuf> {
-    let dir = vault.join("Sources");
     // Never follow a redirected Sources directory, including Windows junctions.
-    if dir.try_exists()? && dir.canonicalize()? != dir {
-        return Err(Error::InvalidPath);
-    }
-    ensure_dir(&dir)?;
-    if dir.canonicalize()? != dir {
-        return Err(Error::InvalidPath);
-    }
-    Ok(dir)
+    crate::mdfile::ensure_checked_dir(&vault.join("Sources"))
 }
 
 fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome> {
@@ -447,6 +439,25 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_redirected_sources_folder_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let vault = tmp.path().canonicalize().unwrap();
+        let elsewhere = vault.join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        crate::mdfile::link_dir(&elsewhere, &vault.join("Sources"));
+        assert_eq!(sources_dir(&vault), Err(Error::InvalidPath));
+        assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn sources_in_another_case_keep_working() {
+        let tmp = tempfile::tempdir().unwrap();
+        let vault = tmp.path().canonicalize().unwrap();
+        fs::create_dir(vault.join("sources")).unwrap();
+        assert!(sources_dir(&vault).is_ok());
+    }
 
     #[test]
     fn serialized_note_limit_includes_frontmatter() {

@@ -389,6 +389,7 @@ mod tests {
             "file:///etc/passwd",
             "javascript:alert(1)",
             "https://user:pw@example.com/",
+            "https://user@example.com/",
             "https://:password@example.org/",
             "http://localhost/",
             "http://LOCALHOST:3000/",
