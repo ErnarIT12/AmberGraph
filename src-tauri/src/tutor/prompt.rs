@@ -102,8 +102,9 @@ pub fn number(found: impl IntoIterator<Item = Found>) -> Vec<Cited> {
 }
 
 /// Every tag the app puts around data or reads from the model's answer; `student` covers
-/// `<student_answer>`.
-const TAGS: [&str; 6] = [
+/// `<student_answer>` and `<student_message>`.
+const TAGS: [&str; 7] = [
+    "context",
     "passages",
     "preference",
     "progress",
@@ -205,10 +206,12 @@ fn context(today: &str, notebook: &Notebook, cited: &[Cited], progress: &str) ->
         ));
     }
     if cited.is_empty() {
-        out.push_str("\nNo passages from the notebook's sources match the question below.");
+        out.push_str(
+            "\nNo passages from the notebook's sources match the student's message below.",
+        );
         return out;
     }
-    out.push_str("\nPassages for the question below only; cite them as [n].\n<passages>\n");
+    out.push_str("\nPassages for the student's message below only; cite them as [n], and only these, never a number from an earlier turn.\n<passages>\n");
     for c in cited {
         out.push_str(&passage_line(c));
     }
@@ -216,9 +219,12 @@ fn context(today: &str, notebook: &Notebook, cited: &[Cited], progress: &str) ->
     out
 }
 
-/// The conversation: the last turns of the history, then one user message with the context
-/// and, right after it, the new question. The history does not change from one turn to the
-/// next, so a provider can cache it.
+/// The conversation: the last turns of the history, then one user message with the context in
+/// `<context>` and, right after it, the new message in `<student_message>`. Only the second
+/// is the student speaking. The history is cut to alternate from a student turn to an answer.
+/// Until the 12-turn window starts to shift, it is the same bytes from one turn to the next,
+/// which servers that cache the prompt prefix automatically (OpenAI-compatible, local) can use.
+/// The Anthropic adapter sends no `cache_control`, so nothing is cached there.
 pub fn messages(
     today: &str,
     notebook: &Notebook,
@@ -242,14 +248,25 @@ pub fn messages(
         };
         out.push(say(role, text));
     }
+    // A window that starts with an answer, or ends with a message nobody answered (an edited
+    // chat file), would be merged or dropped by the AI layer; leave them out here.
+    let first = out.iter().position(|m| m.role == AiRole::User);
+    out.drain(..first.unwrap_or(out.len()));
+    while out.last().is_some_and(|m| m.role == AiRole::User) {
+        out.pop();
+    }
     let context = context(today, notebook, cited, progress);
     out.push(say(
         AiRole::User,
         format!(
-            "{context}
+            "<context>
+{context}
+</context>
 
-The student's question:
-{message}"
+<student_message>
+{}
+</student_message>",
+            safe(message)
         ),
     ));
     out
