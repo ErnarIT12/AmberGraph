@@ -208,7 +208,10 @@ async fn a_message_is_answered_from_the_sources_streamed_and_saved() {
     );
     // The context and the question reach the model as one user turn.
     assert_eq!(request[1].0, "user");
-    assert!(context.ends_with("\n\nWhat is a derivative?"), "{context}");
+    assert!(
+        context.ends_with("\n\nThe student's question:\nWhat is a derivative?"),
+        "{context}"
+    );
     assert_eq!(request.len(), 2);
 
     // What was saved.
@@ -245,13 +248,18 @@ async fn a_follow_up_carries_the_history_and_searches_with_the_previous_message(
     let request = w.request(1);
     let roles: Vec<_> = request.iter().map(|m| m.0.as_str()).collect();
     assert_eq!(roles, ["system", "user", "assistant", "user"]);
-    assert!(request[1].1.contains("[1] (calculus)"));
-    assert!(request[1].1.ends_with("\n\nWhat is a derivative?"));
+    assert_eq!(request[1].1, "What is a derivative?");
     assert_eq!(
         request[2].1,
         "A derivative is the slope [1] of the tangent."
     );
-    assert_eq!(request[3].1, "and why?");
+    assert!(request[3].1.contains("[1] (calculus)"));
+    assert!(request[3].1.ends_with(
+        "
+
+The student's question:
+and why?"
+    ));
 
     let chat = chats::load(&w.vault, w.calc, &first.id).unwrap();
     assert_eq!(chat.turns.len(), 4);

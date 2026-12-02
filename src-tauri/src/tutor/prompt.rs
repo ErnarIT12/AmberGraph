@@ -177,7 +177,7 @@ pub(super) fn passage_line(passage: &Cited) -> String {
 }
 
 /// Today's date, the goal, the preferences, the progress block and the numbered passages,
-/// as one message.
+/// as the part of the last message that comes before the question.
 fn context(today: &str, notebook: &Notebook, cited: &[Cited], progress: &str) -> String {
     let mut out = format!("Today: {today}\n");
     out.push_str(&format!(
@@ -205,10 +205,10 @@ fn context(today: &str, notebook: &Notebook, cited: &[Cited], progress: &str) ->
         ));
     }
     if cited.is_empty() {
-        out.push_str("\nNo passages from the notebook's sources match this message.");
+        out.push_str("\nNo passages from the notebook's sources match the question below.");
         return out;
     }
-    out.push_str("\nPassages for the next message only; cite them as [n].\n<passages>\n");
+    out.push_str("\nPassages for the question below only; cite them as [n].\n<passages>\n");
     for c in cited {
         out.push_str(&passage_line(c));
     }
@@ -216,7 +216,9 @@ fn context(today: &str, notebook: &Notebook, cited: &[Cited], progress: &str) ->
     out
 }
 
-/// The conversation: context, the last turns of the history, then the new message.
+/// The conversation: the last turns of the history, then one user message with the context
+/// and, right after it, the new question. The history does not change from one turn to the
+/// next, so a provider can cache it.
 pub fn messages(
     today: &str,
     notebook: &Notebook,
@@ -226,7 +228,7 @@ pub fn messages(
     progress: &str,
 ) -> Vec<Message> {
     let say = |role, content: String| Message { role, content };
-    let mut out = vec![say(AiRole::User, context(today, notebook, cited, progress))];
+    let mut out = Vec::new();
     let from = history.len().saturating_sub(MAX_HISTORY);
     for turn in &history[from..] {
         let text = cut(turn.text.trim(), MAX_TURN);
@@ -240,7 +242,16 @@ pub fn messages(
         };
         out.push(say(role, text));
     }
-    out.push(say(AiRole::User, message.to_owned()));
+    let context = context(today, notebook, cited, progress);
+    out.push(say(
+        AiRole::User,
+        format!(
+            "{context}
+
+The student's question:
+{message}"
+        ),
+    ));
     out
 }
 
