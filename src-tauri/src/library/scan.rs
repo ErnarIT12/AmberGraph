@@ -64,7 +64,9 @@ pub(super) fn markdown(vault: &Path) -> Scan {
                 // Concept and notebook files are not documents; nested folders of those names are.
                 if name.to_string_lossy().starts_with('.')
                     || name.eq_ignore_ascii_case("node_modules")
-                    || (dir == vault && (name == "Concepts" || name == "Notebooks"))
+                    || (dir == vault
+                        && (name.eq_ignore_ascii_case("Concepts")
+                            || name.eq_ignore_ascii_case("Notebooks")))
                 {
                     continue;
                 }
@@ -136,4 +138,24 @@ pub(super) fn read_note(path: &Path) -> Result<(String, usize)> {
         String::from_utf8(bytes).map_err(|_| Error::InvalidText)?,
         bom,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reserved_root_folders_ignore_case_and_nested_names_are_allowed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        for dir in ["concepts", "NOTEBOOKS", "notes/concepts"] {
+            let folder = root.join(dir);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("sample.md"), "sample").unwrap();
+        }
+        assert_eq!(
+            markdown(&root).files,
+            [root.join("notes/concepts/sample.md")]
+        );
+    }
 }

@@ -318,3 +318,24 @@ fn recent_chats_reject_a_limit_outside_one_to_fifty() {
         );
     }
 }
+
+#[test]
+fn a_redirected_chats_folder_is_refused_for_reading_and_writing() {
+    let (tmp, nb) = setup();
+    let chats = tmp.path().join("Notebooks/Math/chats");
+    let elsewhere = tmp.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let _ = fs::remove_dir(&chats);
+    crate::mdfile::link_dir(&elsewhere, &chats);
+    let refused: Error = crate::library::Error::InvalidPath.into();
+    assert_eq!(list(tmp.path(), nb).unwrap_err(), refused);
+    let written = append(
+        tmp.path(),
+        nb,
+        None,
+        vec![turn(Role::User, "hi")],
+        Mode::Tutor,
+    );
+    assert_eq!(written.unwrap_err(), refused);
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+}

@@ -543,3 +543,63 @@ fn save_rejects_more_than_the_batch_cap() {
     let err = save(tmp.path(), Uuid::new_v4(), NOTE_PATH, &items).unwrap_err();
     assert_eq!(err, ConceptError::InvalidInput.into());
 }
+
+#[test]
+fn accepted_batch_must_match_current_note_at_utf16_offsets() {
+    let (_tmp, lib, docs) = crate::library::tests::indexed_vault(&[("a.md", "🍎абв")]);
+    let note = docs[0].1;
+    let good = item("A", "аб", 2, 4);
+    for bad in [
+        item("B", "аб", 1, 3),
+        item("B", "аб", 3, 5),
+        item("B", "аб", 2, 20),
+    ] {
+        assert_eq!(
+            super::store::save_accepted(&lib, note, &[good.clone(), bad]).unwrap_err(),
+            ConceptError::InvalidInput.into()
+        );
+        assert!(load_all(&lib.vault_root().unwrap()).unwrap().is_empty());
+    }
+    assert_eq!(
+        super::store::save_accepted(&lib, note, &[good])
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn saving_cannot_create_a_missing_vault() {
+    let tmp = TempDir::new().unwrap();
+    let missing = tmp.path().join("missing");
+    assert!(save(&missing, Uuid::new_v4(), NOTE_PATH, &[item("A", "q", 0, 1)]).is_err());
+    assert!(!missing.exists());
+}
+
+#[test]
+fn a_redirected_concepts_folder_is_refused() {
+    let tmp = TempDir::new().unwrap();
+    let elsewhere = tmp.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    crate::mdfile::link_dir(&elsewhere, &tmp.path().join("Concepts"));
+    let refused: crate::library::Error = crate::library::Error::InvalidPath;
+    let saved = save(
+        tmp.path(),
+        Uuid::new_v4(),
+        NOTE_PATH,
+        &[item("A", "q", 0, 1)],
+    );
+    assert_eq!(saved.unwrap_err(), refused.into());
+    assert_eq!(load_all(tmp.path()).unwrap_err(), refused.into());
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+}
+
+#[test]
+fn an_absurd_end_offset_is_refused_without_building_the_text() {
+    let (_tmp, lib, docs) = crate::library::tests::indexed_vault(&[("a.md", "abc")]);
+    let bad = item("A", "abc", 0, u32::MAX);
+    assert_eq!(
+        super::store::save_accepted(&lib, docs[0].1, &[bad]).unwrap_err(),
+        ConceptError::InvalidInput.into()
+    );
+}

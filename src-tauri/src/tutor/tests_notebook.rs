@@ -324,3 +324,31 @@ fn created_is_kept_in_the_file_and_updated_follows_the_newest_file() {
     let again = &load_all(tmp.path()).unwrap()[0];
     assert!(again.updated > old.updated);
 }
+
+#[test]
+fn creation_requires_an_existing_vault() {
+    let tmp = TempDir::new().unwrap();
+    let vault = tmp.path().join("missing");
+    assert!(create(&vault, "Math").is_err());
+    assert!(!vault.exists());
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn redirected_notebooks_root_refuses_creation_and_deletion() {
+    let tmp = TempDir::new().unwrap();
+    let vault = tmp.path();
+    let nb = create(vault, "Math").unwrap();
+    let root = vault.join("Notebooks");
+    let archive = vault.join("Archive");
+    fs::rename(&root, &archive).unwrap();
+    crate::mdfile::link_dir(&archive, &root);
+
+    let refused: super::Error = crate::library::Error::InvalidPath.into();
+    assert_eq!(create(vault, "New").unwrap_err(), refused);
+    for force in [false, true] {
+        assert_eq!(delete(vault, nb.id, force).unwrap_err(), refused);
+        assert!(archive.join("Math/notebook.md").is_file());
+    }
+    assert!(!archive.join("New").exists());
+}

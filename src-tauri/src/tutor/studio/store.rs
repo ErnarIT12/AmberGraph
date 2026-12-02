@@ -93,6 +93,14 @@ fn parse(file: &Path, text: &str) -> Option<Entry> {
     let Value::Object(mut json) = serde_json::from_str(find_block(text)?.1).ok()? else {
         return None;
     };
+    let data = json.remove("data").filter(Value::is_object)?;
+    // Older files could contain extra app-owned fields. Keep any valid progress for this kind.
+    let progress = json.remove("progress").and_then(|mut progress| {
+        progress
+            .as_object_mut()?
+            .retain(|k, _| progress_fields(kind).contains(&k.as_str()));
+        valid_progress(kind, &data, &progress).then_some(progress)
+    });
     let item = StudioItem {
         kind,
         title: map.get("title").and_then(string).unwrap_or_default(),
@@ -106,8 +114,8 @@ fn parse(file: &Path, text: &str) -> Option<Entry> {
             .get("sources")
             .and_then(|s| serde_yaml_ng::from_value::<Vec<Source>>(s.clone()).ok())
             .unwrap_or_default(),
-        data: json.remove("data").filter(Value::is_object)?,
-        progress: json.remove("progress").filter(Value::is_object),
+        data,
+        progress,
         id,
     };
     valid_id(&item.id).then(|| Entry {
@@ -121,11 +129,7 @@ fn parse(file: &Path, text: &str) -> Option<Entry> {
 
 /// The studio folder of a notebook; a link out of the notebook is refused.
 fn studio_dir(notebook_dir: &Path) -> Result<PathBuf> {
-    let dir = notebook_dir.join(STUDIO);
-    if fs::symlink_metadata(&dir).is_ok_and(|meta| !meta.is_dir()) {
-        return Err(crate::library::Error::InvalidPath.into());
-    }
-    Ok(dir)
+    Ok(crate::mdfile::checked_dir(&notebook_dir.join(STUDIO))?)
 }
 
 fn read_all(notebook_dir: &Path) -> Result<Vec<Entry>> {
@@ -149,7 +153,8 @@ fn read_all(notebook_dir: &Path) -> Result<Vec<Entry>> {
     files.sort();
     let mut entries: Vec<Entry> = Vec::new();
     for file in files {
-        if fs::metadata(&file)?.len() > MAX_FILE_BYTES {
+        let meta = fs::symlink_metadata(&file)?;
+        if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
             continue;
         }
         let Ok(text) = String::from_utf8(fs::read(&file)?) else {
@@ -223,8 +228,7 @@ pub(super) fn create(
     if text.len() as u64 > MAX_FILE_BYTES {
         return Err(TutorError::InvalidInput.into());
     }
-    let studio = studio_dir(&dir)?;
-    fs::create_dir_all(&studio)?;
+    let studio = crate::mdfile::ensure_checked_dir(&dir.join(STUDIO))?;
     let name = format!(
         "{}-{}-{}.md",
         item.kind.as_str(),
@@ -235,8 +239,53 @@ pub(super) fn create(
     Ok(item)
 }
 
-/// Replaces the item's progress, which must be a JSON object of at most 64 KB. Only the data
-/// block of the file changes.
+fn progress_fields(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Quiz => &["score", "total"],
+        Kind::Flashcards => &["kept"],
+        Kind::Plan => &["done"],
+        Kind::Mindmap | Kind::Theory => &[],
+    }
+}
+
+/// Look up the plan task addressed by the UI's zero-based "day.task" key.
+fn plan_task<'a>(days: &'a [Value], key: &Value) -> Option<&'a Value> {
+    let (day, task) = key.as_str()?.split_once('.')?;
+    let index = |s: &str| s.parse::<usize>().ok().filter(|n| n.to_string() == s);
+    days.get(index(day)?)?
+        .get("tasks")?
+        .as_array()?
+        .get(index(task)?)
+}
+
+fn valid_progress(kind: Kind, data: &Value, progress: &Value) -> bool {
+    let Some(fields) = progress.as_object() else {
+        return false;
+    };
+    if fields.len() != progress_fields(kind).len() {
+        return false;
+    }
+    match kind {
+        Kind::Quiz => {
+            matches!((progress["score"].as_u64(), progress["total"].as_u64(), data["questions"].as_array()),
+            (Some(score), Some(total), Some(questions)) if score <= total && total == questions.len() as u64)
+        }
+        Kind::Flashcards => progress["kept"]
+            .as_array()
+            .zip(data["cards"].as_array())
+            .is_some_and(|(kept, cards)| {
+                kept.iter()
+                    .all(|i| i.as_u64().is_some_and(|n| n < cards.len() as u64))
+            }),
+        Kind::Plan => progress["done"]
+            .as_array()
+            .zip(data["days"].as_array())
+            .is_some_and(|(done, days)| done.iter().all(|key| plan_task(days, key).is_some())),
+        Kind::Mindmap | Kind::Theory => false,
+    }
+}
+
+/// Replaces only the data block, after checking the size and the fields for this item.
 pub fn set_progress(vault: &Path, notebook: Uuid, id: &str, progress: Value) -> Result<()> {
     let small = serde_json::to_string(&progress).is_ok_and(|s| s.len() <= MAX_PROGRESS);
     if !progress.is_object() || !small {
@@ -247,6 +296,9 @@ pub fn set_progress(vault: &Path, notebook: Uuid, id: &str, progress: Value) -> 
         text,
         file,
     } = find(vault, notebook, id)?;
+    if !valid_progress(item.kind, &item.data, &progress) {
+        return Err(TutorError::InvalidInput.into());
+    }
     item.progress = Some(progress);
     let range = find_block(&text).ok_or(TutorError::NotFound)?.0;
     let text = format!(

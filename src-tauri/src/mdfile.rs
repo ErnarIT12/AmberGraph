@@ -5,6 +5,7 @@ use crate::library::Error;
 use serde_yaml_ng::Value;
 use std::{
     collections::HashSet,
+    fs,
     io::{self, Write},
     path::{Path, PathBuf},
 };
@@ -118,14 +119,118 @@ pub fn unique_stem(base: &str, ext: &str, taken: &mut HashSet<String>) -> String
     stem
 }
 
-/// A top-level vault folder, resolved. A folder that is a link leading out of the vault is
-/// refused. A missing folder is returned as is.
-pub fn vault_dir(vault: &Path, name: &str) -> Result<PathBuf, Error> {
-    let dir = vault.join(name);
-    match dir.canonicalize() {
-        Ok(real) if real.starts_with(vault.canonicalize()?) => Ok(real),
-        Ok(_) => Err(Error::InvalidPath),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(dir),
-        Err(e) => Err(e.into()),
+/// A folder that must be a real directory directly inside `dir`'s canonical parent: never a
+/// symlink, junction or other reparse point, also not a broken one. The name may differ in
+/// case on a case-insensitive file system. A missing folder is returned as is; an existing
+/// one as its real path.
+pub fn checked_dir(dir: &Path) -> Result<PathBuf, Error> {
+    let meta = match fs::symlink_metadata(dir) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(dir.to_owned()),
+        Err(e) => return Err(e.into()),
+    };
+    if !meta.is_dir() || is_link(&meta) {
+        return Err(Error::InvalidPath);
+    }
+    let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
+        return Err(Error::InvalidPath);
+    };
+    let real = dir.canonicalize()?;
+    // Only a case-insensitive file system may report a folder in another case.
+    let same_name = real.file_name().is_some_and(|n| {
+        n == name
+            || (cfg!(any(windows, target_os = "macos"))
+                && n.to_string_lossy().to_lowercase() == name.to_string_lossy().to_lowercase())
+    });
+    if same_name && real.parent() == Some(parent.canonicalize()?.as_path()) {
+        Ok(real)
+    } else {
+        Err(Error::InvalidPath)
+    }
+}
+
+#[cfg(windows)]
+fn is_link(meta: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const REPARSE_POINT: u32 = 0x400;
+    meta.file_type().is_symlink() || meta.file_attributes() & REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn is_link(meta: &fs::Metadata) -> bool {
+    meta.file_type().is_symlink()
+}
+
+/// `checked_dir`, creating the folder (its parent must exist) and checking it again.
+pub fn ensure_checked_dir(dir: &Path) -> Result<PathBuf, Error> {
+    let checked = checked_dir(dir)?;
+    if !checked.try_exists()? {
+        match fs::create_dir(&checked) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e.into()),
+            _ => (),
+        }
+    }
+    checked_dir(dir)
+}
+
+/// Points `link` at `target`: a symlink, or a junction on Windows.
+#[cfg(test)]
+pub(crate) fn link_dir(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    assert!(std::process::Command::new("cmd")
+        .args(["/d", "/c", "mklink", "/j"])
+        .arg(link.to_string_lossy().replace('/', "\\"))
+        .arg(target.to_string_lossy().replace('/', "\\"))
+        .output()
+        .unwrap()
+        .status
+        .success());
+}
+
+#[cfg(test)]
+mod dir_tests {
+    use super::*;
+
+    #[test]
+    fn a_real_folder_is_accepted_in_any_case_and_a_missing_one_is_returned_as_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        assert_eq!(
+            checked_dir(&root.join("studio")).unwrap(),
+            root.join("studio")
+        );
+        fs::create_dir(root.join("studio")).unwrap();
+        assert!(checked_dir(&root.join("studio")).is_ok());
+        // On a case-insensitive file system this is the same folder; elsewhere it is missing.
+        assert!(checked_dir(&root.join("Studio")).is_ok());
+        assert!(ensure_checked_dir(&root.join("Studio")).is_ok());
+        assert!(ensure_checked_dir(&root.join("Chats")).unwrap().is_dir());
+    }
+
+    #[test]
+    fn links_files_and_broken_links_are_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        fs::create_dir(root.join("elsewhere")).unwrap();
+        link_dir(&root.join("elsewhere"), &root.join("linked"));
+        fs::write(root.join("file"), "x").unwrap();
+        for name in ["linked", "file"] {
+            assert_eq!(
+                checked_dir(&root.join(name)),
+                Err(Error::InvalidPath),
+                "{name}"
+            );
+            assert_eq!(
+                ensure_checked_dir(&root.join(name)),
+                Err(Error::InvalidPath)
+            );
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("gone"), root.join("broken")).unwrap();
+            assert_eq!(checked_dir(&root.join("broken")), Err(Error::InvalidPath));
+        }
     }
 }

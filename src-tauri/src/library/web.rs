@@ -65,7 +65,10 @@ pub(super) fn is_public(ip: IpAddr) -> bool {
 /// An http(s) URL with a host and no credentials; IP literals and `localhost` must be public.
 pub(super) fn parse_url(raw: &str, public_only: bool) -> Result<Url> {
     let url = Url::parse(raw.trim()).map_err(|_| Error::InvalidUrl)?;
-    if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() {
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
         return Err(Error::InvalidUrl);
     }
     let allowed = match (literal(&url), url.domain()) {
@@ -386,6 +389,8 @@ mod tests {
             "file:///etc/passwd",
             "javascript:alert(1)",
             "https://user:pw@example.com/",
+            "https://user@example.com/",
+            "https://:password@example.org/",
             "http://localhost/",
             "http://LOCALHOST:3000/",
             "http://localhost./",

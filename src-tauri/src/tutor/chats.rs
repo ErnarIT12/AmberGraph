@@ -261,11 +261,7 @@ fn parse(file: &Path, text: &str) -> Option<Entry> {
 
 /// The chats folder of a notebook; a link out of the notebook is refused.
 fn chats_dir(notebook_dir: &Path) -> Result<PathBuf> {
-    let dir = notebook_dir.join(CHATS);
-    if fs::symlink_metadata(&dir).is_ok_and(|meta| !meta.is_dir()) {
-        return Err(crate::library::Error::InvalidPath.into());
-    }
-    Ok(dir)
+    Ok(crate::mdfile::checked_dir(&notebook_dir.join(CHATS))?)
 }
 
 fn read_all(notebook_dir: &Path) -> Result<Vec<Entry>> {
@@ -289,7 +285,8 @@ fn read_all(notebook_dir: &Path) -> Result<Vec<Entry>> {
     files.sort();
     let mut entries = Vec::new();
     for file in files {
-        if fs::metadata(&file)?.len() > MAX_FILE_BYTES {
+        let meta = fs::symlink_metadata(&file)?;
+        if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
             continue;
         }
         let Ok(text) = String::from_utf8(fs::read(&file)?) else {
@@ -422,8 +419,7 @@ pub(super) fn append(
     let file = match file {
         Some(file) => file,
         None => {
-            let chats = chats_dir(&dir)?;
-            fs::create_dir_all(&chats)?;
+            let chats = crate::mdfile::ensure_checked_dir(&dir.join(CHATS))?;
             let s = &chat.summary;
             chats.join(format!("{}-{}.md", calendar::date_of(&s.created), s.id))
         }

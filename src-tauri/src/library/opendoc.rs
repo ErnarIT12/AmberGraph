@@ -1,5 +1,6 @@
 //! OpenDocument text and presentations (ODT, ODP) to Markdown.
-use super::docx::table;
+use super::docx::{push_cell, push_row, table};
+use super::notes::{append_markdown, MAX_BYTES};
 use super::office::{walk, Item, Package};
 use super::{Error, Result};
 
@@ -37,21 +38,28 @@ fn slide_title(number: usize, name: Option<&str>) -> String {
 }
 
 fn markdown(xml: &str) -> Result<String> {
-    let (mut out, mut last_list) = (String::new(), false);
+    markdown_within(xml, MAX_BYTES)
+}
+
+fn markdown_within(xml: &str, cap: u64) -> Result<String> {
+    let (mut out, mut last_list, mut too_large) = (String::new(), false, false);
     let mut pending_slide: Option<String> = None;
     let mut slides = 0;
     let mut push = |block: String, list: bool, slide: &mut Option<String>| {
         for block in slide.take().into_iter().chain([block]) {
-            if !out.is_empty() {
-                out.push_str(if list && last_list { "\n" } else { "\n\n" });
-            }
-            out.push_str(&block);
+            let gap = match () {
+                _ if out.is_empty() => "",
+                _ if list && last_list => "\n",
+                _ => "\n\n",
+            };
+            too_large |= append_markdown(&mut out, &[gap, &block], cap).is_err();
         }
         last_list = list;
     };
     let mut paras: Vec<Para> = Vec::new();
     let (mut lists, mut notes) = (0usize, 0usize);
     let (mut depth, mut rows, mut row, mut cell) = (0, Vec::new(), Vec::new(), String::new());
+    let mut extra = 0;
     walk(xml, |item| match item {
         Item::Start(tag) => match tag.name.as_str() {
             "p" => paras.push(Para {
@@ -85,7 +93,7 @@ fn markdown(xml: &str) -> Result<String> {
             "table" => {
                 depth += 1;
                 if depth == 1 {
-                    rows = Vec::new();
+                    (rows, extra) = (Vec::new(), 0);
                 }
             }
             "table-row" if depth == 1 => row = Vec::new(),
@@ -121,12 +129,12 @@ fn markdown(xml: &str) -> Result<String> {
                     push(text.to_owned(), false, &mut pending_slide);
                 }
             }
-            "table-cell" if depth == 1 => row.push(std::mem::take(&mut cell)),
-            "table-row" if depth == 1 => rows.push(std::mem::take(&mut row)),
+            "table-cell" if depth == 1 => push_cell(&mut row, std::mem::take(&mut cell)),
+            "table-row" if depth == 1 => push_row(&mut rows, &mut extra, std::mem::take(&mut row)),
             "table" => {
                 depth -= 1;
                 if depth == 0 {
-                    if let Some(block) = table(&rows) {
+                    if let Some(block) = table(&rows, extra) {
                         push(block, false, &mut pending_slide);
                     }
                 }
@@ -134,6 +142,9 @@ fn markdown(xml: &str) -> Result<String> {
             _ => (),
         },
     })?;
+    if too_large {
+        return Err(Error::TooLarge);
+    }
     Ok(out)
 }
 
@@ -167,6 +178,40 @@ mod tests {
         assert_eq!(
             markdown(&xml).unwrap(),
             "# Память\n\nТело  и\tвкладка конец\n\n- раз\n- два\n\n### Глубоко\n\n| A\\| | B |\n| --- | --- |\n| 1 |  |\n\nafter"
+        );
+    }
+
+    #[test]
+    fn long_cells_are_kept_whole_and_the_output_is_bounded_across_tables() {
+        let long = "слово ".repeat(100);
+        let table = format!(
+            "<table:table><table:table-row><table:table-cell><text:p>{long}</text:p></table:table-cell></table:table-row></table:table>"
+        );
+        let xml = content(&table.repeat(20));
+        let md = markdown(&xml).unwrap();
+        assert!(md.contains(long.trim()));
+        let size = md.len() as u64;
+        assert_eq!(markdown_within(&xml, size).unwrap(), md);
+        assert_eq!(markdown_within(&xml, size - 1), Err(Error::TooLarge));
+    }
+
+    #[test]
+    fn huge_tables_are_cut_while_they_are_read() {
+        use super::super::table::{MAX_COLUMNS, MAX_ROWS};
+        let row = "<table:table-row><table:table-cell><text:p>x</text:p></table:table-cell></table:table-row>";
+        let wide = format!(
+            "<table:table-row>{}</table:table-row>",
+            "<table:table-cell/>".repeat(500)
+        );
+        let xml = content(&format!(
+            "<table:table>{wide}{}</table:table>",
+            row.repeat(MAX_ROWS + 10)
+        ));
+        let md = markdown(&xml).unwrap();
+        assert!(md.ends_with("… 11 more rows"));
+        assert_eq!(
+            md.lines().next().unwrap().matches(" | ").count(),
+            MAX_COLUMNS - 1
         );
     }
 

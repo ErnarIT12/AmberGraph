@@ -1,5 +1,6 @@
 //! Excel workbooks to one Markdown table per sheet.
 use super::epub::resolve;
+use super::notes::{append_markdown, MAX_BYTES};
 use super::office::{walk, Item, Package};
 use super::table::{push_capped, render, MAX_COLUMNS, MAX_ROWS};
 use super::{Error, Result};
@@ -8,6 +9,10 @@ use std::collections::HashMap;
 const MAX_SHARED_STRINGS: usize = 1_000_000;
 
 pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
+    extract_with_limit(bytes, MAX_BYTES)
+}
+
+fn extract_with_limit(bytes: &[u8], cap: u64) -> Result<(Option<String>, String)> {
     let mut package = Package::open(bytes)?;
     let workbook = package
         .read("xl/workbook.xml")?
@@ -36,7 +41,7 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
         None => Vec::new(),
     };
 
-    let mut out = Vec::new();
+    let mut out = String::new();
     for (index, (name, rel)) in sheets.iter().enumerate() {
         let path = match targets.get(rel) {
             Some(target) => match target.strip_prefix('/') {
@@ -48,13 +53,14 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
         let Some(xml) = package.read(&path)? else {
             continue;
         };
-        let (rows, extra) = sheet_rows(&xml, &shared)?;
+        let (rows, extra) = sheet_rows(&xml, &shared, cap - out.len() as u64)?;
         let table = render(&rows, extra);
         if !table.is_empty() {
-            out.push(format!("## {}\n\n{table}", name.trim()));
+            let gap = if out.is_empty() { "" } else { "\n\n" };
+            append_markdown(&mut out, &[gap, "## ", name.trim(), "\n\n", &table], cap)?;
         }
     }
-    Ok((package.title(), out.join("\n\n")))
+    Ok((package.title(), out))
 }
 
 /// The text of each `<si>`: all `<t>` runs, rich-text runs included, phonetic hints excluded.
@@ -110,7 +116,9 @@ fn cell_ref(r: &str) -> Option<(usize, usize)> {
 
 /// Non-empty rows in file order, every value at the position its reference gives. Only the
 /// first `MAX_ROWS` are kept; the second value counts the rest.
-fn sheet_rows(xml: &str, shared: &[String]) -> Result<(Vec<Vec<String>>, usize)> {
+fn sheet_rows(xml: &str, shared: &[String], budget: u64) -> Result<(Vec<Vec<String>>, usize)> {
+    // Repeated shared-string references can expand far beyond the XML input.
+    let mut expanded_bytes = 0u64;
     let mut extra = 0;
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut row: Vec<String> = Vec::new();
@@ -119,6 +127,7 @@ fn sheet_rows(xml: &str, shared: &[String]) -> Result<(Vec<Vec<String>>, usize)>
     let (mut value, mut inline) = (String::new(), String::new());
     let (mut in_v, mut in_t, mut in_is, mut phonetic) = (false, false, false, 0usize);
     walk(xml, |item| match item {
+        _ if expanded_bytes > budget => (),
         Item::Start(tag) => match tag.name.as_str() {
             "row" => (row, next_col) = (Vec::new(), 0),
             "c" => {
@@ -168,7 +177,10 @@ fn sheet_rows(xml: &str, shared: &[String]) -> Result<(Vec<Vec<String>>, usize)>
             "row" if !row.is_empty() => {
                 let done = std::mem::take(&mut row);
                 if rows.len() < MAX_ROWS {
-                    rows.push(done);
+                    expanded_bytes += done.iter().map(|cell| cell.len() as u64).sum::<u64>();
+                    if expanded_bytes <= budget {
+                        rows.push(done);
+                    }
                 } else {
                     extra += 1;
                 }
@@ -176,6 +188,9 @@ fn sheet_rows(xml: &str, shared: &[String]) -> Result<(Vec<Vec<String>>, usize)>
             _ => (),
         },
     })?;
+    if expanded_bytes > budget {
+        return Err(Error::TooLarge);
+    }
     Ok((rows, extra))
 }
 
@@ -224,6 +239,23 @@ mod tests {
     }
 
     #[test]
+    fn caps_the_combined_markdown_including_formatting() {
+        let bytes = book(SHEET1);
+        let output = extract(&bytes).unwrap();
+        let size = output.1.len() as u64;
+        assert_eq!(extract_with_limit(&bytes, size).unwrap(), output);
+        assert_eq!(extract_with_limit(&bytes, size - 1), Err(Error::TooLarge));
+    }
+
+    #[test]
+    fn expanded_shared_cells_are_limited_while_reading_rows() {
+        let xml = r#"<sheetData><row><c t="s"><v>0</v></c></row><row><c t="s"><v>0</v></c></row></sheetData>"#;
+        let shared = ["abcd".to_owned()];
+        assert_eq!(sheet_rows(xml, &shared, 7), Err(Error::TooLarge));
+        assert_eq!(sheet_rows(xml, &shared, 8).unwrap().0.len(), 2);
+    }
+
+    #[test]
     fn memory_stays_bounded() {
         let big = "я".repeat(5000);
         let sst = format!("<sst><si><r><t>{big}</t></r><r><t>{big}</t></r></si></sst>");
@@ -231,10 +263,11 @@ mod tests {
         let rows: String = (1..=MAX_ROWS + 3)
             .map(|i| format!("<row r=\"{i}\"><c r=\"A{i}\"><v>{i}</v></c></row>"))
             .collect();
-        let (kept, extra) = sheet_rows(&format!("<sheetData>{rows}</sheetData>"), &[]).unwrap();
+        let (kept, extra) =
+            sheet_rows(&format!("<sheetData>{rows}</sheetData>"), &[], MAX_BYTES).unwrap();
         assert_eq!((kept.len(), extra), (MAX_ROWS, 3));
         let inline = format!("<c r=\"A1\" t=\"inlineStr\"><is><t>{big}</t></is></c>");
-        let (kept, _) = sheet_rows(&format!("<row>{inline}</row>"), &[]).unwrap();
+        let (kept, _) = sheet_rows(&format!("<row>{inline}</row>"), &[], MAX_BYTES).unwrap();
         assert_eq!(kept[0][0].chars().count(), 201);
     }
 
