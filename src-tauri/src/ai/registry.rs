@@ -16,6 +16,16 @@ pub enum Protocol {
     Anthropic,
 }
 
+/// Response formats accepted by the provider's chat endpoint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JsonSupport {
+    Object,
+    ObjectAndSchema,
+    SchemaOnly,
+    /// Native schema output (`output_config.format`); a plain object request is left to the prompt.
+    NativeSchema,
+}
+
 /// Static description of one provider. A future `Kind::Cli` slots in here without touching adapters.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Provider {
@@ -29,11 +39,15 @@ pub struct Provider {
     pub key_required: bool,
     /// Ask OpenAI-style servers for token usage in the final stream chunk.
     pub stream_usage: bool,
+    pub json_support: JsonSupport,
+    pub token_limit_field: &'static str,
 }
 
 pub const PROVIDERS: [Provider; 8] = [
     Provider {
         id: "openai",
+        json_support: JsonSupport::ObjectAndSchema,
+        token_limit_field: "max_completion_tokens",
         name: "OpenAI",
         kind: Kind::ApiKey,
         protocol: Protocol::OpenaiCompatible,
@@ -44,6 +58,8 @@ pub const PROVIDERS: [Provider; 8] = [
     },
     Provider {
         id: "anthropic",
+        json_support: JsonSupport::NativeSchema,
+        token_limit_field: "max_tokens",
         name: "Anthropic",
         kind: Kind::ApiKey,
         protocol: Protocol::Anthropic,
@@ -54,6 +70,8 @@ pub const PROVIDERS: [Provider; 8] = [
     },
     Provider {
         id: "gemini",
+        json_support: JsonSupport::ObjectAndSchema,
+        token_limit_field: "max_tokens",
         name: "Google Gemini",
         kind: Kind::ApiKey,
         protocol: Protocol::OpenaiCompatible,
@@ -64,6 +82,8 @@ pub const PROVIDERS: [Provider; 8] = [
     },
     Provider {
         id: "xai",
+        json_support: JsonSupport::ObjectAndSchema,
+        token_limit_field: "max_completion_tokens",
         name: "xAI Grok",
         kind: Kind::ApiKey,
         protocol: Protocol::OpenaiCompatible,
@@ -74,6 +94,8 @@ pub const PROVIDERS: [Provider; 8] = [
     },
     Provider {
         id: "deepseek",
+        json_support: JsonSupport::Object,
+        token_limit_field: "max_tokens",
         name: "DeepSeek",
         kind: Kind::ApiKey,
         protocol: Protocol::OpenaiCompatible,
@@ -84,6 +106,8 @@ pub const PROVIDERS: [Provider; 8] = [
     },
     Provider {
         id: "openrouter",
+        json_support: JsonSupport::ObjectAndSchema,
+        token_limit_field: "max_tokens",
         name: "OpenRouter",
         kind: Kind::ApiKey,
         protocol: Protocol::OpenaiCompatible,
@@ -94,6 +118,8 @@ pub const PROVIDERS: [Provider; 8] = [
     },
     Provider {
         id: "ollama",
+        json_support: JsonSupport::ObjectAndSchema,
+        token_limit_field: "max_tokens",
         name: "Ollama",
         kind: Kind::Local,
         protocol: Protocol::OpenaiCompatible,
@@ -104,6 +130,8 @@ pub const PROVIDERS: [Provider; 8] = [
     },
     Provider {
         id: "lmstudio",
+        json_support: JsonSupport::SchemaOnly,
+        token_limit_field: "max_tokens",
         name: "LM Studio",
         kind: Kind::Local,
         protocol: Protocol::OpenaiCompatible,

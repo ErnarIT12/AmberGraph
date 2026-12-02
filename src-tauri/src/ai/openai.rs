@@ -1,8 +1,9 @@
 //! OpenAI-compatible adapter: OpenAI, Gemini, xAI, DeepSeek, OpenRouter, Ollama, LM Studio.
 use super::{
     http::{self, Flow, Timeouts},
-    registry::Provider,
-    Endpoint, Error, Finish, ModelInfo, ResolvedChat, Result, Role, StopReason, Usage,
+    registry::{JsonSupport, Provider},
+    Endpoint, Error, Finish, ModelInfo, ResolvedChat, ResponseFormat, Result, Role, StopReason,
+    Usage,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -84,7 +85,16 @@ pub async fn list_models(ep: &Endpoint<'_>, provider: &Provider) -> Result<Vec<M
     Ok(models)
 }
 
-fn body(provider: &Provider, chat: &ResolvedChat) -> Value {
+/// OpenAI's reasoning models (o1, o3, o4-mini, gpt-5) reject a custom temperature with a 400.
+/// `gpt-5-chat` models still take one.
+/// https://platform.openai.com/docs/guides/reasoning
+fn is_reasoning_model(model: &str) -> bool {
+    let id = model.to_ascii_lowercase();
+    (id.starts_with('o') && id[1..].starts_with(|c: char| c.is_ascii_digit()))
+        || (id.starts_with("gpt-5") && !id.contains("chat"))
+}
+
+pub(super) fn body(provider: &Provider, chat: &ResolvedChat) -> Value {
     let system = chat
         .system
         .iter()
@@ -103,6 +113,32 @@ fn body(provider: &Provider, chat: &ResolvedChat) -> Value {
     });
     if provider.stream_usage {
         body["stream_options"] = json!({"include_usage": true});
+    }
+    if let Some(format) = &chat.options.response_format {
+        match (provider.json_support, format) {
+            (JsonSupport::NativeSchema, ResponseFormat::JsonObject) => {}
+            (JsonSupport::Object, _)
+            | (JsonSupport::ObjectAndSchema, ResponseFormat::JsonObject) => {
+                body["response_format"] = json!({"type": "json_object"});
+            }
+            (JsonSupport::SchemaOnly, ResponseFormat::JsonObject) => {
+                body["response_format"] = json!({"type": "json_schema", "json_schema": {
+                    "name": "response", "schema": {"type": "object", "additionalProperties": true}
+                }});
+            }
+            (_, ResponseFormat::JsonSchema { schema }) => {
+                body["response_format"] = json!({"type": "json_schema", "json_schema": {
+                    "name": "response", "strict": true, "schema": schema
+                }});
+            }
+        }
+    }
+    let fixed_sampling = provider.id == "openai" && is_reasoning_model(&chat.model);
+    if let Some(temperature) = chat.options.temperature.filter(|_| !fixed_sampling) {
+        body["temperature"] = json!(temperature);
+    }
+    if let Some(limit) = chat.options.max_tokens {
+        body[provider.token_limit_field] = json!(limit);
     }
     body
 }

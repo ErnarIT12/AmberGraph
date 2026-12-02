@@ -216,6 +216,7 @@ fn user(text: &str) -> Message {
 
 fn chat(model: &str) -> ResolvedChat {
     ResolvedChat {
+        options: ChatOptions::default(),
         model: model.to_owned(),
         system: Some("Be brief.".to_owned()),
         messages: vec![user("Hi")],
@@ -236,7 +237,10 @@ fn ignore(_: String) -> Result<()> {
     Ok(())
 }
 
-async fn collect(engine: &Arc<Engine>, request: ChatRequest) -> (String, Vec<ChatEvent>) {
+async fn collect(
+    engine: &Arc<Engine>,
+    request: impl Into<ChatWithOptions>,
+) -> (String, Vec<ChatEvent>) {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let id = engine
         .chat(request, move |e| drop(tx.send(e)))
@@ -633,6 +637,53 @@ async fn unavailable_keychain_is_a_typed_error_without_file_fallback() {
 }
 
 #[test]
+fn openai_reasoning_models_get_no_temperature_but_the_token_cap() {
+    let openai = registry::find("openai").unwrap();
+    for (model, sent) in [
+        ("o1", false),
+        ("o3", false),
+        ("o3-mini", false),
+        ("o4-mini", false),
+        ("gpt-5", false),
+        ("gpt-5.1-mini", false),
+        ("gpt-5-chat-latest", true),
+        ("gpt-4o", true),
+    ] {
+        let mut request = chat(model);
+        request.options.temperature = Some(0.3);
+        request.options.max_tokens = Some(50);
+        let body = openai::body(openai, &request);
+        assert_eq!(body.get("temperature").is_some(), sent, "{model}");
+        assert_eq!(body["max_completion_tokens"], 50, "{model}");
+        assert!(body.get("max_tokens").is_none(), "{model}");
+    }
+    // Only OpenAI itself: a local `o3` model keeps the temperature.
+    let mut request = chat("o3");
+    request.options.temperature = Some(0.3);
+    let ollama = registry::find("ollama").unwrap();
+    assert_eq!(openai::body(ollama, &request)["temperature"], 0.3);
+}
+
+#[test]
+fn anthropic_sends_a_schema_natively_and_never_a_temperature() {
+    let schema = json!({"type": "object", "properties": {}, "additionalProperties": false});
+    let mut request = chat("claude-haiku-5-5");
+    request.options.temperature = Some(0.3);
+    request.options.response_format = Some(ResponseFormat::JsonSchema {
+        schema: schema.clone(),
+    });
+    let body = anthropic::body(&request);
+    assert_eq!(
+        body["output_config"],
+        json!({"format": {"type": "json_schema", "schema": schema}})
+    );
+    assert!(body.get("temperature").is_none());
+    assert!(body.get("response_format").is_none());
+    request.options.response_format = Some(ResponseFormat::JsonObject);
+    assert!(anthropic::body(&request).get("output_config").is_none());
+}
+
+#[test]
 fn error_codes_serialise_as_snake_case_strings() {
     assert_eq!(
         serde_json::to_string(&Error::KeychainUnavailable).unwrap(),
@@ -975,7 +1026,7 @@ async fn a_last_event_without_its_blank_line_still_counts() {
 
 // ---- Anthropic adapter --------------------------------------------------------------------
 
-fn anthropic_wire(text_parts: &[&str], stop: &str) -> String {
+pub(crate) fn anthropic_wire(text_parts: &[&str], stop: &str) -> String {
     let mut wire = format!(
         "event: message_start\ndata: {}\n\n: ping\n\n",
         json!({"type": "message_start", "message": {"usage": {"input_tokens": 11, "output_tokens": 1}}})
@@ -1337,6 +1388,101 @@ async fn a_conversation_that_ends_on_the_assistant_once_blank_turns_go_is_invali
         };
         let result = engine.complete(chat_request, "r1").await;
         assert_eq!(result.map(drop), Err(Error::InvalidInput));
+    }
+}
+
+#[tokio::test]
+async fn chat_options_reach_only_the_supported_wire_fields() {
+    let server = mock(vec![
+        ("/chat/completions", sse("data: [DONE]\n\n")),
+        ("/v1/messages", sse(&anthropic_wire(&["ok"], "end_turn"))),
+    ])
+    .await;
+    let fx = fixture();
+    let schema = json!({"type": "object", "properties": {}, "additionalProperties": false});
+    let object_format = json!({"type": "json_object"});
+    for provider in &registry::PROVIDERS {
+        let id = provider.id;
+        let engine = Arc::new(fx.engine(&[(id, &server.base)]));
+        if provider.key_required {
+            engine.set_key(id, KEY).await.unwrap();
+        }
+        // Deserialize the same flat payload as chat_stream, including a legacy request.
+        let mut payload = json!({"provider": id, "model": "m", "messages": [{"role":"user","content":"Reply in JSON"}]});
+        let bare: ChatWithOptions = serde_json::from_value(payload.clone()).unwrap();
+        engine.complete(bare, "bare").await.unwrap();
+        let body = server.body();
+        assert!(body.get("response_format").is_none(), "{id}");
+        assert!(body.get("temperature").is_none(), "{id}");
+        assert!(body.get("max_completion_tokens").is_none(), "{id}");
+        assert_eq!(
+            body.get("max_tokens"),
+            (id == "anthropic").then_some(&json!(16_000)),
+            "{id}"
+        );
+
+        payload["max_tokens"] = json!(123);
+        payload["temperature"] = json!(0.25);
+        for format in [
+            &object_format,
+            &json!({"type": "json_schema", "schema": schema}),
+        ] {
+            payload["response_format"] = format.clone();
+            let configured: ChatWithOptions = serde_json::from_value(payload.clone()).unwrap();
+            let (_, events) = collect(&engine, configured).await;
+            assert!(matches!(events.last(), Some(ChatEvent::Done { .. })));
+            let body = server.body();
+            let expected_format = match (id, format == &object_format) {
+                ("anthropic", _) => None,
+                ("deepseek", _) => Some(object_format.clone()),
+                ("lmstudio", true) => Some(json!({"type": "json_schema", "json_schema": {
+                    "name": "response", "schema": {"type": "object", "additionalProperties": true}
+                }})),
+                (_, true) => Some(object_format.clone()),
+                (_, false) => Some(json!({"type": "json_schema", "json_schema": {
+                    "name": "response", "strict": true, "schema": schema
+                }})),
+            };
+            assert_eq!(
+                body.get("response_format"),
+                expected_format.as_ref(),
+                "{id}"
+            );
+            if id == "anthropic" {
+                assert!(body.get("temperature").is_none());
+                let native = (format != &object_format)
+                    .then(|| json!({"format": {"type": "json_schema", "schema": schema}}));
+                assert_eq!(body.get("output_config"), native.as_ref());
+            } else {
+                assert_eq!(body["temperature"], 0.25, "{id}");
+            }
+            let (limit, other) = if matches!(id, "openai" | "xai") {
+                ("max_completion_tokens", "max_tokens")
+            } else {
+                ("max_tokens", "max_completion_tokens")
+            };
+            assert_eq!(body[limit], 123, "{id}");
+            assert!(body.get(other).is_none(), "{id}");
+        }
+    }
+}
+
+#[test]
+fn invalid_chat_options_are_rejected_before_dispatch() {
+    let fx = fixture();
+    let engine = fx.engine(&[]);
+    for options in [
+        json!({"temperature": -0.1}),
+        json!({"temperature": 2.1}),
+        json!({"max_tokens": 0}),
+        json!({"response_format": {"type": "json_schema", "schema": []}}),
+        json!({"response_format": {"type": "json_schema", "schema": {"description": "x".repeat(MAX_TEXT_BYTES)}}}),
+    ] {
+        let configured = ChatWithOptions {
+            chat: request("ollama", "m"),
+            options: serde_json::from_value(options).unwrap(),
+        };
+        assert_eq!(engine.resolve(configured).err(), Some(Error::InvalidInput));
     }
 }
 

@@ -70,11 +70,17 @@ export interface ChatMessage {
   content: string;
 }
 
+/** Optional JSON output: any object, or one that follows a JSON Schema. */
+export type ResponseFormat = { type: 'json_object' } | { type: 'json_schema'; schema: object };
+
 export interface ChatRequest {
   provider?: string;
   model?: string;
   messages: ChatMessage[];
   system?: string;
+  response_format?: ResponseFormat;
+  temperature?: number;
+  max_tokens?: number;
 }
 
 export type StopReason = 'end_turn' | 'max_tokens' | 'refused' | 'cancelled' | 'other';

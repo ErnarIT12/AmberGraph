@@ -9,7 +9,10 @@ use super::{
     title_key, Candidate, Concept, ConceptError, Draft, Error, ExtractEvent, ExtractionPlan,
     PlanProvider, Result,
 };
-use crate::ai::{self, ChatRequest, Completion, Engine, Message, Role, StopReason};
+use crate::ai::{
+    self, ChatOptions, ChatRequest, ChatWithOptions, Completion, Engine, Message, ResponseFormat,
+    Role, StopReason,
+};
 use std::{
     collections::HashSet,
     ops::Range,
@@ -294,13 +297,59 @@ pub(crate) struct Model<'a> {
     pub cancel: &'a Notify,
 }
 
+fn concept_format() -> ResponseFormat {
+    ResponseFormat::JsonSchema {
+        schema: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "concepts": {"type": "array", "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string"},
+                        "definition": {"type": "string"},
+                        "quote": {"type": "string"},
+                        "requires": {"type": "array", "items": {"type": "string"}}
+                    },
+                    "required": ["title", "definition", "quote", "requires"],
+                    "additionalProperties": false
+                }}
+            },
+            "required": ["concepts"],
+            "additionalProperties": false
+        }),
+    }
+}
+
+/// The next weaker format to try after the provider rejected `format` with a 400: whether a
+/// schema is accepted depends on the model and route. A plain object is the step below a schema
+/// only where the provider takes both.
+fn step_down(provider: &str, format: &ResponseFormat) -> Option<ResponseFormat> {
+    match format {
+        ResponseFormat::JsonSchema { .. } if ai::takes_object_and_schema(provider) => {
+            Some(ResponseFormat::JsonObject)
+        }
+        _ => None,
+    }
+}
+
 impl Model<'_> {
-    async fn attempt(&self, messages: Vec<Message>) -> std::result::Result<Completion, Stop> {
-        let request = ChatRequest {
+    async fn attempt(
+        &self,
+        messages: Vec<Message>,
+        format: Option<&ResponseFormat>,
+    ) -> std::result::Result<Completion, Stop> {
+        let chat = ChatRequest {
             provider: Some(self.provider.to_owned()),
             model: Some(self.model.to_owned()),
             messages,
             system: Some(self.system.to_owned()),
+        };
+        let request = ChatWithOptions {
+            chat,
+            options: ChatOptions {
+                response_format: format.cloned(),
+                ..Default::default()
+            },
         };
         let done = tokio::select! {
             biased;
@@ -315,11 +364,39 @@ impl Model<'_> {
         }
     }
 
+    /// Like `attempt`, but a 400 for a request carrying a `response_format` steps the format
+    /// down (schema, object, none) and tries again. The lower level stays in `format`, so the
+    /// rest of the run starts there. A 400 without any format is returned as it is.
+    async fn attempt_stepping(
+        &self,
+        messages: &[Message],
+        format: &mut Option<ResponseFormat>,
+    ) -> std::result::Result<Completion, Stop> {
+        loop {
+            let result = self.attempt(messages.to_vec(), format.as_ref()).await;
+            match (&result, format.as_ref()) {
+                (Err(Stop::Failed(Error::Ai(ai::Error::BadRequest))), Some(current)) => {
+                    *format = step_down(self.provider, current);
+                }
+                _ => return result,
+            }
+        }
+    }
+
     /// What `parse` reads from the model's answer to `message`. An unreadable or cut-off
     /// answer is retried once with a request for valid JSON.
     pub async fn ask<T>(
         &self,
         message: String,
+        parse: impl Fn(&str) -> Option<T>,
+    ) -> std::result::Result<T, Stop> {
+        self.ask_with_format(message, &mut None, parse).await
+    }
+
+    async fn ask_with_format<T>(
+        &self,
+        message: String,
+        format: &mut Option<ResponseFormat>,
         parse: impl Fn(&str) -> Option<T>,
     ) -> std::result::Result<T, Stop> {
         let readable = |done: &Completion| {
@@ -332,7 +409,7 @@ impl Model<'_> {
             content: content.to_owned(),
         };
         let mut messages = vec![say(Role::User, &message)];
-        let first = self.attempt(messages.clone()).await?;
+        let first = self.attempt_stepping(&messages, format).await?;
         if let Some(found) = readable(&first) {
             return Ok(found);
         }
@@ -340,7 +417,7 @@ impl Model<'_> {
             messages.push(say(Role::Assistant, &first.text));
         }
         messages.push(say(Role::User, prompt::RETRY));
-        let second = self.attempt(messages).await?;
+        let second = self.attempt_stepping(&messages, format).await?;
         readable(&second).ok_or(Stop::Failed(ConceptError::UnreadableAnswer.into()))
     }
 }
@@ -431,6 +508,7 @@ pub(super) async fn run(
         cancel: &cancel,
     };
     let (body, parts) = (body_start(text), split(text));
+    let mut format = Some(concept_format());
     let mut draft = Draft {
         document_id: document,
         candidates: Vec::new(),
@@ -448,8 +526,9 @@ pub(super) async fn run(
         emit(ExtractEvent::Part { index });
         let known = known_titles(&draft.candidates, existing);
         match asker
-            .ask(
+            .ask_with_format(
                 prompt::user_message(&known, &text[range.clone()]),
+                &mut format,
                 prompt::parse,
             )
             .await

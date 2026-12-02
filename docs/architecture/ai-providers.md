@@ -7,8 +7,27 @@ Static table: `id`, name, `kind` (`api_key` | `local`), `protocol` (`openai_comp
 
 ## Adapters
 - `openai.rs`: `GET {base}/models` (chat-capable filter, `models/` prefix stripped for Gemini) and `POST {base}/chat/completions` with `stream: true`. Parses `data:` lines, `[DONE]`, delta text and usage.
-- `anthropic.rs`: raw HTTP, `x-api-key` and `anthropic-version: 2026-10-21`, `max_tokens` 16000, no sampling parameters, no prefill. Opus 5.5, Sonnet 5.5 and Fable 5.2 send `fallbacks: "default"` with `anthropic-beta: server-side-fallback-2026-07-01`. `stop_reason: refusal` becomes the `refused` stop reason. Recommended models are pinned first.
+- `anthropic.rs`: raw HTTP, `x-api-key` and `anthropic-version: 2026-10-21`, `max_tokens` defaults to 16000, no sampling parameters, no prefill. Opus 5.5, Sonnet 5.5 and Fable 5.2 send `fallbacks: "default"` with `anthropic-beta: server-side-fallback-2026-07-01`. `stop_reason: refusal` becomes the `refused` stop reason. Recommended models are pinned first.
 - `sse.rs` splits on raw bytes, so multi-byte characters cut by a network chunk survive. `http.rs`: connect timeout 15 s, no redirects. The cloud client, which carries the keys, is https only; the local one bypasses the system proxy and sends `localhost` to `127.0.0.1` or `::1` itself. A chat waits up to 10 minutes for the response headers, then up to 5 minutes between stream chunks (the wait for the first included), and fails with `timeout`; the limits are generous for local models on a CPU. Model lists and connection tests have a 30 s limit for the whole request, and a list over 4 MiB is a `bad_response`.
+
+## Per-request generation settings
+
+`chat_stream`, `Engine::chat`, `complete` and `complete_streaming` accept optional `response_format`, `temperature` and `max_tokens`. IPC callers place these fields alongside `messages`. Use `{"type":"json_object"}` for any object or `{"type":"json_schema","schema":{...}}` for a specific shape. Omitted options preserve provider defaults, including Amber's required 16,000-token default for Anthropic.
+
+The registry describes the endpoint. Support can also depend on the selected model, its reasoning mode, or the upstream model behind an OpenRouter route. All seven OpenAI-compatible endpoints accept a token cap. OpenAI and xAI use `max_completion_tokens` (OpenAI's `max_tokens` is deprecated and o-series models reject it; xAI marks it deprecated); the others use `max_tokens`. Amber omits the temperature for OpenAI's reasoning models, chosen by model id (`o1`, `o3`, `o4-mini` and other `o<digit>` models, and `gpt-5*` except `gpt-5-chat*`), because they reject a custom temperature with HTTP 400 ([reasoning guide](https://platform.openai.com/docs/guides/reasoning)). Other providers get the temperature as asked.
+
+| Endpoint | JSON request sent by Amber | Provider documentation |
+|---|---|---|
+| OpenAI | Object or strict schema | [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) |
+| Gemini OpenAI compatibility | Object or schema | [OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai) |
+| xAI | Object or schema | [Structured outputs](https://docs.x.ai/docs/guides/structured-outputs), [Chat Completions](https://docs.x.ai/developers/model-capabilities/legacy/chat-completions) |
+| DeepSeek | Object, including for a schema request | [Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/) |
+| OpenRouter | Object or schema on compatible models | [Request parameters](https://openrouter.ai/docs/api/reference/parameters), [structured outputs](https://openrouter.ai/docs/guides/features/structured-outputs) |
+| Ollama (local) | Object or schema | [OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility), [structured outputs](https://docs.ollama.com/capabilities/structured-outputs) |
+| LM Studio | Schema, using an unrestricted object schema for a plain object request | [Structured output](https://lmstudio.ai/docs/developer/openai-compat/structured-output), [Chat Completions](https://lmstudio.ai/docs/developer/openai-compat/chat-completions) |
+| Anthropic Messages | A schema goes in the native `output_config.format` (`type: json_schema`); a plain object request is left to the prompt and repair ([structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)). Amber passes the token cap and omits temperature even when requested. The pinned `2026-10-21` version rejects any explicit temperature with HTTP 400. | [Create a Message](https://platform.claude.com/docs/en/api/messages/create), [parameter deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations) |
+
+Concept extraction supplies its concepts schema on both attempts. Whether a schema is accepted depends on the model and route, so a 400 for a request with a `response_format` steps the format down (schema, then object where the provider takes both, then none) and repeats that request; the lower level is kept for the rest of the run. A 400 without any format stays fatal. It still prompts for JSON, repairs malformed LaTeX escapes, and retries an unreadable or truncated answer once. The other callers of the shared retry helper use the default format.
 
 ## Keys and settings
 Keys live in the OS keychain (`keyring`, service `kz.amber.app`, user = provider id) behind the `KeyStore` trait; tests use an in-memory store. No file fallback: an unreadable keychain is `keychain_unavailable`. Keys never reach JS, files, logs or command results. `ai.json` in the app config dir (atomic write) holds only enabled providers, local base URLs and the default `{provider, model}`.
