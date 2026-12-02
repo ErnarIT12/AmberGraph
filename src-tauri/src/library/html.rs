@@ -1,4 +1,5 @@
 //! Readable Markdown from a web page: the article or main part, without page chrome.
+use super::{Error, Result};
 use dom_query::{Document, NodeRef};
 
 /// Deeper nesting is cut off: the parser slows down quadratically and the renderer recurses.
@@ -121,8 +122,10 @@ const BLOCKS: [&str; 20] = [
     "hr",
 ];
 
-#[derive(Default)]
 struct Out {
+    /// The most bytes of Markdown to build; `over` is set when a block would not fit.
+    cap: u64,
+    over: bool,
     text: String,
     line: String,
     /// One entry per open list: the next number for `ol`, `None` for `ul`.
@@ -132,6 +135,24 @@ struct Out {
 }
 
 impl Out {
+    fn new(cap: u64) -> Self {
+        Self {
+            cap,
+            over: false,
+            text: String::new(),
+            line: String::new(),
+            lists: Vec::new(),
+            item: String::new(),
+        }
+    }
+
+    /// Appends one block unless the budget is spent.
+    fn append(&mut self, parts: &[&str]) {
+        if !self.over {
+            self.over = super::notes::append_markdown(&mut self.text, parts, self.cap).is_err();
+        }
+    }
+
     fn inline(&mut self, s: &str) {
         for word in s.split_whitespace() {
             if !self.line.is_empty() && !self.line.ends_with([' ', '\n']) {
@@ -149,12 +170,10 @@ impl Out {
     fn flush(&mut self, prefix: &str, gap: &str) {
         let line = std::mem::take(&mut self.line);
         let line = line.trim();
-        // Stop building at the note budget; the import then refuses the oversized note.
-        if !line.is_empty() && self.text.len() as u64 <= super::notes::MAX_BYTES {
-            self.text.push_str(&std::mem::take(&mut self.item));
-            self.text.push_str(prefix);
-            self.text.push_str(line);
-            self.text.push_str(gap);
+        let item = std::mem::take(&mut self.item);
+        // Stop building at the budget; the caller then refuses the page as too large.
+        if !line.is_empty() {
+            self.append(&[&item, prefix, line, gap]);
         }
     }
 
@@ -215,8 +234,7 @@ impl Out {
             "pre" => {
                 self.flush("", "\n\n");
                 let code = visible_text(node, depth);
-                self.text
-                    .push_str(&format!("```\n{}\n```\n\n", code.trim_matches('\n')));
+                self.append(&["```\n", code.trim_matches('\n'), "\n```\n\n"]);
             }
             "code" => self.inline(&format!("`{}`", visible_text(node, depth).trim())),
             "br" => {
@@ -271,7 +289,11 @@ fn visible_text(node: &NodeRef, depth: usize) -> String {
 }
 
 /// The page title (`og:title`, else `<title>`) and the readable text as Markdown.
-pub(super) fn to_markdown(html: &str) -> (Option<String>, String) {
+pub(super) fn to_markdown(html: &str) -> Result<(Option<String>, String)> {
+    to_markdown_within(html, super::notes::MAX_BYTES)
+}
+
+fn to_markdown_within(html: &str, cap: u64) -> Result<(Option<String>, String)> {
     let doc = Document::from(shallow(html));
     let og = doc
         .select(r#"meta[property="og:title"]"#)
@@ -290,7 +312,7 @@ pub(super) fn to_markdown(html: &str) -> (Option<String>, String) {
                 .to_owned()
         })
         .find(|t| !t.is_empty());
-    let mut out = Out::default();
+    let mut out = Out::new(cap);
     let scope = ["article", "main", "body"]
         .into_iter()
         .find_map(|tag| doc.select(tag).nodes().first().cloned());
@@ -305,12 +327,19 @@ pub(super) fn to_markdown(html: &str) -> (Option<String>, String) {
         out.render(&root, 0);
     }
     out.flush("", "\n\n");
-    (title, out.text.trim().to_owned())
+    if out.over {
+        return Err(Error::TooLarge);
+    }
+    Ok((title, out.text.trim().to_owned()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn to_markdown(html: &str) -> (Option<String>, String) {
+        super::to_markdown(html).unwrap()
+    }
 
     #[test]
     fn deeply_nested_lists_do_not_multiply_the_output() {
@@ -320,17 +349,20 @@ mod tests {
     }
 
     #[test]
-    fn output_stops_at_the_note_budget() {
-        let mut out = Out {
-            text: "x".repeat(super::super::notes::MAX_BYTES as usize + 1),
-            ..Out::default()
-        };
-        out.line = "more".into();
-        out.flush(
-            "", "
-",
+    fn a_page_over_the_budget_fails_instead_of_being_cut() {
+        let pre = format!("<pre>{}</pre>", "x".repeat(100));
+        let paragraphs = "<p>some words in a paragraph</p>".repeat(20);
+        let fits = to_markdown_within(&paragraphs, 10_000).unwrap().1.len() as u64;
+        assert_eq!(
+            to_markdown_within(&paragraphs, fits + 8).unwrap().1.len() as u64,
+            fits
         );
-        assert_eq!(out.text.len() as u64, super::super::notes::MAX_BYTES + 1);
+        assert_eq!(
+            to_markdown_within(&paragraphs, fits / 2),
+            Err(Error::TooLarge)
+        );
+        assert_eq!(to_markdown_within(&pre, 50), Err(Error::TooLarge));
+        assert!(to_markdown_within(&pre, 500).is_ok());
     }
 
     #[test]

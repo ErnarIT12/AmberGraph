@@ -198,7 +198,8 @@ fn read_entries(vault: &Path) -> Result<Vec<Entry>> {
     let mut seen = HashSet::new();
     let mut entries = Vec::new();
     for path in paths {
-        if fs::symlink_metadata(&path)?.len() > MAX_FILE_BYTES {
+        let meta = fs::symlink_metadata(&path)?;
+        if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
             continue;
         }
         let Ok(text) = String::from_utf8(fs::read(&path)?) else {

@@ -171,7 +171,7 @@ fn convert(ext: &str, bytes: Vec<u8>) -> Result<Extracted> {
 }
 
 fn html_file(bytes: &[u8]) -> Result<Extracted> {
-    Ok(html::to_markdown(&web::decode_bytes(bytes, None)))
+    html::to_markdown(&web::decode_bytes(bytes, None))
 }
 
 fn existing(db: &Connection, hash: &str) -> Result<Option<Outcome>> {
@@ -203,7 +203,7 @@ fn import_page(db: &mut Connection, vault: &Path, page: &web::Page) -> Result<Ou
     let (title, text) = if page.plain {
         (None, html)
     } else {
-        html::to_markdown(&html)
+        html::to_markdown(&html)?
     };
     if text.contains('\0') {
         return Err(Error::InvalidText);

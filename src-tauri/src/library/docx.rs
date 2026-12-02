@@ -1,6 +1,7 @@
 //! Word documents to Markdown: headings, paragraphs, list items and simple tables.
+use super::notes::{append_markdown, MAX_BYTES};
 use super::office::{walk, Item, Package};
-use super::table::{render, MAX_COLUMNS, MAX_ROWS};
+use super::table::{render_cells, MAX_COLUMNS, MAX_ROWS};
 use super::{Error, Result};
 
 /// Returns the document title (if the file has one) and its Markdown.
@@ -41,7 +42,8 @@ pub(super) fn table(rows: &[Vec<String>], extra: usize) -> Option<String> {
     if rows.iter().flatten().all(|cell| cell.is_empty()) {
         return None;
     }
-    Some(render(rows, extra))
+    // Word tables hold study content such as definitions: cells are not clipped.
+    Some(render_cells(rows, extra, false))
 }
 
 /// Keeps memory bounded while a table is read: cells past the column cap are dropped, rows
@@ -61,12 +63,18 @@ pub(super) fn push_row(rows: &mut Vec<Vec<String>>, extra: &mut usize, row: Vec<
 }
 
 pub(super) fn markdown(xml: &str) -> Result<String> {
-    let (mut out, mut last_list) = (String::new(), false);
+    markdown_within(xml, MAX_BYTES)
+}
+
+fn markdown_within(xml: &str, cap: u64) -> Result<String> {
+    let (mut out, mut last_list, mut too_large) = (String::new(), false, false);
     let mut push = |block: String, list: bool| {
-        if !out.is_empty() {
-            out.push_str(if list && last_list { "\n" } else { "\n\n" });
-        }
-        out.push_str(&block);
+        let gap = match () {
+            _ if out.is_empty() => "",
+            _ if list && last_list => "\n",
+            _ => "\n\n",
+        };
+        too_large |= append_markdown(&mut out, &[gap, &block], cap).is_err();
         last_list = list;
     };
     // A stack, because text boxes nest paragraphs inside a paragraph.
@@ -144,6 +152,9 @@ pub(super) fn markdown(xml: &str) -> Result<String> {
             _ => (),
         },
     })?;
+    if too_large {
+        return Err(Error::TooLarge);
+    }
     Ok(out)
 }
 
@@ -202,6 +213,25 @@ mod tests {
             markdown(&xml).unwrap(),
             "| Term | Def\\|n |\n| --- | --- |\n| x | inner |\n\nafter"
         );
+    }
+
+    #[test]
+    fn long_cells_are_kept_whole() {
+        let long = "слово ".repeat(100);
+        let xml = body(&format!(
+            "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>{long}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+        ));
+        assert!(markdown(&xml).unwrap().contains(long.trim()));
+    }
+
+    #[test]
+    fn the_whole_output_is_bounded_across_many_tables() {
+        let table =
+            "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>cell text</w:t></w:r></w:p></w:tc></w:tr></w:tbl>";
+        let xml = body(&table.repeat(100));
+        let size = markdown(&xml).unwrap().len() as u64;
+        assert_eq!(markdown_within(&xml, size).unwrap().len() as u64, size);
+        assert_eq!(markdown_within(&xml, size - 1), Err(Error::TooLarge));
     }
 
     #[test]

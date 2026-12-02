@@ -136,8 +136,11 @@ pub fn checked_dir(dir: &Path) -> Result<PathBuf, Error> {
         return Err(Error::InvalidPath);
     };
     let real = dir.canonicalize()?;
+    // Only a case-insensitive file system may report a folder in another case.
     let same_name = real.file_name().is_some_and(|n| {
-        n.to_string_lossy().to_lowercase() == name.to_string_lossy().to_lowercase()
+        n == name
+            || (cfg!(any(windows, target_os = "macos"))
+                && n.to_string_lossy().to_lowercase() == name.to_string_lossy().to_lowercase())
     });
     if same_name && real.parent() == Some(parent.canonicalize()?.as_path()) {
         Ok(real)

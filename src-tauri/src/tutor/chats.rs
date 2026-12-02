@@ -285,7 +285,8 @@ fn read_all(notebook_dir: &Path) -> Result<Vec<Entry>> {
     files.sort();
     let mut entries = Vec::new();
     for file in files {
-        if fs::symlink_metadata(&file)?.len() > MAX_FILE_BYTES {
+        let meta = fs::symlink_metadata(&file)?;
+        if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
             continue;
         }
         let Ok(text) = String::from_utf8(fs::read(&file)?) else {

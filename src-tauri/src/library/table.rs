@@ -14,6 +14,11 @@ pub(super) fn push_capped(dst: &mut String, src: &str) {
 /// A Markdown table, the first row as header. `extra` counts rows the reader dropped past
 /// the cap; rows past the cap in `rows` itself are counted too.
 pub(super) fn render(rows: &[Vec<String>], extra: usize) -> String {
+    render_cells(rows, extra, true)
+}
+
+/// Like `render`; without `clip`, cell text is kept whole (the caller's budget limits it).
+pub(super) fn render_cells(rows: &[Vec<String>], extra: usize, clip: bool) -> String {
     let dropped = rows.len().saturating_sub(MAX_ROWS) + extra;
     let shown = &rows[..rows.len().min(MAX_ROWS)];
     let columns = shown
@@ -26,7 +31,7 @@ pub(super) fn render(rows: &[Vec<String>], extra: usize) -> String {
         return String::new();
     }
     let line = |row: &Vec<String>| {
-        let cells = (0..columns).map(|i| cell(row.get(i).map_or("", String::as_str)));
+        let cells = (0..columns).map(|i| cell(row.get(i).map_or("", String::as_str), clip));
         format!("| {} |", cells.collect::<Vec<_>>().join(" | "))
     };
     let mut lines = vec![line(&shown[0]), format!("|{}", " --- |".repeat(columns))];
@@ -38,9 +43,9 @@ pub(super) fn render(rows: &[Vec<String>], extra: usize) -> String {
     out
 }
 
-fn cell(raw: &str) -> String {
+fn cell(raw: &str, clip: bool) -> String {
     let flat = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    let flat = if flat.chars().count() > MAX_CELL_CHARS {
+    let flat = if clip && flat.chars().count() > MAX_CELL_CHARS {
         let cut: String = flat.chars().take(MAX_CELL_CHARS).collect();
         format!("{cut}…")
     } else {

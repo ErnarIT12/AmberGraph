@@ -49,7 +49,7 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
         let Some(xhtml) = package.read(&path)? else {
             continue;
         };
-        let (chapter_title, text) = html::to_markdown(&xhtml);
+        let (chapter_title, text) = html::to_markdown(&xhtml)?;
         if text.is_empty() {
             continue;
         }
