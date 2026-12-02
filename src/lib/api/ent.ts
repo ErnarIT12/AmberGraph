@@ -102,8 +102,11 @@ export type EntMedium = 'native' | 'second';
 
 export type EntRequest =
   | { mode: 'full' }
-  /** `count` items (1 to 60), taking the chosen types in turn. */
-  | { mode: 'practice'; types: EntItemType[]; count: number };
+  /**
+   * `count` items (1 to 60), taking the chosen types in turn, on the official topics with the
+   * ids in `topics` (from the list of the subject and medium, none twice), or on all of them.
+   */
+  | { mode: 'practice'; types: EntItemType[]; count: number; topics?: string[] };
 
 export interface EntEstimate {
   items: number;
@@ -123,6 +126,10 @@ export type EntDropReason =
   | 'maths'
   | 'language'
   | 'disagreed'
+  /** The verifier found it to be about something else than the topic it was written for. */
+  | 'off_topic'
+  /** The verifier refused or answered unreadably: neither passed nor failed. */
+  | 'unchecked'
   | 'unreadable'
   | 'not_written'
   | 'duplicate';
@@ -138,6 +145,7 @@ export interface EntTopicRef {
   title: string;
 }
 
+/** Follows every batch; none arrives once the job is cancelled. */
 export interface EntProgress {
   batch: number;
   batches: number;
@@ -145,7 +153,7 @@ export interface EntProgress {
   accepted: number;
   /** Items dropped in this batch. */
   dropped: EntDropped[];
-  /** Topics found missing so far. */
+  /** Topics found missing so far, as in `EntReport.missing`. */
   missing: EntTopicRef[];
 }
 
@@ -154,6 +162,12 @@ export interface EntReport {
   planned: number;
   accepted: number;
   dropped: EntDropped[];
+  /**
+   * Official topics without any passage in the sources, and topics the model called
+   * unsupported, or only wrote off-topic items for (a check that needs `verify`), when no item
+   * was written for them. Topics no slot reached are not judged yet: absence here promises
+   * nothing.
+   */
   missing: EntTopicRef[];
   cancelled: boolean;
 }
@@ -173,6 +187,9 @@ export interface EntGenerateArgs {
   medium?: EntMedium;
   /** True when left out: every item must then pass blind verification. */
   verify?: boolean;
+  /** `provider` and `model` of the estimate the student agreed to; the whole job uses them. */
+  provider: string;
+  model: string;
   /** Chosen by the caller so the job can be stopped with `entCancel`. */
   requestId: string;
 }
@@ -181,9 +198,16 @@ function call<T>(command: string, args: Record<string, unknown>): Promise<T | nu
   return isTauri() ? invoke<T>(command, args) : Promise.resolve(null);
 }
 
-/** The cost with blind verification (`verify`, true when left out) or without it. */
-export const entEstimate = (notebookId: string, request: EntRequest, verify?: boolean) =>
-  call<EntEstimate>('ent_estimate', { notebookId, request, verify });
+/**
+ * The cost with blind verification (`verify`, true when left out) or without it, on the default
+ * model. `medium` says which topic list the request's `topics` come from.
+ */
+export const entEstimate = (
+  notebookId: string,
+  request: EntRequest,
+  verify?: boolean,
+  medium?: EntMedium,
+) => call<EntEstimate>('ent_estimate', { notebookId, request, verify, medium });
 export const entCancel = (requestId: string) => call<null>('ent_cancel', { requestId });
 export const entListBank = (notebookId: string) =>
   call<EntBankItem[]>('ent_list_bank', { notebookId });

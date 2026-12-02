@@ -2,17 +2,17 @@
 //! cited source changed or left the notebook is listed as stale.
 use super::{
     blueprint::Subject,
-    model::{Content, Item},
+    model::{require, Content, Item},
     store, topics,
 };
-use crate::library::Library;
+use crate::library::{self, Library};
 use crate::mdfile::split_frontmatter;
 use crate::tutor::{notebook, Result};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
-    path::Path,
+    path::{Path, PathBuf},
 };
 use uuid::Uuid;
 
@@ -24,6 +24,8 @@ use uuid::Uuid;
 pub const SIMILAR: f32 = 0.96;
 /// Questions embedded in one model call.
 const EMBED_BATCH: usize = 16;
+/// Signs that change what a formula asks.
+const OPERATORS: &str = "+-*/=<>≤≥^×·÷";
 
 #[derive(Clone, Debug, Serialize)]
 pub struct BankItem {
@@ -33,6 +35,38 @@ pub struct BankItem {
     pub topic_title: Option<String>,
     /// A cited source changed or is no longer in the notebook; the item is not to be used.
     pub stale: bool,
+}
+
+/// Where a job's items belong, as it was when the job was prepared.
+#[derive(Clone)]
+pub struct Target {
+    pub vault: PathBuf,
+    pub notebook: Uuid,
+    pub subject: Subject,
+    /// Vectors of the questions embedded so far, by item id, so that each is embedded once.
+    vectors: HashMap<Uuid, Vec<f32>>,
+}
+
+impl Target {
+    pub fn new(vault: PathBuf, notebook: Uuid, subject: Subject) -> Self {
+        Target {
+            vault,
+            notebook,
+            subject,
+            vectors: HashMap::new(),
+        }
+    }
+
+    /// The notebook, if the job may still save into it: `vault_changed` after another vault
+    /// was chosen, `not_found` once deleted, `invalid_input` once its subject changed.
+    fn entry(&self, lib: &Library) -> Result<notebook::Entry> {
+        if lib.vault_root()? != self.vault {
+            return Err(library::Error::VaultChanged.into());
+        }
+        let entry = notebook::find(&self.vault, self.notebook)?;
+        require(entry.notebook.ent_subject == Some(self.subject))?;
+        Ok(entry)
+    }
 }
 
 /// SHA-256 of a note without its frontmatter, so that renaming a source does not age items.
@@ -105,8 +139,9 @@ fn normal(text: &str) -> String {
         .to_lowercase()
 }
 
-/// The question as asked, followed by its keyed answers: stems such as "Choose the correct
-/// statements" say nothing without them.
+/// The question as asked, with its keyed answers: stems such as "Choose the correct
+/// statements" say nothing without them. A context block's questions come before its text,
+/// which may fill the 512 tokens the model reads.
 fn question(item: &Item) -> String {
     let keyed = |options: &[String], key: &[u8]| {
         let mut keys: Vec<&str> = key
@@ -126,8 +161,11 @@ fn question(item: &Item) -> String {
             stimulus,
             questions,
         } => {
-            let stems: Vec<&str> = questions.iter().map(|q| q.stem.as_str()).collect();
-            format!("{stimulus}\n{}", stems.join("\n"))
+            let asked: Vec<String> = questions
+                .iter()
+                .map(|q| format!("{}\n{}", q.stem, keyed(&q.options, &[q.correct])))
+                .collect();
+            format!("{}\n{stimulus}", asked.join("\n"))
         }
         Content::Matching {
             stem,
@@ -143,93 +181,125 @@ fn question(item: &Item) -> String {
     }
 }
 
-/// The numbers in a question: maths questions that differ only in them read alike to the
-/// model but are different questions.
-fn numbers(text: &str) -> Vec<&str> {
-    text.split(|c: char| !c.is_ascii_digit())
-        .filter(|n| !n.is_empty())
-        .collect()
+/// The numbers, operators and LaTeX commands of a question, in order: maths questions that
+/// differ only in them read alike to the model and to `normal`, but are different questions.
+fn signature(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.replace('−', "-").chars().collect();
+    let cyrillic = |c: Option<&char>| c.is_some_and(|c| ('\u{400}'..='\u{4ff}').contains(c));
+    let (mut out, mut at) = (Vec::new(), 0);
+    while let Some(&c) = chars.get(at) {
+        let run =
+            |from: usize, of: fn(&char) -> bool| chars[from..].iter().take_while(|c| of(c)).count();
+        let length = match c {
+            '\\' => 1 + run(at + 1, char::is_ascii_alphabetic),
+            _ if c.is_ascii_digit() => run(at, char::is_ascii_digit),
+            _ => 1,
+        };
+        // The hyphen of a word such as "Какой-то" is spelling, not a minus.
+        let hyphen = c == '-' && cyrillic(chars[..at].last()) && cyrillic(chars.get(at + 1));
+        if c.is_ascii_digit() || (c == '\\' && length > 1) || (OPERATORS.contains(c) && !hyphen) {
+            out.push(chars[at..at + length].iter().collect());
+        }
+        at += length;
+    }
+    out
 }
 
-/// Which of `new` repeat an item in `old` or an earlier one in `new`: the same words, or, when
-/// `embed` gives vectors, a similarity of `SIMILAR` or more with the same numbers.
-fn repeats(
-    old: &[&Item],
-    new: &[Item],
-    embed: impl FnOnce(&[&str]) -> Option<Vec<Vec<f32>>>,
-) -> Vec<bool> {
+/// For each of `new`, `None` if it repeats an item in `old` or an earlier one in `new` and is
+/// to be left out; otherwise the unverified items it replaces, being verified. Two items repeat
+/// when their signatures are equal and so are their words, or their `vectors` are `SIMILAR`.
+fn judge(old: &[&Item], new: &[Item], vectors: Option<&[&Vec<f32>]>) -> Vec<Option<Vec<Uuid>>> {
     let all: Vec<&Item> = old.iter().copied().chain(new).collect();
     let texts: Vec<String> = all.iter().map(|item| question(item)).collect();
-    let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
-    let vectors = embed(&refs).filter(|v| v.len() == all.len());
     let same = |a: usize, b: usize| {
         all[a].lang == all[b].lang
+            && signature(&texts[a]) == signature(&texts[b])
             && (normal(&texts[a]) == normal(&texts[b])
-                || vectors.as_ref().is_some_and(|v| {
-                    let dot: f32 = v[a].iter().zip(&v[b]).map(|(x, y)| x * y).sum();
-                    dot >= SIMILAR && numbers(&texts[a]) == numbers(&texts[b])
+                || vectors.is_some_and(|v| {
+                    let dot: f32 = v[a].iter().zip(v[b]).map(|(x, y)| x * y).sum();
+                    dot >= SIMILAR
                 }))
     };
     let mut kept: Vec<usize> = (0..old.len()).collect();
     (old.len()..all.len())
         .map(|i| {
-            let repeat = kept.iter().any(|&k| same(k, i));
-            if !repeat {
-                kept.push(i);
+            let matches: Vec<usize> = kept.iter().copied().filter(|&k| same(k, i)).collect();
+            if !matches.is_empty() && (!all[i].verified || matches.iter().any(|&k| all[k].verified))
+            {
+                return None;
             }
-            repeat
+            kept.retain(|k| !matches.contains(k));
+            kept.push(i);
+            Some(matches.iter().map(|&k| all[k].id).collect())
         })
         .collect()
 }
 
-/// Saves the items that repeat nothing in the usable (not stale) bank of their subject, and
-/// returns the ids of the ones left out.
+/// Saves the items that repeat nothing in the usable (not stale) bank of the target's subject,
+/// removing the unverified items that verified ones replace, and returns the ids of the ones
+/// left out. `embed` gives `None` when there is no model.
 pub(super) fn save_with(
     lib: &Library,
-    notebook_id: Uuid,
-    subject: Subject,
+    target: &mut Target,
     items: &[Item],
-    embed: impl FnOnce(&[&str]) -> Option<Vec<Vec<f32>>>,
+    embed: impl FnOnce(&[&str]) -> Result<Option<Vec<Vec<f32>>>>,
 ) -> Result<HashSet<Uuid>> {
-    let vault = lib.vault_root()?;
-    let entry = notebook::find(&vault, notebook_id)?;
+    let entry = target.entry(lib)?;
     let bank = read(lib, &entry.notebook.sources, &entry.dir)?;
     let old: Vec<&Item> = bank
         .iter()
-        .filter(|b| b.subject == subject && !b.stale)
+        .filter(|b| b.subject == target.subject && !b.stale)
         .map(|b| &b.item)
         .collect();
-    let repeat = repeats(&old, items, embed);
-    // Embedding gave the lock back for a while: the notebook may have been renamed since.
-    let dir = notebook::find(&vault, notebook_id)?.dir;
+    let all: Vec<&Item> = old.iter().copied().chain(items).collect();
+    let unknown: Vec<&&Item> = all
+        .iter()
+        .filter(|item| !target.vectors.contains_key(&item.id))
+        .collect();
+    let texts: Vec<String> = unknown.iter().map(|item| question(item)).collect();
+    let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+    if let Some(vectors) = embed(&refs)? {
+        target
+            .vectors
+            .extend(unknown.iter().map(|item| item.id).zip(vectors));
+    }
+    let vectors: Option<Vec<&Vec<f32>>> = all
+        .iter()
+        .map(|item| target.vectors.get(&item.id))
+        .collect();
+    let verdicts = judge(&old, items, vectors.as_deref());
+    // Embedding gave the lock back for a while: the notebook may have changed since.
+    let dir = target.entry(lib)?.dir;
     let mut skipped = HashSet::new();
-    for (item, repeat) in items.iter().zip(repeat) {
-        if repeat {
+    for (item, verdict) in items.iter().zip(verdicts) {
+        let Some(replaced) = verdict else {
             skipped.insert(item.id);
-        } else {
-            store::save_item(&dir, subject, item)?;
+            continue;
+        };
+        // Saved first: a failure between the two steps leaves a repeat, not a loss.
+        store::save_item(&dir, target.subject, item)?;
+        for id in replaced {
+            store::delete_item(&dir, id)?;
         }
     }
     Ok(skipped)
 }
 
-/// `save_with` using the local e5 model when it is downloaded; without it only repeats in the
-/// same words are caught. Call inside `blocking`.
-pub(crate) fn save(
-    lib: &Library,
-    notebook_id: Uuid,
-    subject: Subject,
-    items: &[Item],
-) -> Result<HashSet<Uuid>> {
+/// `save_with` using the local e5 model; while it is not downloaded or cannot run, only repeats
+/// in the same words are caught. Call inside `blocking`.
+pub(crate) fn save(lib: &Library, target: &mut Target, items: &[Item]) -> Result<HashSet<Uuid>> {
     if items.is_empty() {
         return Ok(HashSet::new());
     }
-    save_with(lib, notebook_id, subject, items, |texts| {
+    save_with(lib, target, items, |texts| {
         // The model runs one tensor per call, so a large bank goes through in pieces.
         let mut vectors = Vec::with_capacity(texts.len());
         for piece in texts.chunks(EMBED_BATCH) {
-            vectors.extend(lib.embed_queries(piece)?);
+            match lib.embed_queries(piece)? {
+                Some(found) => vectors.extend(found),
+                None => return Ok(None),
+            }
         }
-        Some(vectors)
+        Ok(Some(vectors))
     })
 }

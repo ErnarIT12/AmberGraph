@@ -1,6 +1,8 @@
 //! Blind verification: a second call answers an item from its cited passages without seeing
-//! the key, and the item's own scoring decides whether the two agree.
+//! the key, and says whether it is about the slot's topic. The item's own scoring decides
+//! whether the answer agrees with the key.
 use super::{
+    blueprint::OPTIONS,
     draft::Passage,
     model::{Content, Item},
     scoring::{score, Answer},
@@ -13,12 +15,22 @@ use serde_json::{json, Value};
 
 pub const SYSTEM: &str = include_str!("prompts/verify.md");
 
+#[derive(Debug, PartialEq)]
+pub struct Verdict {
+    /// Option indexes; `None` where the passages do not settle the question.
+    pub answers: Vec<Option<u8>>,
+    pub on_topic: bool,
+}
+
 pub fn format() -> ResponseFormat {
     ResponseFormat::JsonSchema {
         schema: json!({
             "type": "object",
-            "properties": {"answers": {"type": "array", "items": {"type": "integer"}}},
-            "required": ["answers"],
+            "properties": {
+                "answers": {"type": "array", "items": {"type": "integer"}},
+                "on_topic": {"type": "boolean"}
+            },
+            "required": ["answers", "on_topic"],
             "additionalProperties": false
         }),
     }
@@ -32,9 +44,9 @@ fn options(label: &str, options: &[String]) -> String {
     format!("{label}:\n{}", lines.collect::<String>())
 }
 
-/// The item without its key, explanation or difficulty, with the passages it cites.
-/// `passages` are the ones the draft saw; only the cited ones are sent.
-pub fn message(item: &Item, passages: &[&Passage]) -> String {
+/// The slot's official topic and the item without its key, explanation or difficulty, with the
+/// passages it cites. `passages` are the ones the draft saw; only the cited ones are sent.
+pub fn message(item: &Item, topic: &str, passages: &[&Passage]) -> String {
     let mut out = String::from("<context>\n<passages>\n");
     for cite in &item.cites {
         let found = passages.iter().find(|p| {
@@ -51,7 +63,10 @@ pub fn message(item: &Item, passages: &[&Passage]) -> String {
             }));
         }
     }
-    out.push_str("</passages>\n</context>\n\n<question>\n");
+    out.push_str(&format!(
+        "</passages>\n<topic>{}</topic>\n</context>\n\n<question>\n",
+        safe(topic)
+    ));
     match &item.content {
         Content::Single {
             stem, options: o, ..
@@ -95,15 +110,36 @@ pub fn message(item: &Item, passages: &[&Passage]) -> String {
     out
 }
 
-/// The answers list; an entry that is not an option index (such as -1) stays as `None`.
-pub fn parse(answer: &str) -> Option<Vec<Option<u8>>> {
+/// `-1` or `null` is "not settled"; anything else must be one of the `count` option indexes.
+fn index(value: &Value, count: usize) -> Option<Option<u8>> {
+    if value.is_null() || value.as_i64() == Some(-1) {
+        return Some(None);
+    }
+    let n = u8::try_from(value.as_u64()?).ok()?;
+    (usize::from(n) < count).then_some(Some(n))
+}
+
+/// `None`, an unreadable answer, unless it has `on_topic` and one entry per task of the item
+/// (for a multiple-answer task, a list without repeats), each an index or "not settled".
+pub fn parse(item: &Item, answer: &str) -> Option<Verdict> {
     let value = json_value(answer)?;
+    let on_topic = value["on_topic"].as_bool()?;
+    let (entries, count) = match &item.content {
+        Content::Single { .. } => (Some(1), OPTIONS),
+        Content::Context { questions, .. } => (Some(questions.len()), OPTIONS),
+        Content::Matching { right, .. } => (Some(2), right.len()),
+        Content::Multiple { options, .. } => (None, options.len()),
+    };
     let list = value["answers"].as_array()?;
-    Some(
-        list.iter()
-            .map(|v: &Value| v.as_u64().and_then(|n| u8::try_from(n).ok()))
-            .collect(),
-    )
+    let answers: Vec<Option<u8>> = list
+        .iter()
+        .map(|v| index(v, count))
+        .collect::<Option<_>>()?;
+    let shaped = match entries {
+        Some(n) => answers.len() == n,
+        None => (1..answers.len()).all(|i| !answers[..i].contains(&answers[i])),
+    };
+    shaped.then_some(Verdict { answers, on_topic })
 }
 
 /// Whether every task of the item gets full points for `answers`.

@@ -4,12 +4,12 @@
 
 use super::{
     bank,
+    batch::MAX_FIXES,
     blueprint::Subject,
     draft::Passage,
-    generate::MAX_FIXES,
-    model::Lang,
+    jobs::Cancel,
+    model::{require, Lang},
     plan::{self, Request, Slot},
-    store,
     topics::{self, Medium},
 };
 use crate::ai;
@@ -24,7 +24,9 @@ use uuid::Uuid;
 /// Passages retrieved for a topic.
 pub(super) const PER_TOPIC: usize = 6;
 /// Bytes of a topic title used as a search query (the limit is 2048).
-const QUERY: usize = 500;
+const QUERY: usize = 1500;
+/// Bytes of the notebook's goal, and of its preferences, sent with every drafting call.
+const STUDENT_FIELD: usize = 1200;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct TopicRef {
@@ -49,6 +51,17 @@ pub struct Estimate {
     pub leaves_device: bool,
 }
 
+/// What the student agreed to, apart from the request itself.
+#[derive(Clone)]
+pub struct Terms {
+    pub lang: Lang,
+    pub medium: Medium,
+    /// Whether items must pass blind verification.
+    pub verify: bool,
+    /// The provider and model shown with the estimate; the whole job uses them.
+    pub model: (String, String),
+}
+
 pub(super) struct Planned {
     pub slot: Slot,
     pub title: String,
@@ -57,16 +70,21 @@ pub(super) struct Planned {
 
 /// Everything decided under the lock before the model is asked.
 pub struct Prepared {
-    pub notebook: Uuid,
-    pub subject: Subject,
-    pub(super) lang: Lang,
-    /// Whether items must pass blind verification.
-    pub(super) verify: bool,
+    pub target: bank::Target,
+    pub(super) terms: Terms,
     /// The notebook's goal and preferences, neutralised.
     pub(super) student: String,
     pub(super) requested: usize,
+    /// Empty only if the job was cancelled while the sources were searched.
     pub(super) slots: Vec<Planned>,
     pub(super) missing: Vec<TopicRef>,
+}
+
+/// The provider's name and whether it runs on this device. The ids come over IPC, so they are
+/// held to the engine's own rules (`ai::valid_model`).
+pub fn check_model((provider, model): &(String, String)) -> Result<(&'static str, bool)> {
+    require((1..=200).contains(&model.len()) && model.bytes().all(|b| b.is_ascii_graphic()))?;
+    Ok(ai::provider_summary(provider).ok_or(ai::Error::UnknownProvider)?)
 }
 
 fn entry_for(lib: &Library, id: Uuid) -> Result<(notebook::Entry, Subject, Vec<Uuid>)> {
@@ -85,16 +103,20 @@ pub(crate) fn estimate(
     lib: &Library,
     notebook_id: Uuid,
     request: &Request,
+    medium: Medium,
     verify: bool,
-    (provider, model): (String, String),
+    selection: (String, String),
 ) -> Result<Estimate> {
     let (_, subject, _) = entry_for(lib, notebook_id)?;
     let shapes = plan::shapes(subject, request)?;
-    let (name, local) = ai::provider_summary(&provider).ok_or(ai::Error::UnknownProvider)?;
+    let list = topics::topic_list(subject, medium).ok_or(TutorError::InvalidInput)?;
+    plan::asked_topics(list, request)?;
+    let (name, local) = check_model(&selection)?;
     let items = shapes.len();
     let tasks = shapes.iter().map(|s| usize::from(s.questions)).sum();
     let checks = if verify { items } else { 0 };
     let calls = plan::batches(shapes).len() + checks;
+    let (provider, model) = selection;
     Ok(Estimate {
         items,
         tasks,
@@ -107,16 +129,17 @@ pub(crate) fn estimate(
     })
 }
 
+/// The notebook's goal and preferences, each on one line and bounded, as Studio sends them.
 fn student(nb: &Notebook) -> String {
-    let goal = match nb.goal.trim() {
-        "" => "not set".to_owned(),
-        goal => safe(goal),
+    let field = |text: &str| {
+        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        safe(&line[..line.floor_char_boundary(STUDENT_FIELD)])
     };
-    let mut out = format!("Goal: {goal}\n");
-    for preference in &nb.preferences {
-        out.push_str(&format!("Student preference: {}\n", safe(preference)));
-    }
-    out
+    format!(
+        "<goal>{}</goal>\n<preferences>{}</preferences>\n",
+        field(&nb.goal),
+        field(&nb.preferences.join(" | "))
+    )
 }
 
 /// The best passages of the sources for a topic, each with its source's hash.
@@ -149,30 +172,37 @@ fn passages(
         .collect()
 }
 
-/// Checks the input, searches the sources for every official topic and plans the slots over
-/// those they cover. Call inside `blocking`.
+/// Checks the input, searches the sources for every topic asked about and plans the slots over
+/// those they cover. A cancelled search plans nothing. Call inside `blocking`.
 pub(crate) fn prepare(
     lib: &Library,
     notebook_id: Uuid,
     request: &Request,
-    lang: Lang,
-    medium: Medium,
-    verify: bool,
+    terms: Terms,
+    cancel: &Cancel,
 ) -> Result<Prepared> {
     let (entry, subject, sources) = entry_for(lib, notebook_id)?;
     let shapes = plan::shapes(subject, request)?;
-    let list = topics::topic_list(subject, medium).ok_or(TutorError::InvalidInput)?;
-    let title_lang = match lang {
+    let list = topics::topic_list(subject, terms.medium).ok_or(TutorError::InvalidInput)?;
+    let asked = plan::asked_topics(list, request)?;
+    check_model(&terms.model)?;
+    let title_lang = match terms.lang {
         Lang::Ru => topics::Lang::Ru,
         Lang::Kk => topics::Lang::Kk,
     };
-    // Counted before retrieval gives the lock back, while `entry.dir` is certainly current.
-    let offset = store::list_items(&entry.dir)?.len();
+    // Read before retrieval gives the lock back, while the notebook is certainly current.
+    let target = bank::Target::new(lib.vault_root()?, notebook_id, subject);
+    let student = student(&entry.notebook);
+    let offset = bank::list(lib, notebook_id)?
+        .iter()
+        .filter(|b| b.subject == subject && !b.stale)
+        .count();
     let (mut covered, mut missing) = (Vec::new(), Vec::new());
     let (mut found, mut hashes) = (HashMap::new(), HashMap::new());
-    let mut programme = 0;
-    for topic in list.sections.iter().flat_map(|s| &s.topics) {
-        programme += 1;
+    for &topic in &asked {
+        if cancel.is_cancelled() {
+            break;
+        }
         let title = topic.title(title_lang).unwrap_or(&topic.id);
         let hits = passages(lib, &sources, title, &mut hashes)?;
         if hits.is_empty() {
@@ -186,8 +216,11 @@ pub(crate) fn prepare(
         }
     }
     let requested = shapes.len();
+    let programme = list.sections.iter().map(|s| s.topics.len()).sum();
+    let cancelled = cancel.is_cancelled();
     let slots: Vec<Planned> = plan::plan(shapes, &covered, programme, request, offset)
         .into_iter()
+        .filter(|_| !cancelled)
         .filter_map(|slot| {
             let (title, passages) = found.get(slot.topic.id.as_str())?;
             Some(Planned {
@@ -197,15 +230,13 @@ pub(crate) fn prepare(
             })
         })
         .collect();
-    if slots.is_empty() {
+    if slots.is_empty() && !cancelled {
         return Err(TutorError::NoPassages.into());
     }
     Ok(Prepared {
-        notebook: notebook_id,
-        subject,
-        lang,
-        verify,
-        student: student(&entry.notebook),
+        target,
+        terms,
+        student,
         requested,
         slots,
         missing,

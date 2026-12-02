@@ -288,17 +288,17 @@ impl Library {
         self.with_index(&self.vault()?, |db| index::path(&db, &id.to_string()))
     }
     /// L2-normalised e5 query vectors of `texts`, or `None` while the model is not downloaded
-    /// (never downloads it). The library lock is released while the model runs.
-    pub(crate) fn embed_queries(&self, texts: &[&str]) -> Option<Vec<Vec<f32>>> {
+    /// (never downloads it) or cannot run. The library lock is released while it runs, so the
+    /// vault may have changed (`vault_changed`).
+    pub(crate) fn embed_queries(&self, texts: &[&str]) -> Result<Option<Vec<Vec<f32>>>> {
         use embed::Embedder;
-        let vault = self.vault().ok()?;
+        let vault = self.vault()?;
         self.compute(&vault, || {
             model::shared(&self.models_dir())
                 .ok()?
                 .embed(texts, embed::Kind::Query)
                 .ok()
         })
-        .ok()?
     }
 }
 

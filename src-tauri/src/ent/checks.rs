@@ -1,4 +1,6 @@
-//! Cheap checks on a drafted item, before a model call is spent verifying it.
+//! Cheap checks on a drafted item, before a model call is spent verifying it. Formulas are
+//! checked for their delimiters and braces only: the UI renders every item with KaTeX before
+//! using it, which is the real judge of command names.
 use super::{
     blueprint::Subject,
     model::{Content, Item, Lang},
@@ -10,9 +12,23 @@ const KAZAKH: &str = "әғқңөұүһі";
 /// A shorter correct option (a date, a symbol) appears in stems for honest reasons.
 const MIN_GIVEAWAY: usize = 8;
 
+// The language thresholds come from the passages of `library/rag_eval/` (135 Russian, 131
+// Kazakh). Kazakh-only letters are 0.1% of the Cyrillic letters of the Russian ones, at most
+// 2.3% in a passage and 7.3% in a sentence full of names ("Абай Құнанбайұлы"). They are 16% of
+// the Kazakh ones and at least 7.9% in 128 of 131 passages; the other 3 (137 to 203 letters)
+// are short sentences without any, and no Kazakh sentence of 60 letters or more lacks them.
+/// Above this share of Kazakh-only letters a text is not Russian.
+const RUSSIAN_MAX_PERCENT: usize = 10;
+/// Below this share of Kazakh-only letters a text is not Kazakh.
+const KAZAKH_MIN_PERCENT: usize = 4;
+/// Letters from which a text can be judged at all.
+const MIN_LETTERS: usize = 40;
+/// Cyrillic letters from which the lack of Kazakh-only letters means something.
+const MIN_KAZAKH_JUDGED: usize = 100;
+
 /// Every Markdown field of the item.
 fn texts(item: &Item) -> Vec<&str> {
-    let mut out = vec![item.explanation.as_str()];
+    let mut out = explanations(item);
     match &item.content {
         Content::Single { stem, options, .. } => {
             out.push(stem);
@@ -24,7 +40,7 @@ fn texts(item: &Item) -> Vec<&str> {
         } => {
             out.push(stimulus);
             for q in questions {
-                out.extend([q.stem.as_str(), q.explanation.as_str()]);
+                out.push(&q.stem);
                 out.extend(q.options.iter().map(String::as_str));
             }
         }
@@ -42,11 +58,29 @@ fn texts(item: &Item) -> Vec<&str> {
     out
 }
 
+/// The item's explanation and, in a context block, each question's.
+fn explanations(item: &Item) -> Vec<&str> {
+    let mut out = vec![item.explanation.as_str()];
+    if let Content::Context { questions, .. } = &item.content {
+        out.extend(questions.iter().map(|q| q.explanation.as_str()));
+    }
+    out
+}
+
 fn plain(text: &str) -> String {
     text.split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase()
+}
+
+/// `needle` stands in `text` as whole words, not inside longer ones.
+fn quotes(text: &str, needle: &str) -> bool {
+    text.match_indices(needle).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + needle.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+    })
 }
 
 /// The stem quotes the correct option and none of the wrong ones.
@@ -56,7 +90,7 @@ fn quotes_key<'a>(stem: &str, options: impl IntoIterator<Item = &'a String>, key
     for (i, option) in options.into_iter().enumerate() {
         let option = plain(option);
         let option = option.trim_end_matches('.');
-        if option.chars().count() >= MIN_GIVEAWAY && stem.contains(option) {
+        if option.chars().count() >= MIN_GIVEAWAY && quotes(&stem, option) {
             if key.iter().any(|&k| usize::from(k) == i) {
                 right = true;
             } else {
@@ -86,57 +120,84 @@ fn gives_away(content: &Content) -> bool {
     }
 }
 
-/// `$` delimiters pair up and the braces inside each formula balance.
-fn maths_ok(text: &str) -> bool {
-    let mut chars = text.chars().peekable();
-    let (mut formula, mut depth) = (false, 0i32);
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => {
-                chars.next();
-            }
-            '$' => {
-                // `$$` is one delimiter.
-                chars.next_if_eq(&'$');
-                if formula && depth != 0 {
-                    return false;
-                }
-                formula = !formula;
-            }
-            '{' if formula => depth += 1,
-            '}' if formula => {
-                depth -= 1;
-                if depth < 0 {
-                    return false;
-                }
-            }
-            _ => {}
+/// Where the run of backticks closing a code span of `ticks` backticks ends.
+fn code_end(chars: &[char], from: usize, ticks: usize) -> Option<usize> {
+    let mut at = from;
+    while at < chars.len() {
+        let run = chars[at..].iter().take_while(|&&c| c == '`').count();
+        if run == ticks {
+            return Some(at + run);
         }
+        at += run.max(1);
     }
-    !formula
+    None
 }
 
-/// The explanation is in the item's language. Only the explanation: stems of language
-/// subjects are in the language being tested, and names keep their own spelling.
-fn language_ok(item: &Item) -> bool {
-    let (mut cyrillic, mut kazakh) = (0usize, 0usize);
-    for c in item.explanation.chars().flat_map(char::to_lowercase) {
-        if KAZAKH.contains(c) {
-            kazakh += 1;
+/// The text without its code and formulas. `None` when a formula does not close with the
+/// delimiter that opened it (`$` or `$$`) or its braces do not balance.
+fn prose(text: &str) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let (mut out, mut at) = (String::new(), 0);
+    // The length of the open formula's delimiter, and its brace depth.
+    let (mut formula, mut depth) = (None, 0u32);
+    while let Some(&c) = chars.get(at) {
+        let next = chars.get(at + 1);
+        let mut step = 1;
+        match (c, formula) {
+            ('\\', _) => step = 2,
+            ('`', None) => {
+                let ticks = chars[at..].iter().take_while(|&&c| c == '`').count();
+                step = code_end(&chars, at + ticks, ticks).map_or(ticks, |end| end - at);
+                out.push(' ');
+            }
+            ('$', None) => {
+                step = if next == Some(&'$') { 2 } else { 1 };
+                (formula, depth) = (Some(step), 0);
+            }
+            ('$', Some(length)) => {
+                if depth != 0 || (length == 2 && next != Some(&'$')) {
+                    return None;
+                }
+                (formula, step) = (None, length);
+                out.push(' ');
+            }
+            ('{', Some(_)) => depth += 1,
+            ('}', Some(_)) => depth = depth.checked_sub(1)?,
+            (_, None) => out.push(c),
+            _ => {}
         }
+        at += step;
+    }
+    formula.is_none().then_some(out)
+}
+
+/// Whether the prose of an explanation reads as `lang`. A short one cannot be judged.
+fn reads_as(text: &str, lang: Lang, foreign_language: bool) -> bool {
+    let (mut latin, mut cyrillic, mut kazakh) = (0usize, 0usize, 0usize);
+    for c in text.chars().flat_map(char::to_lowercase) {
         if ('\u{400}'..='\u{4ff}').contains(&c) {
             cyrillic += 1;
+            kazakh += usize::from(KAZAKH.contains(c));
+        } else if c.is_ascii_lowercase() || ('\u{df}'..='\u{24f}').contains(&c) {
+            latin += 1;
         }
     }
-    // Formulas and terms alone are too little to judge.
-    if cyrillic < 20 {
+    if latin + cyrillic < MIN_LETTERS {
         return true;
     }
-    match item.lang {
-        Lang::Kk => kazakh > 0,
-        // A Russian text quotes a Kazakh name now and then.
-        Lang::Ru => kazakh * 20 < cyrillic,
-    }
+    // An explanation of a foreign language quotes it at length; it still needs its own words.
+    let mostly_latin = if foreign_language {
+        cyrillic * 5 < latin + cyrillic
+    } else {
+        latin > cyrillic
+    };
+    !mostly_latin
+        && match lang {
+            Lang::Ru => kazakh * 100 <= cyrillic * RUSSIAN_MAX_PERCENT,
+            Lang::Kk => {
+                cyrillic < MIN_KAZAKH_JUDGED || kazakh * 100 >= cyrillic * KAZAKH_MIN_PERCENT
+            }
+        }
 }
 
 pub fn check(item: &Item, subject: Subject) -> Result<(), Reason> {
@@ -144,10 +205,18 @@ pub fn check(item: &Item, subject: Subject) -> Result<(), Reason> {
     if gives_away(&item.content) {
         return Err(Reason::GivesAway);
     }
-    if !texts(item).into_iter().all(maths_ok) {
+    if texts(item).into_iter().any(|text| prose(text).is_none()) {
         return Err(Reason::Maths);
     }
-    if !language_ok(item) {
+    let foreign = matches!(
+        subject,
+        Subject::ForeignLanguageEnglish
+            | Subject::ForeignLanguageGerman
+            | Subject::ForeignLanguageFrench
+    );
+    let reads = |text| prose(text).is_some_and(|p| reads_as(&p, item.lang, foreign));
+    // Only explanations: stems of language subjects are in the language being tested.
+    if !explanations(item).into_iter().all(reads) {
         return Err(Reason::Language);
     }
     Ok(())

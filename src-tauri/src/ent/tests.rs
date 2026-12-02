@@ -48,11 +48,11 @@ pub(super) fn context(questions: usize) -> Content {
     Content::Context {
         stimulus: "Text".into(),
         questions: (0..questions)
-            .map(|_| ContextQuestion {
+            .map(|i| ContextQuestion {
                 id: Uuid::new_v4(),
                 difficulty: Difficulty::B,
                 explanation: "Because.".into(),
-                stem: "Question".into(),
+                stem: format!("Question {i}"),
                 options: options(),
                 correct: 1,
             })
@@ -104,6 +104,50 @@ fn single_has_four_options_in_every_subject_and_an_in_range_key() {
         assert!(item(single(4, 3)).validate(subject).is_ok());
         assert!(item(single(5, 4)).validate(subject).is_err());
     }
+}
+
+#[test]
+fn texts_are_bounded_and_the_questions_of_a_block_differ() {
+    let long = |max: usize| "я".repeat(max);
+    let stem = |length| {
+        ok(Content::Single {
+            stem: long(length),
+            options: (0..4).map(|i| format!("Option {i}")).collect(),
+            correct: 0,
+        })
+    };
+    assert!(stem(MAX_STEM) && !stem(MAX_STEM + 1));
+    let option = |length| {
+        let mut content = single(4, 0);
+        if let Content::Single { options, .. } = &mut content {
+            options[0] = long(length);
+        }
+        ok(content)
+    };
+    assert!(option(MAX_OPTION) && !option(MAX_OPTION + 1));
+    let block = |change: &dyn Fn(&mut String, &mut Vec<ContextQuestion>)| {
+        let mut content = context(5);
+        if let Content::Context {
+            stimulus,
+            questions,
+        } = &mut content
+        {
+            change(stimulus, questions);
+        }
+        ok(content)
+    };
+    assert!(block(&|text, _| *text = long(MAX_STIMULUS)));
+    assert!(!block(&|text, _| *text = long(MAX_STIMULUS + 1)));
+    assert!(!block(&|_, q| q[1].explanation = long(MAX_EXPLANATION + 1)));
+    assert!(!block(&|_, q| q[1].stem = format!(" {} ", q[0].stem)));
+
+    let mut explained = item(single(4, 0));
+    explained.explanation = long(MAX_EXPLANATION + 1);
+    assert!(explained.validate(profile()).is_err());
+    // A block's own explanation may join those of its questions.
+    let mut joined = item(context(5));
+    joined.explanation = vec![long(MAX_EXPLANATION); 5].join("\n\n");
+    joined.validate(profile()).unwrap();
 }
 
 #[test]

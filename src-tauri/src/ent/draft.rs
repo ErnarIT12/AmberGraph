@@ -14,6 +14,8 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 pub const SYSTEM: &str = include_str!("prompts/draft.md");
+/// Bytes of a rejected try that are sent back with it.
+const PREVIOUS: usize = 4000;
 
 /// A retrieved passage with the hash of the source it was cut from.
 #[derive(Clone)]
@@ -58,29 +60,51 @@ pub fn language(lang: Lang) -> &'static str {
     }
 }
 
-fn kind_name(slot: &Slot) -> String {
-    match slot.shape.kind {
-        ItemType::Single => "single".to_owned(),
-        ItemType::Context => format!("context with {} questions", slot.shape.questions),
-        ItemType::Matching => "matching".to_owned(),
-        ItemType::Multiple => "multiple".to_owned(),
-    }
+/// The slot's type and difficulty; a context block has one difficulty per question.
+fn asked(slot: &Slot) -> String {
+    let levels: Vec<String> = slot.difficulties.iter().map(|d| format!("{d:?}")).collect();
+    let levels = levels.join(" ");
+    let kind = match slot.shape.kind {
+        ItemType::Single => "single",
+        ItemType::Context => {
+            return format!(
+                "context with {} questions, difficulties in question order {levels}",
+                slot.shape.questions
+            )
+        }
+        ItemType::Matching => "matching",
+        ItemType::Multiple => "multiple",
+    };
+    format!("{kind}, difficulty {levels}")
 }
 
 fn why(reason: Reason) -> &'static str {
     match reason {
         Reason::Invalid => "it did not have the required fields and shape",
-        Reason::Citation => "it cited no passage, or one that does not exist",
+        Reason::Citation => "it cited no passage, or one not listed for its slot",
         Reason::GivesAway => "the stem gave the answer away",
         Reason::Maths => "a formula had unbalanced $ or braces",
         Reason::Language => "the explanation was not in the required language",
         Reason::Disagreed => {
             "a second reader, using only the cited passages, answered differently from your key"
         }
+        Reason::OffTopic => "it was not about the slot's topic",
         Reason::Unreadable => "the answer could not be read",
+        Reason::Unchecked => "it could not be verified",
         Reason::NotWritten => "it was missing from the answer",
         Reason::Duplicate => "it repeated an existing item",
     }
+}
+
+/// A rejected try without its slot number and citations, which meant that call's numbering.
+fn previous(written: &Value) -> String {
+    let mut written = written.clone();
+    if let Some(fields) = written.as_object_mut() {
+        fields.remove("slot");
+        fields.remove("cites");
+    }
+    let text = written.to_string();
+    safe(&text[..text.floor_char_boundary(PREVIOUS)])
 }
 
 /// `subject`, `student` (the notebook's tagged fields, already neutralised), the passages,
@@ -113,24 +137,20 @@ pub fn message(
     for (i, order) in orders.iter().enumerate() {
         let numbers: Vec<String> = order.passages.iter().map(|n| format!("[{n}]")).collect();
         out.push_str(&format!(
-            "Slot {}: {}, difficulty {:?}, passages {}. Topic: {}\n",
+            "Slot {}: {}, passages {}. Topic: {}\n",
             i + 1,
-            kind_name(order.slot),
-            order.slot.difficulty,
+            asked(order.slot),
             numbers.join(""),
             order.title
         ));
-        if let Some((reason, previous)) = order.rejected {
+        if let Some((reason, written)) = order.rejected {
             out.push_str(&format!(
                 "The last try for slot {} was rejected: {}. Correct it or write a new item.\n",
                 i + 1,
                 why(*reason)
             ));
-            if let Some(previous) = previous {
-                out.push_str(&format!(
-                    "<question>\n{}\n</question>\n",
-                    safe(&previous.to_string())
-                ));
+            if let Some(written) = written {
+                out.push_str(&format!("<question>\n{}\n</question>\n", previous(written)));
             }
         }
     }
@@ -180,17 +200,21 @@ pub fn parse(answer: &str) -> Option<Answer> {
     Some(Answer { items, unsupported })
 }
 
-/// The cited passages, numbered from 1 within the item.
-fn citations(cites: &Value, passages: &[&Passage]) -> Option<Vec<Citation>> {
-    let mut numbers: Vec<u64> = Vec::new();
+/// The cited passages, numbered from 1 within the item. `allowed` are the numbers, in the
+/// call's list, of the passages the slot may cite.
+fn citations(cites: &Value, passages: &[&Passage], allowed: &[usize]) -> Option<Vec<Citation>> {
+    let mut numbers: Vec<usize> = Vec::new();
     for n in cites.as_array()? {
-        let n = n.as_u64()?;
+        let n = usize::try_from(n.as_u64()?).ok()?;
+        if !allowed.contains(&n) {
+            return None;
+        }
         if !numbers.contains(&n) {
             numbers.push(n);
         }
     }
     let found = numbers.iter().enumerate().map(|(i, &n)| {
-        let passage = passages.get(usize::try_from(n).ok()?.checked_sub(1)?)?;
+        let passage = passages.get(n.checked_sub(1)?)?;
         Some(Citation {
             passage: Source {
                 n: u32::try_from(i + 1).ok()?,
@@ -211,6 +235,7 @@ pub fn assemble(
     lang: Lang,
     slot: &Slot,
     passages: &[&Passage],
+    allowed: &[usize],
 ) -> Result<Item, Reason> {
     const WRITTEN: [&str; 4] = ["slot", "cites", "explanation", "content"];
     let fields = written.as_object().ok_or(Reason::Invalid)?;
@@ -232,10 +257,10 @@ pub fn assemble(
             .as_array_mut()
             .filter(|q| q.len() == usize::from(slot.shape.questions))
             .ok_or(Reason::Invalid)?;
-        for question in questions.iter_mut() {
+        for (question, difficulty) in questions.iter_mut().zip(&slot.difficulties) {
             let question = question.as_object_mut().ok_or(Reason::Invalid)?;
             question.insert("id".into(), json!(Uuid::new_v4()));
-            question.insert("difficulty".into(), json!(slot.difficulty));
+            question.insert("difficulty".into(), json!(difficulty));
         }
         if explanation.trim().is_empty() {
             let each: Vec<&str> = questions
@@ -245,12 +270,12 @@ pub fn assemble(
             explanation = each.join("\n\n");
         }
     }
-    let cites = citations(&written["cites"], passages).ok_or(Reason::Citation)?;
+    let cites = citations(&written["cites"], passages, allowed).ok_or(Reason::Citation)?;
     let item = json!({
         "schema": SCHEMA,
         "id": Uuid::new_v4(),
         "topic": slot.topic.id,
-        "difficulty": slot.difficulty,
+        "difficulty": slot.difficulty(),
         "lang": lang,
         "explanation": explanation,
         "cites": cites,

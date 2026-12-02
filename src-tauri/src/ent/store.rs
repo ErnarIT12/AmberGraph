@@ -127,6 +127,13 @@ pub fn load_item(notebook: &Path, id: Uuid) -> Result<(Subject, Item)> {
     read_item(&folder(notebook, BANK, false)?.join(format!("{id}.md")), id)
 }
 
+/// Removes a bank item, only if its file is a valid Amber item.
+pub fn delete_item(notebook: &Path, id: Uuid) -> Result<()> {
+    let path = folder(notebook, BANK, false)?.join(format!("{id}.md"));
+    read_item(&path, id)?;
+    Ok(fs::remove_file(path)?)
+}
+
 /// Every item in the bank. Files that are not valid Amber items are skipped.
 pub fn list_items(notebook: &Path) -> Result<Vec<(Subject, Item)>> {
     let dir = folder(notebook, BANK, false)?;

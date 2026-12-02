@@ -2,15 +2,16 @@
 use super::{
     bank::{self, BankItem},
     generate::{self, Progress, Report},
+    jobs,
     model::Lang,
     plan::Request,
-    prepare::{self, Estimate},
+    prepare::{self, Estimate, Terms},
     topics::Medium,
 };
 use crate::ai::{self, Engine};
 use crate::library::blocking;
 use crate::tutor::Result;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::{ipc::Channel, State};
 use uuid::Uuid;
 
@@ -20,18 +21,21 @@ pub async fn ent_estimate(
     ai: State<'_, Arc<Engine>>,
     notebook_id: Uuid,
     request: Request,
+    medium: Option<Medium>,
     verify: Option<bool>,
 ) -> Result<Estimate> {
     let selection = ai
         .default_model()
         .map(|d| (d.provider, d.model))
         .ok_or(ai::Error::NoModel)?;
+    let medium = medium.unwrap_or_default();
     let verify = verify.unwrap_or(true);
     blocking(app, move |lib| {
         Ok(prepare::estimate(
             lib,
             notebook_id,
             &request,
+            medium,
             verify,
             selection,
         ))
@@ -40,8 +44,9 @@ pub async fn ent_estimate(
 }
 
 /// Generates items from the notebook's sources into its bank, reporting after every batch.
-/// `verify` (true when absent) asks for blind verification. `ent_cancel(requestId)` stops
-/// the job; items already saved stay.
+/// `provider` and `model` are the ones the student saw in the estimate; the job uses them even
+/// if the default changes. `verify` (true when absent) asks for blind verification.
+/// `ent_cancel(requestId)` stops the job; items already saved stay.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // flat IPC arguments
 pub async fn ent_generate(
@@ -52,36 +57,36 @@ pub async fn ent_generate(
     lang: Lang,
     medium: Option<Medium>,
     verify: Option<bool>,
+    provider: String,
+    model: String,
     request_id: String,
     on_event: Channel<Progress>,
 ) -> Result<Report> {
-    let job = generate::register(notebook_id, &request_id)?;
-    // Fail before searching the sources when there is no model to ask.
-    ai.default_model().ok_or(ai::Error::NoModel)?;
+    let job = jobs::register(notebook_id, &request_id)?;
+    let terms = Terms {
+        lang,
+        medium: medium.unwrap_or_default(),
+        verify: verify.unwrap_or(true),
+        model: (provider, model),
+    };
+    // Fail before searching the sources when the model cannot be asked.
+    prepare::check_model(&terms.model)?;
+    let cancel = job.cancel.clone();
     let prepared = blocking(app.clone(), move |lib| {
-        let medium = medium.unwrap_or_default();
-        let verify = verify.unwrap_or(true);
-        Ok(prepare::prepare(
-            lib,
-            notebook_id,
-            &request,
-            lang,
-            medium,
-            verify,
-        ))
+        Ok(prepare::prepare(lib, notebook_id, &request, terms, &cancel))
     })
     .await??;
-    let subject = prepared.subject;
+    let target = Arc::new(Mutex::new(prepared.target.clone()));
     generate::run(
         ai.inner(),
         &prepared,
         &request_id,
         &job.cancel,
         |items| {
-            let app = app.clone();
+            let (app, target) = (app.clone(), target.clone());
             async move {
                 blocking(app, move |lib| {
-                    Ok(bank::save(lib, notebook_id, subject, &items))
+                    Ok(bank::save(lib, &mut crate::sync::lock(&target), &items))
                 })
                 .await?
             }
@@ -95,7 +100,7 @@ pub async fn ent_generate(
 
 #[tauri::command]
 pub fn ent_cancel(request_id: String) {
-    generate::cancel(&request_id);
+    jobs::cancel(&request_id);
 }
 
 #[tauri::command]
