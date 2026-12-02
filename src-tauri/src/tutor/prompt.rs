@@ -102,9 +102,11 @@ pub fn number(found: impl IntoIterator<Item = Found>) -> Vec<Cited> {
 }
 
 /// Every tag the app puts around data or reads from the model's answer; `student` covers
-/// `<student_answer>` and `<student_message>`.
-const TAGS: [&str; 7] = [
+/// `<student_answer>` and `<student_message>`, and `preference` also covers `<preferences>`.
+const TAGS: [&str; 9] = [
     "context",
+    "goal",
+    "topic",
     "passages",
     "preference",
     "progress",

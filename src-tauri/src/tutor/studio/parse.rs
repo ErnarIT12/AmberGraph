@@ -6,7 +6,7 @@ use super::data::{
 };
 use super::Kind;
 use crate::concepts::prompt::{capped, json_value};
-use crate::tutor::calendar;
+use crate::tutor::{calendar, citations::cited_numbers};
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -33,7 +33,7 @@ pub struct Spec {
     pub last_day: u64,
 }
 
-fn cites(value: &Value, sources: u32) -> Vec<u32> {
+fn cites(value: &Value, sources: u32) -> Option<Vec<u32>> {
     let mut out: Vec<u32> = Vec::new();
     for n in value.as_array().into_iter().flatten() {
         let n = n.as_u64().and_then(|n| u32::try_from(n).ok());
@@ -42,7 +42,7 @@ fn cites(value: &Value, sources: u32) -> Vec<u32> {
         }
     }
     out.truncate(MAX_CITES);
-    out
+    (!out.is_empty()).then_some(out)
 }
 
 fn list<'a>(value: &'a Value, name: &str) -> &'a [Value] {
@@ -62,7 +62,7 @@ fn question(v: &Value, sources: u32) -> Option<Question> {
         answer_index: None,
         answer: None,
         explanation: capped(&v["explanation"], 800).unwrap_or_default(),
-        cites: cites(&v["cites"], sources),
+        cites: cites(&v["cites"], sources)?,
     };
     match v["kind"].as_str()?.trim().to_lowercase().as_str() {
         "mcq" => {
@@ -104,7 +104,7 @@ fn flashcards(value: &Value, spec: &Spec) -> Option<Data> {
             Some(Card {
                 front: capped(&c["front"], 300)?,
                 back: capped(&c["back"], 1000)?,
-                cites: cites(&c["cites"], spec.sources),
+                cites: cites(&c["cites"], spec.sources)?,
             })
         })
         .take(spec.count)
@@ -221,7 +221,7 @@ fn theory(value: &Value, spec: &Spec, topic: &str) -> Option<Data> {
         .take(MAX_THEORY)
         .collect();
     let markdown = keep_real_cites(markdown.trim(), spec.sources);
-    (!markdown.is_empty()).then(|| {
+    (!cited_numbers(&markdown, spec.sources as usize).is_empty()).then(|| {
         Data::Theory(Theory {
             title: capped(&value["title"], 120).unwrap_or_else(|| topic.to_owned()),
             markdown,
