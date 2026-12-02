@@ -98,6 +98,8 @@ pub struct Notebook {
     pub goal: String,
     /// `YYYY-MM-DD`.
     pub exam_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ent_subject: Option<crate::ent::blueprint::Subject>,
     /// Library document ids.
     pub sources: Vec<Uuid>,
     /// Sources (a subset of `sources`) the tutor skips by default.
@@ -121,6 +123,8 @@ pub struct NotebookPatch {
     pub goal: Option<String>,
     #[serde(default, deserialize_with = "present")]
     pub exam_date: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub ent_subject: Option<Option<crate::ent::blueprint::Subject>>,
     pub sources: Option<Vec<Uuid>>,
     pub excluded_sources: Option<Vec<Uuid>>,
     pub preferences: Option<Vec<String>>,
@@ -128,8 +132,8 @@ pub struct NotebookPatch {
 }
 
 /// Tells a missing field (`None`) from an explicit `null` (`Some(None)`).
-fn present<'de, D: Deserializer<'de>>(
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
-) -> std::result::Result<Option<Option<String>>, D::Error> {
-    Option::<String>::deserialize(d).map(Some)
+) -> std::result::Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
 }

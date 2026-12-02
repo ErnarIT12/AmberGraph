@@ -1,6 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { isTauri } from '../tauri';
 import { AI_ERRORS } from './ai';
+import type { EntSubject } from './ent';
 import { isLibraryError } from './errors';
 
 export interface Notebook {
@@ -9,6 +10,7 @@ export interface Notebook {
   goal: string;
   /** `YYYY-MM-DD`, or null when there is no exam. */
   exam_date: string | null;
+  ent_subject?: EntSubject;
   /** Library document ids. */
   sources: string[];
   /** Sources the student switched off for the tutor and Studio; a subset of `sources`. */
@@ -28,6 +30,7 @@ export interface NotebookPatch {
   title?: string;
   goal?: string;
   exam_date?: string | null;
+  ent_subject?: EntSubject | null;
   sources?: string[];
   excluded_sources?: string[];
   preferences?: string[];
