@@ -16,11 +16,11 @@ use std::{collections::HashMap, path::Path};
 use tempfile::TempDir;
 
 /// Lower bounds `[R@1, R@5, R@10, MRR@10]` for FTS, 0.005 under the numbers measured on
-/// 2026-12-01: a regression gate, not a goal. Losing one answer fails it (a question is 0.04).
+/// 2026-12-02: a regression gate, not a goal. Losing one answer fails it (a question is 0.04).
 /// A change that moves the numbers updates these and the doc.
 const FTS_FLOORS: [(Lang, [f64; 4]); 2] = [
-    (Lang::Ru, [0.635, 0.795, 0.795, 0.708]),
-    (Lang::Kk, [0.755, 0.835, 0.875, 0.794]),
+    (Lang::Ru, [0.675, 0.795, 0.795, 0.728]),
+    (Lang::Kk, [0.835, 0.835, 0.875, 0.841]),
 ];
 
 /// `semantic::run` embeds this many chunks at a time.

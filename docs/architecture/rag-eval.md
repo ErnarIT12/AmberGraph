@@ -4,7 +4,7 @@ A repeatable measurement of retrieval quality on ENT-like material, so that retr
 
 ## What is measured
 
-**Gold set.** 49 short passages (25 Russian, 24 Kazakh) on history of Kazakhstan, geography, mathematical literacy and reading literacy, written for this repository. 56 questions, 28 per language: 13 `direct` (reuse the passage's key words), 19 `paraphrase`, 18 `word_form` (same words in other forms or case endings) and 6 `absent` (about 11%, answered by no passage; some are near misses, such as the length of a river that a passage names). Each of the other 50 has exactly one answering passage, in its own language.
+**Gold set.** 49 short passages (25 Russian, 24 Kazakh) on history of Kazakhstan, geography, mathematical literacy and reading literacy, written for this repository. 56 questions, 28 per language: 15 `direct` (reuse the passage's key words), 19 `paraphrase`, 16 `word_form` (same words in other forms or case endings) and 6 `absent` (about 11%, answered by no passage; some are near misses, such as the length of a river that a passage names). Each of the other 50 has exactly one answering passage, in its own language.
 
 Two traps for the per-chunk language detection (`search::analyze`):
 
@@ -57,36 +57,36 @@ AMBER_E5_DIR=/path/to/multilingual-e5-small cargo test --release rag_eval::e5 --
 
 ## Baseline
 
-`main` at `b8f6bb6`, 2026-12-01, Windows 11 on x86-64, e5 revision `614241f6`. The FTS numbers were identical on every run; so were the e5 numbers on this machine (another CPU might differ slightly).
+`main` at `a3f6f0c` (retrieval code unchanged since `b8f6bb6`), 2026-12-02, Windows 11 on x86-64, e5 revision `614241f6`. The FTS numbers were identical on every run; so were the e5 numbers on this machine (another CPU might differ slightly).
 
 | Mode | Questions | n | R@1 | R@5 | R@10 | MRR@10 |
 |---|---|---|---|---|---|---|
-| fts | all | 50 | 0.700 | 0.820 | 0.840 | 0.756 |
-| fts | ru | 25 | 0.640 | 0.800 | 0.800 | 0.713 |
-| fts | kk | 25 | 0.760 | 0.840 | 0.880 | 0.799 |
-| vectors | all | 50 | 0.960 | 0.980 | 1.000 | 0.973 |
+| fts | all | 50 | 0.760 | 0.820 | 0.840 | 0.790 |
+| fts | ru | 25 | 0.680 | 0.800 | 0.800 | 0.733 |
+| fts | kk | 25 | 0.840 | 0.840 | 0.880 | 0.846 |
+| vectors | all | 50 | 0.960 | 1.000 | 1.000 | 0.974 |
 | vectors | ru | 25 | 0.960 | 1.000 | 1.000 | 0.980 |
-| vectors | kk | 25 | 0.960 | 0.960 | 1.000 | 0.965 |
-| hybrid | all | 50 | 0.820 | 0.940 | 0.960 | 0.865 |
-| hybrid | ru | 25 | 0.800 | 0.960 | 0.960 | 0.851 |
-| hybrid | kk | 25 | 0.840 | 0.920 | 0.960 | 0.878 |
+| vectors | kk | 25 | 0.960 | 1.000 | 1.000 | 0.968 |
+| hybrid | all | 50 | 0.820 | 0.960 | 0.980 | 0.870 |
+| hybrid | ru | 25 | 0.800 | 0.960 | 1.000 | 0.858 |
+| hybrid | kk | 25 | 0.840 | 0.960 | 0.960 | 0.881 |
 
 Each cell below is R@1 / R@5 / MRR@10.
 
 | Group | n | fts | vectors | hybrid |
 |---|---|---|---|---|
-| ru direct | 7 | 0.857 / 1.000 / 0.929 | 1.000 / 1.000 / 1.000 | 0.857 / 1.000 / 0.929 |
-| ru paraphrase | 10 | 0.600 / 0.700 / 0.650 | 0.900 / 1.000 / 0.950 | 0.800 / 0.900 / 0.825 |
-| ru word form | 8 | 0.500 / 0.750 / 0.604 | 1.000 / 1.000 / 1.000 | 0.750 / 1.000 / 0.817 |
-| kk direct | 6 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 |
+| ru direct | 8 | 0.875 / 1.000 / 0.938 | 1.000 / 1.000 / 1.000 | 0.875 / 1.000 / 0.938 |
+| ru paraphrase | 10 | 0.600 / 0.700 / 0.650 | 0.900 / 1.000 / 0.950 | 0.800 / 0.900 / 0.842 |
+| ru word form | 7 | 0.571 / 0.714 / 0.619 | 1.000 / 1.000 / 1.000 | 0.714 / 1.000 / 0.790 |
+| kk direct | 7 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 |
 | kk paraphrase | 9 | 0.778 / 0.778 / 0.794 | 1.000 / 1.000 / 1.000 | 0.778 / 0.889 / 0.815 |
-| kk word form | 10 | 0.600 / 0.800 / 0.683 | 0.900 / 0.900 / 0.912 | 0.800 / 0.900 / 0.863 |
-| ru, answer has Kazakh letters | 6 | 0.333 / 0.667 / 0.472 | 1.000 / 1.000 / 1.000 | 0.667 / 1.000 / 0.756 |
-| kk, answer has no Kazakh letters | 4 | 0.500 / 0.500 / 0.500 | 0.750 / 0.750 / 0.781 | 0.500 / 0.500 / 0.531 |
+| kk word form | 9 | 0.778 / 0.778 / 0.778 | 0.889 / 1.000 / 0.911 | 0.778 / 1.000 / 0.856 |
+| ru, answer has Kazakh letters | 6 | 0.500 / 0.667 / 0.556 | 1.000 / 1.000 / 1.000 | 0.667 / 1.000 / 0.756 |
+| kk, answer has no Kazakh letters | 4 | 0.500 / 0.500 / 0.500 | 0.750 / 1.000 / 0.800 | 0.500 / 0.750 / 0.550 |
 
 **Not in sources.** Of the 3 unanswerable questions per language, these got passages anyway: fts 3 Russian and 1 Kazakh; vectors and hybrid all 6. Nothing filters by similarity (#36).
 
-**What a cosine floor would see.** The answering passage scores 0.780 to 0.930 (median 0.849). The best passage for a question with no answer scores 0.770 to 0.809 (median 0.804). The ranges overlap: a floor high enough to silence all six would also drop 9 of the 50 real answers.
+**What a cosine floor would see.** The answering passage scores 0.787 to 0.930 (median 0.852). The best passage for a question with no answer scores 0.770 to 0.813 (median 0.804). The ranges overlap: a floor high enough to silence all six would also drop 9 of the 50 real answers.
 
 ## Where it fails and why
 
@@ -94,35 +94,30 @@ These are all the questions whose answer is not in the top 5. Causes marked "che
 
 ### FTS: 9 misses
 
-1. **A Kazakh letter switches Russian stemming off** (`ru-03`, `ru-24`; not returned). The chunk becomes `kk`, so its words are indexed unstemmed and a query only reaches them by prefix: `законами` misses `законы`, `сайгакам` misses `сайгак`, `воздухом` misses `воздух`. Checked: with the Kazakh names respelled in Russian letters, all 6 questions on these passages rank 1st (`ru-12` was 3rd, `ru-14` 2nd), taking the group from R@1 0.333 to 1.000.
+1. **A Kazakh letter switches Russian stemming off** (`ru-03`, `ru-24`; not returned). The chunk becomes `kk`, so its words are indexed unstemmed and a query only reaches them by prefix: `законами` misses `законы`, `сайгакам` misses `сайгак`, `воздухом` misses `воздух`. Checked: with the Kazakh names respelled in Russian letters, all 6 questions on these passages rank 1st (`ru-12` was 3rd), taking the group from R@1 0.500 to 1.000.
 2. **Kazakh without Kazakh-only letters is read as Russian** (`kk-23`; not returned). As a `kk` chunk, `жайлау` would match `жайлауда` by prefix. As `ru`, both go through the Russian stemmer (`жайла`, `жайлауд`) and never meet. Checked: adding one Kazakh letter to the passage puts it 1st. `kk-24`, on the same passage, does not change: its cause is 4.
-3. **Kazakh case endings** (`kk-09`; not returned). A `kk` chunk matches only when the query word is a prefix of the passage word: `Каспийді` misses `Каспий`, and `көлге` misses `көл`. The same holds for `мемлекетте` and `Мемлекеттің` (`kk-07`, answer 3rd).
-4. **Different words** (`ru-02`, `ru-04`, `ru-08`, `kk-24`: no query word reaches the answer; `kk-05`: only `Қазақстан`, which many passages share, so the answer is 7th). Keyword search cannot bridge synonyms. `kk-24` also has the longer form `Жайлаудағы`, which prefix matching cannot take back to `Жайлауда`. Vectors rank all five 1st.
+3. **Kazakh case endings** (`kk-09`; not returned). A `kk` chunk matches only when the query word is a prefix of the passage word: `Каспийді` misses `Каспий`, and `көлге` misses `көл`. The example that prompted this eval behaves the same (checked on the single word): `мемлекетте` misses `Мемлекеттің`. No question uses it since the review of PR #49 reworded `kk-07`.
+4. **Different words** (`ru-04`, `ru-08`, `kk-24`: no query word reaches the answer; `ru-02`: only `в`, so the answer is 19th; `kk-05`: only `Қазақстан`, which many passages share, so the answer is 7th). Keyword search cannot bridge synonyms. `kk-24` also has the longer form `Жайлаудағы`, which prefix matching cannot take back to `Жайлауда`. Vectors rank all five 1st.
 
-### Vectors: 1 miss
+### Vectors: no misses
 
-`kk-23` is 8th: its passage scores 0.789 and the first (`kk-read-water`) 0.798. The question is four words long and its passage has no Kazakh-only letters; neither was tested as the cause.
+Every answer is in the top 5. The lowest is `kk-23` (5th); no cause was tested.
 
-### Hybrid: 3 misses
+### Hybrid: 2 misses
 
-- `kk-23` (8th): keyword search returns nothing, so hybrid is the vector order.
-- `ru-02`, `kk-24` (13th, outside the tutor's top 10, although vectors alone rank them 1st): cause 5.
+`ru-02` (6th) and `kk-24` (12th, outside the tutor's top 10), although vectors alone rank both 1st: cause 5.
 
-5. **Fusion puts keyword hits above a meaning-only answer.** Hybrid is below vectors alone (R@1 0.820 against 0.960). RRF adds `1/(60 + rank)` per list, and each list has at most 50 places, so a passage on both lists (at least `2/110`) always beats a passage on one (at most `1/61`). An answer that shares no word with the question therefore drops below every keyword hit that is also a vector candidate: with 12 such hits, `ru-02` and `kk-24` land 13th. On all 8 questions where hybrid ranks the answer lower than vectors do (`ru-01`, `ru-02`, `ru-03`, `ru-08`, `ru-24`, `kk-05`, `kk-09`, `kk-24`), every passage above it also matched a query word (checked).
+5. **Fusion puts keyword hits above a meaning-only answer.** Hybrid is below vectors alone (R@1 0.820 against 0.960, R@10 0.980 against 1.000). RRF adds `1/(60 + rank)` per list, and each list has at most 50 places, so a passage on both lists (at least `2/110`) always beats a passage on one (at most `1/61`). An answer that shares no word with the question therefore drops below every keyword hit that is also a vector candidate: with 11 such hits, `kk-24` lands 12th. `ru-02` is on both lists (19th by keywords, 1st by vectors) but five passages with a better combined score still go above it. On all 8 questions where hybrid ranks the answer lower than vectors do (`ru-01`, `ru-02`, `ru-03`, `ru-08`, `ru-24`, `kk-05`, `kk-09`, `kk-24`), every passage above it also matched a query word (checked).
 
-   Many of those hits come from short common words. `за` matches 10 of the 12 passages above `ru-02`'s answer. The Kazakh `не` ("what") matches 11 of the 12 for `kk-24`: it is spelt like the Russian "not", and in `kk` chunks it also matches by prefix, as in `немесе`, or `необычным` in a Russian passage tagged `kk`. Kazakh query words go through the Russian stemmer too: `неге` ("why") becomes `нег`, the stem of `него`, which is the only keyword hit for `kk-09`.
+   Many of those hits come from short common words. `в` matches 23 of the 24 keyword hits for `ru-02` and `за` 10 of them. All 11 hits for `kk-24` come from the Kazakh `не` ("what"): it is spelt like the Russian "not", and in `kk` chunks it also matches by prefix, as in `немесе`, or `необычным` in a Russian passage tagged `kk`. Kazakh query words go through the Russian stemmer too: `неге` ("why") becomes `нег`, the stem of `него`, which is the only keyword hit for `kk-09`.
 
    With 49 passages and 50 places, the vector list holds every passage, so every keyword hit is on both lists. In a larger set fewer hits are also vector candidates, so the effect should be weaker; a notebook of up to 50 chunks behaves like this set, since the tutor searches only its sources. Measure on a larger set before generalising the gap between hybrid and vectors.
 
 ## Kazakh wording for native review
 
-All Kazakh was written for this set without a native review. Least certain:
+All Kazakh was written for this set. An AI review of PR #49 corrected some phrases (applied below); no native speaker has checked any of it. Please check first:
 
-- `kk-07` «Мұхиттан алыс жатқан қай мемлекетте жер ең көп?»: «жер ең көп» for the largest territory.
-- `kk-16` «Тік бұрышты алаңды қоршау үшін…»: «тік бұрышты алаң» for a rectangular plot.
-- `kk-17` «…бір-бірімен түгел амандасса, неше рет қол беріседі?»: «қол берісу» rather than «қол алысу».
-- `kk-19` «Гектардың ішіне неше сотық жер сияды?»: colloquial.
-- `kk-23` «Жайлау ауасы несімен жақсы?»: is «несімен жақсы» natural?
-- `kk-math-probability`: «ойын сүйегі» for a die, and «жұп санның түсуіне қолайлы үш нәтиже».
-- `kk-hist-yasawi` «Құрылысы толық аяқталмағанымен» and `kk-read-water` «…ұсақ тамшыларға айналады, олардан бұлт түзіледі».
-- `kk-read-village`, `kk-read-sport`, `kk-geo-altai` were written to avoid all Kazakh-only letters, which limits word choice and may sound stilted: «Жаз бойы олар жайлауда отырады», «Арман оны тамашалайды», «Жазда олар жарыста сынасады», «самырсын орманы», «сусар». Any fix must keep them free of those letters.
+- `kk-23` «Жайлау ауасы қандай?». The review suggested «Жайлаудың ауасы қандай?». The unmarked form is kept on purpose: «жайлау» is a prefix of the passage's «жайлауда», which is what this question probes, and «жайлаудың» would not match it either way. Is it idiomatic (compare «тау ауасы»)?
+- Taken from the review: `kk-07` «Мұхитқа шығар жолы жоқ қай мемлекеттің жер аумағы ең үлкен?», `kk-16` «Тіктөртбұрышты алаңды қоршау үшін…», `kk-17` «…неше рет қол алысады?», `kk-19` «Бір гектар неше сотыққа тең?», `kk-26` «Дөңгелектің ауданын қалай табады?», and in passages «жеті металдың қоспасынан құйылған Тайқазан», «аталып өтеді», «Әйгерім», «ғылыми-көпшілік».
+- Still doubtful: `kk-math-probability` («ойын сүйегі» for a die, «жұп санның түсуіне қолайлы үш нәтиже»), `kk-read-water` «…ұсақ тамшыларға айналады, олардан бұлт түзіледі», and the species names «самырсын», «сусар» in `kk-geo-altai`.
+- `kk-read-village`, `kk-read-sport` and `kk-geo-altai` avoid all Kazakh-only letters on purpose, which limits word choice: «Арман домбыра сазына тамсанады», «жарыста сайысады», «серуендеп, бой жазады», «саяхатшылар жиналады, … тау мен орманды тамашалайды». Any fix must keep them free of those letters.
