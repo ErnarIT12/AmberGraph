@@ -16,7 +16,7 @@ use crate::tutor::chats::Source;
 use crate::tutor::notebook::{self, vault_of};
 use crate::tutor::prompt::{self, safe, Cited, Found};
 use crate::tutor::{calendar, Error, Notebook, Result, TutorError};
-use std::{collections::HashSet, path::Path, sync::Arc};
+use std::{collections::HashSet, sync::Arc};
 use tauri::State;
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -99,23 +99,11 @@ fn interleave(lists: Vec<Vec<hybrid::Passage>>) -> Vec<hybrid::Passage> {
     out
 }
 
-fn title_of(path: &str) -> String {
-    Path::new(path)
-        .file_stem()
-        .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
-}
-
 /// The goal and three queries made of the sources' titles, for a notebook without a topic.
-fn broad_queries(goal: &str, titles: &[String]) -> Vec<String> {
+fn broad_queries(goal: &str, titles: &[&str]) -> Vec<String> {
     let mut queries = vec![goal.trim().to_owned()];
     for i in 0..3 {
-        let words: Vec<&str> = titles
-            .iter()
-            .skip(i)
-            .step_by(3)
-            .take(10)
-            .map(String::as_str)
-            .collect();
+        let words: Vec<&str> = titles.iter().skip(i).step_by(3).take(10).copied().collect();
         queries.push(words.join(" "));
     }
     queries
@@ -126,7 +114,7 @@ fn broad_queries(goal: &str, titles: &[String]) -> Vec<String> {
 }
 
 /// The start of a source, for when no search finds anything.
-fn opening(lib: &Library, id: Uuid) -> Option<Found> {
+fn opening(lib: &Library, id: Uuid, title: &str) -> Option<Found> {
     let text = lib.note_text(id).ok()?;
     let start = split_frontmatter(&text).map_or(0, |(_, body)| text.len() - body.len());
     let end = start + head(&text[start..], OPENING).len();
@@ -136,7 +124,7 @@ fn opening(lib: &Library, id: Uuid) -> Option<Found> {
     let utf16 = |at: usize| u32::try_from(text[..at].encode_utf16().count()).ok();
     Some(Found {
         document_id: id,
-        title: title_of(&lib.note_path(id).ok()??),
+        title: title.to_owned(),
         text: text[start..end].to_owned(),
         start_utf16: utf16(start)?,
         end_utf16: utf16(end)?,
@@ -163,11 +151,11 @@ fn passages(
             LIMIT,
         )?));
     }
-    let titles: Vec<String> = sources
+    let indexed = lib.document_titles(sources)?;
+    let titles: Vec<&str> = sources
         .iter()
         .take(MAX_TITLES)
-        .filter_map(|id| lib.note_path(*id).ok().flatten())
-        .map(|path| title_of(&path))
+        .filter_map(|id| indexed.get(&id.to_string()).map(String::as_str))
         .collect();
     let mut lists = Vec::new();
     for query in broad_queries(&nb.goal, &titles) {
@@ -177,17 +165,14 @@ fn passages(
     if !cited.is_empty() {
         return Ok(cited);
     }
-    Ok(prompt::number(
-        sources
-            .iter()
-            .take(LIMIT)
-            .filter_map(|id| opening(lib, *id)),
-    ))
+    Ok(prompt::number(sources.iter().take(LIMIT).filter_map(
+        |id| opening(lib, *id, indexed.get(&id.to_string())?),
+    )))
 }
 
 // ---------------------------------------------------------------- the request
 
-fn task(spec: &Spec, topic: Option<&str>) -> String {
+fn task(spec: &Spec) -> String {
     match spec.kind {
         Kind::Quiz => format!("Write {} questions.", spec.count),
         Kind::Flashcards => format!("Write {} cards.", spec.count),
@@ -198,10 +183,7 @@ fn task(spec: &Spec, topic: Option<&str>) -> String {
             calendar::date_of_day(spec.last_day),
             spec.last_day - spec.first_day + 1
         ),
-        Kind::Theory => format!(
-            "Write the theory notes on this topic: {}",
-            safe(topic.unwrap_or_default())
-        ),
+        Kind::Theory => "Write theory notes on the supplied topic.".to_owned(),
     }
 }
 
@@ -213,29 +195,16 @@ fn message(
     spec: &Spec,
     cited: &[Cited],
 ) -> String {
-    let goal = nb.goal.trim();
+    let goal = safe(&one_line(&nb.goal));
+    let preferences = safe(&one_line(&nb.preferences.join(" | ")));
+    let topic = safe(topic.unwrap_or_default());
+    let exam = nb.exam_date.as_deref().unwrap_or("not set");
+    let task = task(spec);
     let mut out = format!(
-        "Today: {today}\nGoal: {}\nExam date: {}\n",
-        if goal.is_empty() {
-            "not set".to_owned()
-        } else {
-            safe(goal)
-        },
-        nb.exam_date.as_deref().unwrap_or("not set")
+        "Today: {today}\nExam date: {exam}\n<goal>{goal}</goal>\n\
+         <preferences>{preferences}</preferences>\n<topic>{topic}</topic>\n\
+         {task}\n\nPassages; cite them as [n].\n<passages>\n"
     );
-    if nb.preferences.is_empty() {
-        out.push_str("Student preferences: none known yet\n");
-    } else {
-        out.push_str("Student preferences:\n");
-        for preference in &nb.preferences {
-            out.push_str(&format!("- {}\n", safe(preference)));
-        }
-    }
-    out.push_str(&format!(
-        "Topic: {}\n{}\n\nPassages; cite them as [n].\n<passages>\n",
-        topic.map_or_else(|| "none, cover the whole notebook".to_owned(), safe),
-        task(spec, topic)
-    ));
     for c in cited {
         out.push_str(&prompt::passage_line(c));
     }

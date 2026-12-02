@@ -27,16 +27,19 @@ fn mcq(prompt: &str) -> Value {
 #[test]
 fn quiz_keeps_valid_questions_up_to_the_count_and_drops_the_rest() {
     let answer = json!({"questions": [
+        {"kind": "short", "prompt": "missing", "answer": "a"},
+        {"kind": "short", "prompt": "empty", "answer": "a", "cites": []},
+        {"kind": "mcq", "prompt": "invalid citation", "options": ["a", "b", "c", "d"], "answer_index": 0, "cites": [0, 4]},
         mcq("one"),
         {"kind": "short", "prompt": "two", "answer": "An answer", "explanation": "E", "cites": [2, 2, 9, 0, "x"]},
-        {"kind": "mcq", "prompt": "three options", "options": ["a", "b", "c"], "answer_index": 0},
-        {"kind": "mcq", "prompt": "index", "options": ["a", "b", "c", "d"], "answer_index": 4},
-        {"kind": "mcq", "prompt": "no index", "options": ["a", "b", "c", "d"]},
-        {"kind": "mcq", "prompt": "same", "options": ["a", "A", "c", "d"], "answer_index": 0},
-        {"kind": "mcq", "prompt": "blank", "options": ["a", " ", "c", "d"], "answer_index": 0},
-        {"kind": "short", "prompt": "no answer"},
-        {"kind": "essay", "prompt": "unknown", "answer": "x"},
-        {"kind": "mcq", "prompt": "  ", "options": ["a", "b", "c", "d"], "answer_index": 0},
+        {"kind": "mcq", "prompt": "three options", "options": ["a", "b", "c"], "answer_index": 0, "cites": [1]},
+        {"kind": "mcq", "prompt": "index", "options": ["a", "b", "c", "d"], "answer_index": 4, "cites": [1]},
+        {"kind": "mcq", "prompt": "no index", "options": ["a", "b", "c", "d"], "cites": [1]},
+        {"kind": "mcq", "prompt": "same", "options": ["a", "A", "c", "d"], "answer_index": 0, "cites": [1]},
+        {"kind": "mcq", "prompt": "blank", "options": ["a", " ", "c", "d"], "answer_index": 0, "cites": [1]},
+        {"kind": "short", "prompt": "no answer", "cites": [1]},
+        {"kind": "essay", "prompt": "unknown", "answer": "x", "cites": [1]},
+        {"kind": "mcq", "prompt": "  ", "options": ["a", "b", "c", "d"], "answer_index": 0, "cites": [1]},
         "junk",
         mcq("four"),
         mcq("five"),
@@ -62,7 +65,7 @@ fn quiz_keeps_valid_questions_up_to_the_count_and_drops_the_rest() {
 fn text_fields_are_capped() {
     let long = "я".repeat(2000);
     let answer = json!({"questions": [
-        {"kind": "mcq", "prompt": long, "options": [long, "b", "c", "d"], "answer_index": 1, "explanation": long},
+        {"kind": "mcq", "prompt": long, "options": [long, "b", "c", "d"], "answer_index": 1, "explanation": long, "cites": [1]},
     ]});
     let Some(Data::Quiz(quiz)) = read(Kind::Quiz, 5, &answer) else {
         panic!("unreadable")
@@ -86,6 +89,10 @@ fn an_answer_with_nothing_valid_is_unreadable() {
             json!({"days": [{"date": "2026-11-27", "focus": "f", "tasks": []}]}),
         ),
         (Kind::Theory, json!({"title": "T"})),
+        (
+            Kind::Theory,
+            json!({"markdown": "Only invalid [4], code `[1]` or math $[2]$."}),
+        ),
         (Kind::Theory, json!({"title": "T", "markdown": "  "})),
     ] {
         assert_eq!(read(kind, 5, &answer), None, "{kind:?} {answer}");
@@ -96,20 +103,27 @@ fn an_answer_with_nothing_valid_is_unreadable() {
 }
 
 #[test]
-fn flashcards_are_capped_and_keep_cards_without_citations() {
+fn flashcards_are_capped_and_drop_cards_without_valid_citations() {
     let cards: Vec<Value> = (0..60)
         .map(|i| json!({"front": format!("front {i}"), "back": "back", "cites": [1, 7]}))
         .collect();
     let mut all = cards;
     all.insert(0, json!({"front": "", "back": "x"}));
     all.insert(1, json!({"front": "No cites", "back": "back"}));
+    all.insert(
+        2,
+        json!({"front": "Invalid cites", "back": "back", "cites": [0, 7]}),
+    );
+    all.insert(
+        3,
+        json!({"front": "Empty cites", "back": "back", "cites": []}),
+    );
     let Some(Data::Cards(cards)) = read(Kind::Flashcards, 50, &json!({"cards": all})) else {
         panic!("unreadable")
     };
     assert_eq!(cards.cards.len(), 50);
-    assert_eq!(cards.cards[0].front, "No cites");
-    assert!(cards.cards[0].cites.is_empty());
-    assert_eq!(cards.cards[1].cites, [1]);
+    assert_eq!(cards.cards[0].front, "front 0");
+    assert_eq!(cards.cards[0].cites, [1]);
 }
 
 fn nodes(node: &MindNode) -> usize {
@@ -205,12 +219,12 @@ fn theory_drops_citations_to_missing_passages_and_is_capped() {
     );
 
     // No title: the topic names the notes.
-    let Some(Data::Theory(theory)) = read(Kind::Theory, 0, &json!({"markdown": "Text"})) else {
+    let Some(Data::Theory(theory)) = read(Kind::Theory, 0, &json!({"markdown": "Text [1]"})) else {
         panic!("unreadable")
     };
     assert_eq!(
         (theory.title.as_str(), theory.markdown.as_str()),
-        ("Topic", "Text")
+        ("Topic", "Text [1]")
     );
 }
 
@@ -222,6 +236,6 @@ fn json_inside_fences_and_chatter_is_found() {
         Some(Data::Cards(c)) if c.cards.len() == 1
     ));
     // A bare list works for lists.
-    let bare = "[{\"front\": \"F\", \"back\": \"B\"}]";
+    let bare = "[{\"front\": \"F\", \"back\": \"B\", \"cites\": [1]}]";
     assert!(parse(bare, &spec(Kind::Flashcards, 5), "").is_some());
 }

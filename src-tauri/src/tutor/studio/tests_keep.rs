@@ -50,27 +50,20 @@ async fn kept_cards_become_concepts_anchored_to_the_passages_they_cite() {
         {"front": "Integral", "back": "The area.", "cites": [1]},
     ]}))
     .await;
-    store::set_progress(&w.vault, w.calc, &item.id, json!({"kept": [2]})).unwrap();
+    store::set_progress(&w.vault, w.calc, &item.id, json!({"kept": [1]})).unwrap();
 
-    let kept = keep(&w.lib, w.calc, &item.id, &[0, 1, 2, 2]).unwrap();
+    let kept = keep(&w.lib, w.calc, &item.id, &[0, 1, 1]).unwrap();
     let titles: Vec<_> = kept.iter().map(|c| c.title.as_str()).collect();
     assert_eq!(titles, ["Derivative", "Integral"]);
     assert_eq!(kept[0].definition, "The slope of the tangent.");
 
     // The first card cites both passages, so the concept is anchored in both notes.
-    let mut notes: Vec<_> = kept[0]
-        .sources
-        .iter()
-        .map(|a| (a.note, a.path.clone()))
-        .collect();
-    notes.sort_by(|a, b| a.1.cmp(&b.1));
-    assert_eq!(
-        notes,
-        [
-            (w.calc_doc, "calculus.md".to_owned()),
-            (w.history_doc, "history.md".to_owned())
-        ]
-    );
+    for id in [w.calc_doc, w.history_doc] {
+        assert!(kept[0]
+            .sources
+            .iter()
+            .any(|a| a.note == id && a.path == format!("Sources/{id}.md")));
+    }
     for anchor in &kept[0].sources {
         let source = item
             .sources
@@ -90,7 +83,7 @@ async fn kept_cards_become_concepts_anchored_to_the_passages_they_cite() {
         .unwrap()
         .progress
         .unwrap();
-    assert_eq!(progress, json!({"kept": [0, 2]}));
+    assert_eq!(progress, json!({"kept": [0, 1]}));
 
     // Keeping again changes nothing.
     keep(&w.lib, w.calc, &item.id, &[0]).unwrap();
@@ -106,11 +99,15 @@ async fn kept_cards_become_concepts_anchored_to_the_passages_they_cite() {
 #[tokio::test]
 async fn titles_are_capped_and_cards_without_usable_passages_are_skipped() {
     let long = "x".repeat(200);
-    let (w, item) = cards_world(json!({"cards": [
+    let (w, mut item) = cards_world(json!({"cards": [
         {"front": long, "back": "Long front.", "cites": [1]},
-        {"front": "Uncited", "back": "No cites."},
     ]}))
     .await;
+    // Older Studio files can contain uncited cards.
+    item.data["cards"].as_array_mut().unwrap().push(json!({
+        "front": "Uncited", "back": "No cites.", "cites": []
+    }));
+    let item = store::create(&w.vault, w.calc, item, "").unwrap();
     let kept = keep(&w.lib, w.calc, &item.id, &[0, 1]).unwrap();
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].title.chars().count(), 120);

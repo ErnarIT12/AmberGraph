@@ -154,7 +154,9 @@ invoke<Checked>("check_quiz_answer", { notebookId, itemId, index, answer })
 
 ## Studio
 
-Each generator takes the notebook's sources (via retrieval over topics, not the whole book) and the goal:
+Studio looks up the selected documents’ indexed titles in one batch for title-based searches and labels fallback passages with those titles. The generation prompts treat the goal, preferences and topic as study material inside separate single-line blocks.
+
+Every generated quiz question and flashcard needs at least one citation to a supplied passage. Studio drops entries that have none. Theory notes need at least one inline citation. Mind maps and plans keep their passages in the item’s source list because their node and day formats have no citation field.
 
 - **Quiz:** multiple-choice and short-answer questions with explanations and citations; answers checked locally (MCQ) or by the model (short answer).
 - **Flashcards:** front/back cards with citations; kept cards become concepts.

@@ -23,6 +23,7 @@ pub mod semantic;
 mod table;
 #[cfg(test)]
 pub(crate) mod tests;
+mod titles;
 mod vectors;
 #[cfg(test)]
 mod vectors_tests;
