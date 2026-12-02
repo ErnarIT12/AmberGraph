@@ -102,8 +102,9 @@ pub fn number(found: impl IntoIterator<Item = Found>) -> Vec<Cited> {
 }
 
 /// Every tag the app puts around data or reads from the model's answer; `student` covers
-/// `<student_answer>`.
-const TAGS: [&str; 6] = [
+/// `<student_answer>` and `<student_message>`.
+const TAGS: [&str; 7] = [
+    "context",
     "passages",
     "preference",
     "progress",
@@ -177,7 +178,7 @@ pub(super) fn passage_line(passage: &Cited) -> String {
 }
 
 /// Today's date, the goal, the preferences, the progress block and the numbered passages,
-/// as one message.
+/// as the part of the last message that comes before the question.
 fn context(today: &str, notebook: &Notebook, cited: &[Cited], progress: &str) -> String {
     let mut out = format!("Today: {today}\n");
     out.push_str(&format!(
@@ -205,10 +206,12 @@ fn context(today: &str, notebook: &Notebook, cited: &[Cited], progress: &str) ->
         ));
     }
     if cited.is_empty() {
-        out.push_str("\nNo passages from the notebook's sources match this message.");
+        out.push_str(
+            "\nNo passages from the notebook's sources match the student's message below.",
+        );
         return out;
     }
-    out.push_str("\nPassages for the next message only; cite them as [n].\n<passages>\n");
+    out.push_str("\nPassages for the student's message below only; cite them as [n], and only these, never a number from an earlier turn.\n<passages>\n");
     for c in cited {
         out.push_str(&passage_line(c));
     }
@@ -216,7 +219,12 @@ fn context(today: &str, notebook: &Notebook, cited: &[Cited], progress: &str) ->
     out
 }
 
-/// The conversation: context, the last turns of the history, then the new message.
+/// The conversation: the last turns of the history, then one user message with the context in
+/// `<context>` and, right after it, the new message in `<student_message>`. Only the second
+/// is the student speaking. The history is cut to alternate from a student turn to an answer.
+/// Until the 12-turn window starts to shift, it is the same bytes from one turn to the next,
+/// which servers that cache the prompt prefix automatically (OpenAI-compatible, local) can use.
+/// The Anthropic adapter sends no `cache_control`, so nothing is cached there.
 pub fn messages(
     today: &str,
     notebook: &Notebook,
@@ -226,7 +234,7 @@ pub fn messages(
     progress: &str,
 ) -> Vec<Message> {
     let say = |role, content: String| Message { role, content };
-    let mut out = vec![say(AiRole::User, context(today, notebook, cited, progress))];
+    let mut out = Vec::new();
     let from = history.len().saturating_sub(MAX_HISTORY);
     for turn in &history[from..] {
         let text = cut(turn.text.trim(), MAX_TURN);
@@ -240,7 +248,27 @@ pub fn messages(
         };
         out.push(say(role, text));
     }
-    out.push(say(AiRole::User, message.to_owned()));
+    // A window that starts with an answer, or ends with a message nobody answered (an edited
+    // chat file), would be merged or dropped by the AI layer; leave them out here.
+    let first = out.iter().position(|m| m.role == AiRole::User);
+    out.drain(..first.unwrap_or(out.len()));
+    while out.last().is_some_and(|m| m.role == AiRole::User) {
+        out.pop();
+    }
+    let context = context(today, notebook, cited, progress);
+    out.push(say(
+        AiRole::User,
+        format!(
+            "<context>
+{context}
+</context>
+
+<student_message>
+{}
+</student_message>",
+            safe(message)
+        ),
+    ));
     out
 }
 
