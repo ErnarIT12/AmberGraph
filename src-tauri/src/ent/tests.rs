@@ -32,6 +32,7 @@ pub(super) fn item(content: Content) -> Item {
         explanation: "Because.".into(),
         cites: vec![cite()],
         content,
+        verified: false,
     }
 }
 
@@ -274,7 +275,9 @@ fn items_serialise_with_a_kind() {
 #[test]
 fn stored_items_may_have_new_fields_but_model_output_may_not() {
     let item = item(context(5));
-    let json = serde_json::to_value(&item).unwrap();
+    let mut json = serde_json::to_value(&item).unwrap();
+    // Model output has no `verified`: only Amber sets it.
+    json.as_object_mut().unwrap().remove("verified");
     assert_eq!(Item::from_model_json(&json.to_string()).unwrap(), item);
     let mut extras = [json.clone(), json.clone(), json.clone(), json];
     extras[0]["extra"] = true.into();

@@ -6,7 +6,7 @@ pub mod chats;
 mod citations;
 pub mod notebook;
 mod progress;
-mod prompt;
+pub(crate) mod prompt;
 pub mod send;
 pub mod studio;
 #[cfg(test)]

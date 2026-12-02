@@ -29,7 +29,7 @@ pub(super) const MAX_PREFERENCES: usize = 20;
 pub(super) const MAX_PREFERENCE: usize = 300;
 
 /// A notebook file as read from disk.
-pub(super) struct Entry {
+pub(crate) struct Entry {
     pub notebook: Notebook,
     /// The whole frontmatter, so keys Amber does not know survive a rewrite.
     header: Mapping,
@@ -192,7 +192,7 @@ pub fn load_all(vault: &Path) -> Result<Vec<Notebook>> {
         .collect())
 }
 
-pub(super) fn find(vault: &Path, id: Uuid) -> Result<Entry> {
+pub(crate) fn find(vault: &Path, id: Uuid) -> Result<Entry> {
     read_all(vault)?
         .into_iter()
         .find(|e| e.notebook.id == id)
@@ -333,7 +333,7 @@ fn apply(nb: &mut Notebook, patch: NotebookPatch) -> Result<()> {
 
 /// The sources a request may search: `chosen` (which must belong to the notebook), or the
 /// notebook's sources without the excluded ones.
-pub(super) fn active_sources(nb: &Notebook, chosen: Option<&[Uuid]>) -> Result<Vec<Uuid>> {
+pub(crate) fn active_sources(nb: &Notebook, chosen: Option<&[Uuid]>) -> Result<Vec<Uuid>> {
     match chosen {
         None => Ok(nb
             .sources

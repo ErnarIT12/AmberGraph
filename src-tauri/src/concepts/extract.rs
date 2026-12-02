@@ -393,7 +393,7 @@ impl Model<'_> {
         self.ask_with_format(message, &mut None, parse).await
     }
 
-    async fn ask_with_format<T>(
+    pub(crate) async fn ask_with_format<T>(
         &self,
         message: String,
         format: &mut Option<ResponseFormat>,

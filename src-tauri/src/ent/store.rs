@@ -127,6 +127,25 @@ pub fn load_item(notebook: &Path, id: Uuid) -> Result<(Subject, Item)> {
     read_item(&folder(notebook, BANK, false)?.join(format!("{id}.md")), id)
 }
 
+/// Every item in the bank. Files that are not valid Amber items are skipped.
+pub fn list_items(notebook: &Path) -> Result<Vec<(Subject, Item)>> {
+    let dir = folder(notebook, BANK, false)?;
+    if !dir.try_exists()? {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        let id = path.file_stem().and_then(|s| s.to_str());
+        if let Some(Ok(id)) = id.map(Uuid::try_parse) {
+            if is_md(&path) {
+                out.extend(read_item(&path, id));
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[derive(Serialize, Deserialize)]
 struct AttemptHeader {
     schema: u8,

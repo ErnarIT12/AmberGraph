@@ -85,7 +85,11 @@ pub fn run() {
             tutor::studio::store::update_studio_progress,
             tutor::studio::generate::studio_generate,
             tutor::studio::keep::keep_flashcards,
-            tutor::studio::keep::check_quiz_answer
+            tutor::studio::keep::check_quiz_answer,
+            ent::commands::ent_estimate,
+            ent::commands::ent_generate,
+            ent::commands::ent_cancel,
+            ent::commands::ent_list_bank
         ])
         .run(tauri::generate_context!())
         .expect("error while running Amber");

@@ -75,6 +75,9 @@ pub struct Item {
     pub explanation: String,
     pub cites: Vec<Citation>,
     pub content: Content,
+    /// Whether a blind second call answered the item with its key. Only Amber sets it.
+    #[serde(default)]
+    pub verified: bool,
 }
 
 pub(super) fn require(valid: bool) -> Result<()> {
@@ -182,13 +185,17 @@ impl Item {
         })
     }
 
-    /// Parses an item a model wrote. Unlike a stored file, it may not carry unknown fields.
+    /// Parses an item a model wrote. Unlike a stored file, it may not carry unknown fields,
+    /// nor `verified`.
     pub fn from_model_json(json: &str) -> Result<Item> {
         let raw: serde_json::Value =
             serde_json::from_str(json).map_err(|_| TutorError::InvalidInput)?;
         let item: Item =
             serde_json::from_value(raw.clone()).map_err(|_| TutorError::InvalidInput)?;
-        let kept = serde_json::to_value(&item).map_err(|_| TutorError::InvalidInput)?;
+        let mut kept = serde_json::to_value(&item).map_err(|_| TutorError::InvalidInput)?;
+        if let Some(fields) = kept.as_object_mut() {
+            fields.remove("verified");
+        }
         require(kept == raw)?;
         Ok(item)
     }
