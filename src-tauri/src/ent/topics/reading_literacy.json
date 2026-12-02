@@ -1,6 +1,7 @@
 {
   "subject": "reading_literacy",
   "source": "https://testcenter.kz/wp-content/uploads/2025/10/15_Грамотность-чтения_рус.pdf",
+  "source_kk": "https://testcenter.kz/wp-content/uploads/2025/10/00_Оқу-сауаттылығы_каз.pdf",
   "edition": "2026",
   "sections": [
     {
@@ -91,7 +92,7 @@
       "topics": [
         {
           "id": "states_geography_economy",
-          "title_ru": "Государства. Географические положение государств. Экономика",
+          "title_ru": "Государства. Географическое положение государств. Экономика",
           "title_kk": "Мемлекеттер. Географиялық орналасуы. Экономикасы",
           "grades": [],
           "share": null

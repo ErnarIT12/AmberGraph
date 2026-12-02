@@ -1,10 +1,11 @@
 //! Official ENT topic lists per subject.
 //!
 //! The JSON files in `topics/` are extracted from the НЦТ 2026 subject specifications
-//! published at testcenter.kz (each file's `source` is its PDF). Headings appear only in
-//! the language the specification prints; nothing is translated or invented. Kazakh and
-//! Russian language and literature also have a `.second.json` list for schools whose
-//! language of instruction is not the subject's language.
+//! published at testcenter.kz (each file's `source` is its PDF; bilingual subjects also
+//! carry `source_kk`, the Kazakh PDF). Headings appear only in the language the
+//! specification prints; nothing is translated or invented. Kazakh and Russian language
+//! and literature also have a `.second.json` list for schools whose language of
+//! instruction is not the subject's language.
 use super::blueprint::Subject;
 use serde::Deserialize;
 use std::sync::OnceLock;
@@ -26,16 +27,20 @@ pub enum Lang {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TopicList {
     pub subject: Subject,
     #[serde(default)]
     pub medium: Medium,
     pub source: String,
+    /// The Kazakh-language specification PDF, when the list is bilingual.
+    pub source_kk: Option<String>,
     pub edition: String,
     pub sections: Vec<Section>,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Section {
     pub title_ru: Option<String>,
     pub title_kk: Option<String>,
@@ -44,6 +49,7 @@ pub struct Section {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Topic {
     pub id: String,
     pub title_ru: Option<String>,
@@ -84,14 +90,16 @@ const FILES: &[&str] = files![
     "world_history",
 ];
 
+/// Parses every list that is valid and skips the rest; tests assert none is skipped.
+fn parse_all(raw: &[&str]) -> Vec<TopicList> {
+    raw.iter()
+        .filter_map(|text| serde_json::from_str(text).ok())
+        .collect()
+}
+
 fn lists() -> &'static [TopicList] {
     static LISTS: OnceLock<Vec<TopicList>> = OnceLock::new();
-    LISTS.get_or_init(|| {
-        FILES
-            .iter()
-            .map(|raw| serde_json::from_str(raw).expect("embedded ENT topic list is valid"))
-            .collect()
-    })
+    LISTS.get_or_init(|| parse_all(FILES))
 }
 
 /// The topic list for `subject`; `Medium::Second` falls back to the native list when the
@@ -102,20 +110,36 @@ pub fn topic_list(subject: Subject, medium: Medium) -> Option<&'static TopicList
             .iter()
             .find(|l| l.subject == subject && l.medium == m)
     };
-    find(medium).or_else(|| find(Medium::Native))
+    match medium {
+        Medium::Native => find(Medium::Native),
+        Medium::Second => find(Medium::Second).or_else(|| find(Medium::Native)),
+    }
 }
 
-/// A title in `lang`, else the other of ru/kk, else English.
+/// A non-blank title in `lang`, falling back through the other languages: English tries
+/// ru then kk; Russian and Kazakh try each other, then English.
 pub fn localized_title<'a>(
     ru: Option<&'a str>,
     kk: Option<&'a str>,
     en: Option<&'a str>,
     lang: Lang,
 ) -> Option<&'a str> {
-    match lang {
-        Lang::En => en.or(ru).or(kk),
-        Lang::Ru => ru.or(kk).or(en),
-        Lang::Kk => kk.or(ru).or(en),
+    let order = match lang {
+        Lang::En => [en, ru, kk],
+        Lang::Ru => [ru, kk, en],
+        Lang::Kk => [kk, ru, en],
+    };
+    order.into_iter().flatten().find(|t| !t.trim().is_empty())
+}
+
+impl Section {
+    pub fn title(&self, lang: Lang) -> Option<&str> {
+        localized_title(
+            self.title_ru.as_deref(),
+            self.title_kk.as_deref(),
+            self.title_en.as_deref(),
+            lang,
+        )
     }
 }
 
@@ -155,53 +179,82 @@ mod tests {
         Subject::RussianLiterature,
     ];
 
-    fn parsed() -> Vec<TopicList> {
+    const SECOND: [Subject; 4] = [
+        Subject::KazakhLanguage,
+        Subject::RussianLanguage,
+        Subject::KazakhLiterature,
+        Subject::RussianLiterature,
+    ];
+
+    /// Strict parse: any invalid embedded file fails the test.
+    fn strict() -> Vec<TopicList> {
         FILES
             .iter()
             .map(|raw| serde_json::from_str(raw).expect("file parses"))
             .collect()
     }
 
+    fn blank(s: &Option<String>) -> bool {
+        s.as_deref().is_none_or(|t| t.trim().is_empty())
+    }
+
     #[test]
-    fn every_subject_has_a_native_list_with_topics() {
+    fn every_embedded_file_parses_and_none_is_skipped() {
+        assert_eq!(strict().len(), FILES.len());
+        assert_eq!(lists().len(), FILES.len());
+    }
+
+    #[test]
+    fn invalid_json_is_skipped_without_panicking() {
+        let typo = r#"{"subject":"biology","typo":1}"#;
+        let parsed = parse_all(&["not json", "{}", typo, FILES[0]]);
+        assert_eq!(parsed.len(), 1);
+    }
+
+    #[test]
+    fn unknown_fields_are_rejected() {
+        let raw =
+            r#"{"subject":"biology","source":"s","edition":"e","sections":[],"sorce_kk":"x"}"#;
+        assert!(serde_json::from_str::<TopicList>(raw).is_err());
+    }
+
+    #[test]
+    fn every_subject_has_a_native_list_of_complete_sections() {
         for subject in ALL {
             let list = topic_list(subject, Medium::Native).expect("native list");
             assert_eq!(list.medium, Medium::Native, "{subject:?}");
-            assert!(
-                list.sections.iter().any(|s| !s.topics.is_empty()),
-                "{subject:?}"
-            );
+            assert!(!list.sections.is_empty(), "{subject:?}");
+            for section in &list.sections {
+                assert!(
+                    section.title(Lang::Ru).is_some(),
+                    "{subject:?}: section title"
+                );
+                assert!(!section.topics.is_empty(), "{subject:?}: empty section");
+            }
         }
     }
 
     #[test]
-    fn second_variants_exist_only_for_language_and_literature() {
-        let mut with_second: Vec<Subject> = parsed()
-            .iter()
-            .filter(|l| l.medium == Medium::Second)
-            .map(|l| l.subject)
-            .collect();
-        let expected = [
-            Subject::KazakhLanguage,
-            Subject::RussianLanguage,
-            Subject::KazakhLiterature,
-            Subject::RussianLiterature,
-        ];
-        with_second.sort_by_key(|s| format!("{s:?}"));
-        let mut want = expected.to_vec();
-        want.sort_by_key(|s| format!("{s:?}"));
-        assert_eq!(with_second, want);
-        for subject in ALL.iter().filter(|s| !expected.contains(s)) {
-            let list = topic_list(*subject, Medium::Second).unwrap();
-            assert_eq!(list.medium, Medium::Native);
+    fn second_lists_exist_only_for_language_and_literature() {
+        for list in strict().iter().filter(|l| l.medium == Medium::Second) {
+            assert!(SECOND.contains(&list.subject), "{:?}", list.subject);
+            assert!(!list.sections.is_empty(), "{:?}", list.subject);
+            assert!(list.sections.iter().all(|s| !s.topics.is_empty()));
         }
-        let second = topic_list(Subject::KazakhLanguage, Medium::Second).unwrap();
-        assert_eq!(second.medium, Medium::Second);
+        for subject in ALL {
+            let list = topic_list(subject, Medium::Second).unwrap();
+            let want = if SECOND.contains(&subject) {
+                Medium::Second
+            } else {
+                Medium::Native
+            };
+            assert_eq!(list.medium, want, "{subject:?}");
+        }
     }
 
     #[test]
     fn files_are_unique_per_subject_and_medium() {
-        let all = parsed();
+        let all = strict();
         for (i, a) in all.iter().enumerate() {
             for b in &all[i + 1..] {
                 assert!(
@@ -215,14 +268,14 @@ mod tests {
 
     #[test]
     fn topic_ids_are_unique_ascii_slugs_with_a_title() {
-        for list in parsed() {
+        for list in strict() {
             let mut seen = std::collections::HashSet::new();
             for topic in list.sections.iter().flat_map(|s| &s.topics) {
                 let slug = !topic.id.is_empty()
                     && topic
                         .id
                         .bytes()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == 95);
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
                 assert!(slug, "{:?}: bad id {:?}", list.subject, topic.id);
                 assert!(
                     seen.insert(topic.id.clone()),
@@ -231,9 +284,7 @@ mod tests {
                     topic.id
                 );
                 assert!(
-                    topic.title_ru.is_some()
-                        || topic.title_kk.is_some()
-                        || topic.title_en.is_some(),
+                    !(blank(&topic.title_ru) && blank(&topic.title_kk) && blank(&topic.title_en)),
                     "{:?}: {} has no title",
                     list.subject,
                     topic.id
@@ -244,33 +295,55 @@ mod tests {
 
     #[test]
     fn sources_point_to_testcenter() {
-        for list in parsed() {
-            assert!(
-                list.source.starts_with("https://testcenter.kz/"),
-                "{:?}",
-                list.subject
-            );
+        for list in strict() {
+            let urls = std::iter::once(&list.source).chain(list.source_kk.iter());
+            for url in urls {
+                assert!(
+                    url.starts_with("https://testcenter.kz/"),
+                    "{:?}",
+                    list.subject
+                );
+            }
             assert!(!list.edition.is_empty());
         }
     }
 
     #[test]
-    fn title_falls_back_across_languages() {
+    fn titles_fall_back_in_every_order() {
+        let (ru, kk, en) = (Some("ru"), Some("kk"), Some("en"));
+        assert_eq!(localized_title(ru, kk, en, Lang::En), Some("en"));
+        assert_eq!(localized_title(ru, kk, None, Lang::En), Some("ru"));
+        assert_eq!(localized_title(None, kk, None, Lang::En), Some("kk"));
+        assert_eq!(localized_title(ru, kk, en, Lang::Ru), Some("ru"));
+        assert_eq!(localized_title(None, kk, en, Lang::Ru), Some("kk"));
+        assert_eq!(localized_title(None, None, en, Lang::Ru), Some("en"));
+        assert_eq!(localized_title(ru, kk, en, Lang::Kk), Some("kk"));
+        assert_eq!(localized_title(ru, None, en, Lang::Kk), Some("ru"));
+        assert_eq!(localized_title(None, None, en, Lang::Kk), Some("en"));
+        assert_eq!(localized_title(None, None, None, Lang::Ru), None);
+    }
+
+    #[test]
+    fn blank_titles_count_as_missing() {
+        let (ru, kk, en) = (Some(""), Some("  \t"), Some("en"));
+        assert_eq!(localized_title(ru, kk, en, Lang::Ru), Some("en"));
+        assert_eq!(localized_title(ru, kk, en, Lang::Kk), Some("en"));
+        assert_eq!(localized_title(ru, kk, Some(" "), Lang::En), None);
         let topic = Topic {
             id: "t".into(),
-            title_ru: None,
+            title_ru: Some(" ".into()),
             title_kk: Some("kk".into()),
-            title_en: Some("en".into()),
+            title_en: None,
             grades: vec![],
             share: None,
         };
         assert_eq!(topic.title(Lang::Ru), Some("kk"));
-        assert_eq!(topic.title(Lang::Kk), Some("kk"));
-        assert_eq!(topic.title(Lang::En), Some("en"));
-        let bare = Topic {
+        let section = Section {
+            title_ru: Some(String::new()),
+            title_kk: Some("kk".into()),
             title_en: None,
-            ..topic
+            topics: vec![],
         };
-        assert_eq!(bare.title(Lang::En), Some("kk"));
+        assert_eq!(section.title(Lang::En), Some("kk"));
     }
 }
