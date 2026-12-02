@@ -244,13 +244,13 @@ fn stamps(notebook: &Path) -> Result<Vec<u64>> {
     }
     let mut out = Vec::<u64>::new();
     for entry in fs::read_dir(dir)? {
-        let path = entry?.path();
-        let stem = path.file_stem().and_then(|s| s.to_str());
-        if let Some(Ok(stamp)) = stem.map(str::parse) {
-            if is_md(&path) {
-                out.push(stamp);
-            }
-        }
+        let name = entry?.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let stamp: Option<u64> = name.split('.').next().and_then(|s| s.parse().ok());
+        // Only the name Amber writes: `050.md` is not attempt 50 a second time.
+        out.extend(stamp.filter(|stamp| name == format!("{stamp}.md")));
     }
     out.sort_unstable_by(|a, b| b.cmp(a));
     Ok(out)
@@ -304,18 +304,27 @@ pub(super) fn save_session(notebook: &Path, session: &Session) -> Result<()> {
 
 fn read_session_file(path: &Path) -> Result<Session> {
     let (head, session): (SessionHeader, Session) = decode(path)?;
-    require(head.schema == SCHEMA)?;
+    require(
+        head.schema == session.schema
+            && head.subject == session.subject
+            && head.mode == session.mode
+            && head.started == session.started,
+    )?;
     session.check()?;
     Ok(session)
 }
 
-/// The open session: `None` without a session file, `Some(Err)` when the file is damaged or
-/// cannot be read.
+/// The open session: `None` without a session file, `Some(Err)` when what is there is not a
+/// valid session. A file that cannot be read (locked, no permission) is an error of its own,
+/// so that the caller can try again.
 pub(super) fn read_session(notebook: &Path) -> Result<Option<Result<Session>>> {
     let path = session_path(notebook, false)?;
     match fs::symlink_metadata(&path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        _ => Ok(Some(read_session_file(&path))),
+        _ => match read_session_file(&path) {
+            Err(e) if e != Error::from(TutorError::InvalidInput) => Err(e),
+            read => Ok(Some(read)),
+        },
     }
 }
 
@@ -329,7 +338,8 @@ pub(super) fn remove_session(notebook: &Path) -> Result<()> {
 
 /// On ordinary notebook deletion, remove only recognized Amber records and empty directories.
 pub(crate) fn delete_records(notebook: &Path) -> Result<()> {
-    if matches!(read_session(notebook)?, Some(Ok(_))) {
+    // One that cannot be read stays, as any other file that cannot be recognised.
+    if read_session_file(&session_path(notebook, false)?).is_ok() {
         remove_session(notebook)?;
     }
     for sub in [BANK, ATTEMPTS] {

@@ -72,7 +72,11 @@ fn drill() -> TestRequest {
 }
 
 fn practice(types: &[&str], count: u32, topics: &[&str]) -> TestRequest {
-    request(json!({"mode": "topic_practice", "types": types, "count": count, "topics": topics}))
+    let mut test = json!({"mode": "topic_practice", "types": types, "count": count});
+    if !topics.is_empty() {
+        test["topics"] = json!(topics);
+    }
+    request(test)
 }
 
 fn run(subject: Subject, request: &TestRequest, bank: &[BankItem]) -> Assembly {
@@ -233,6 +237,102 @@ fn unseen_items_come_first_then_those_seen_longest_ago() {
     assert_eq!(order(3), order(3));
 }
 
+/// A context block whose questions have these difficulties; the item has the middle one.
+fn block(subject: Subject, questions_of: &[Difficulty], topic: usize) -> BankItem {
+    let middle = questions_of[questions_of.len() / 2];
+    let mut made = usable(subject, context(questions_of.len()), topic, middle);
+    if let Content::Context { questions, .. } = &mut made.item.content {
+        for (question, &difficulty) in questions.iter_mut().zip(questions_of) {
+            question.difficulty = difficulty;
+        }
+    }
+    made
+}
+
+#[test]
+fn three_drills_over_three_tests_of_items_repeat_nothing_and_stay_balanced() {
+    use Difficulty::{A, B, C};
+    let s = Subject::Informatics;
+    // 60, 36 and 24 tasks of A, B and C in all; the singles are what can even a drill out.
+    let mut bank: Vec<BankItem> = (0..75)
+        .map(|i| {
+            let difficulty = match i {
+                0..44 => A,
+                44..64 => B,
+                _ => C,
+            };
+            usable(s, single(4, 0), i, difficulty)
+        })
+        .collect();
+    bank.extend((0..3).map(|i| block(s, &[A, A, B, B, C], i)));
+    bank.extend(many(s, || matching([0, 1]), 15));
+    bank.extend(many(s, || multiple(&[0]), 15));
+    for first in 0..20 {
+        let mut seen = HashMap::new();
+        for turn in 1..=3 {
+            let made = assemble(s, &drill(), &bank, &seen, first + turn).unwrap();
+            assert!(made.preview.full);
+            for item in &made.items {
+                let again = seen.insert(item.id, turn);
+                assert!(again.is_none(), "repeated in drill {turn}: {item:?}");
+            }
+            let found = mix(&made.items);
+            let close = found
+                .iter()
+                .zip([20, 12, 8])
+                .all(|(n, w)| n.abs_diff(w) <= 1);
+            assert!(close, "drill {turn}: {found:?}");
+        }
+    }
+}
+
+#[test]
+fn reading_literacy_blocks_reach_the_difficulty_mix() {
+    use Difficulty::{A, B, C};
+    let s = Subject::ReadingLiteracy;
+    // Blocks of one difficulty each.
+    let mut plain = Vec::new();
+    for size in [2, 3, 5] {
+        for difficulty in [A, B, C] {
+            plain.push(usable(s, context(size), plain.len(), difficulty));
+        }
+    }
+    let mixed: Vec<BankItem> = [
+        &[A, A, B, B, C][..],
+        &[A, A, A, A, B],
+        &[B, B, B, C, C],
+        &[A, A, B],
+        &[A, B, C],
+        &[C, C, C],
+        &[A, C],
+        &[A, A],
+        &[B, B],
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, questions)| block(s, questions, i))
+    .collect();
+    for bank in [plain, mixed] {
+        for seed in 0..10 {
+            let made = assemble(s, &drill(), &bank, &HashMap::new(), seed).unwrap();
+            assert_eq!(block_sizes(&made.items), [2, 3, 5]);
+            assert_eq!(mix(&made.items), [5, 3, 2]);
+        }
+    }
+}
+
+#[test]
+fn the_order_within_a_type_does_not_follow_the_difficulty_of_picking() {
+    let s = Subject::MathematicalLiteracy;
+    let bank = many(s, || single(4, 0), 10);
+    let order = |seed| -> Vec<u8> {
+        let made = assemble(s, &drill(), &bank, &HashMap::new(), seed).unwrap();
+        made.items.iter().map(|i| i.difficulty as u8).collect()
+    };
+    let orders: HashSet<Vec<u8>> = (0..10).map(order).collect();
+    assert!(orders.len() > 5, "{orders:?}");
+}
+
 #[test]
 fn stale_unverified_and_foreign_items_are_left_out() {
     let s = Subject::MathematicalLiteracy;
@@ -374,6 +474,10 @@ fn requests_that_do_not_fit_the_subject_are_refused() {
         (
             Subject::Informatics,
             json!({"mode": "topic_practice", "types": ["single"], "count": 1, "topics": [ids[0], ids[0]]}),
+        ),
+        (
+            Subject::Informatics,
+            json!({"mode": "topic_practice", "types": ["single"], "count": 1, "topics": []}),
         ),
         (Subject::Informatics, json!({"mode": "items", "ids": []})),
         (

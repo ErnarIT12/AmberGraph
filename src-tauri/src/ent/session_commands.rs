@@ -62,34 +62,36 @@ fn dir(lib: &Library, notebook_id: Uuid) -> Result<PathBuf> {
     Ok(notebook::find(&lib.vault_root()?, notebook_id)?.dir)
 }
 
-/// When each item was last in a finished attempt.
-fn last_seen(notebook: &Path) -> Result<HashMap<Uuid, u64>> {
+/// When each item was last in a finished attempt, and the seed of the next test: the newest
+/// attempt's stamp, so that a preview shows the test that starts, until one more is finished.
+fn past(notebook: &Path) -> Result<(HashMap<Uuid, u64>, u64)> {
+    let attempts = store::list_attempts(notebook)?;
+    let seed = attempts.first().map_or(0, |(stamp, _)| *stamp);
     let mut seen = HashMap::new();
-    for (_, attempt) in store::list_attempts(notebook)? {
+    for (_, attempt) in attempts {
         for entry in &attempt.items {
             let last = seen.entry(entry.item.id).or_insert(0);
             *last = attempt.finished.max(*last);
         }
     }
-    Ok(seen)
+    Ok((seen, seed))
 }
 
 fn assembled(
     lib: &Library,
     notebook_id: Uuid,
     request: &TestRequest,
-    seed: u64,
 ) -> Result<(PathBuf, Assembly)> {
     let entry = notebook::find(&lib.vault_root()?, notebook_id)?;
     let subject = entry.notebook.ent_subject.ok_or(TutorError::InvalidInput)?;
     let items = bank::list(lib, notebook_id)?;
-    let seen = last_seen(&entry.dir)?;
+    let (seen, seed) = past(&entry.dir)?;
     let assembly = assemble(subject, request, &items, &seen, seed)?;
     Ok((entry.dir, assembly))
 }
 
 pub(super) fn preview(lib: &Library, notebook_id: Uuid, request: &TestRequest) -> Result<Preview> {
-    Ok(assembled(lib, notebook_id, request, 0)?.1.preview)
+    Ok(assembled(lib, notebook_id, request)?.1.preview)
 }
 
 pub(super) fn start(
@@ -105,7 +107,7 @@ pub(super) fn start(
     ) {
         return Err(Refusal::SessionOpen.into());
     }
-    let (dir, assembly) = assembled(lib, notebook_id, request, now)?;
+    let (dir, assembly) = assembled(lib, notebook_id, request)?;
     if assembly.items.is_empty() {
         return Err(Refusal::NoItems.into());
     }

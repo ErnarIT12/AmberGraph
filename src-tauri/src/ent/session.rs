@@ -246,6 +246,10 @@ impl Session {
     /// Whether items and answers fit together, as a file read from the vault must.
     pub fn check(&self) -> Result<()> {
         self.attempt()?.totals()?;
+        for (&task, state) in &self.tasks {
+            self.item_of(task)?;
+            require(!state.answer.as_ref().is_some_and(blank))?;
+        }
         Ok(())
     }
 }

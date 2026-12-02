@@ -2,9 +2,9 @@
 //! practice task carries a `Reveal`, and a paused session carries no items.
 use super::{
     attempt::{tasks, Mode, Pauses},
+    bank::topic_title,
     blueprint::Subject,
     model::{Citation, Content, Item, Lang},
-    results::topic_title,
     scoring::{score, Answer},
     session::Session,
 };

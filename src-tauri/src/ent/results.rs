@@ -1,34 +1,14 @@
 //! What a finished attempt says, computed from its snapshot every time and never stored.
 use super::{
     attempt::{kind, tasks, Attempt, Mode, Pauses, KINDS},
+    bank::topic_title,
     blueprint::Subject,
-    model::{Item, Lang},
     plan::{self, ItemType, Request},
-    topics::{self, Medium},
 };
 use crate::tutor::Result;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use uuid::Uuid;
-
-pub(super) fn title_lang(lang: Lang) -> topics::Lang {
-    match lang {
-        Lang::Ru => topics::Lang::Ru,
-        Lang::Kk => topics::Lang::Kk,
-    }
-}
-
-/// The official title of an item's topic, in the item's language.
-pub(super) fn topic_title(subject: Subject, item: &Item) -> Option<String> {
-    [Medium::Native, Medium::Second]
-        .into_iter()
-        .filter_map(|medium| topics::topic_list(subject, medium))
-        .flat_map(|list| &list.sections)
-        .flat_map(|section| &section.topics)
-        .find(|t| t.id == item.topic)
-        .and_then(|t| t.title(title_lang(item.lang)))
-        .map(str::to_owned)
-}
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct TypePoints {

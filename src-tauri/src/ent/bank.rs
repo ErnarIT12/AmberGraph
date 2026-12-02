@@ -75,18 +75,15 @@ pub fn source_hash(note: &str) -> String {
     format!("{:x}", Sha256::digest(body.replace("\r\n", "\n")))
 }
 
-fn topic_title(subject: Subject, item: &Item) -> Option<String> {
-    let lang = match item.lang {
-        super::model::Lang::Ru => topics::Lang::Ru,
-        super::model::Lang::Kk => topics::Lang::Kk,
-    };
+/// The official title of an item's topic, in the item's language.
+pub(super) fn topic_title(subject: Subject, item: &Item) -> Option<String> {
     [topics::Medium::Native, topics::Medium::Second]
         .into_iter()
         .filter_map(|medium| topics::topic_list(subject, medium))
         .flat_map(|list| &list.sections)
         .flat_map(|section| &section.topics)
         .find(|t| t.id == item.topic)
-        .and_then(|t| t.title(lang))
+        .and_then(|t| t.title(item.lang.into()))
         .map(str::to_owned)
 }
 

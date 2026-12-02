@@ -7,12 +7,12 @@ use super::{
     model::{require, Content, Difficulty, Item, Lang},
     plan::{self, ItemType, Request, MAX_PRACTICE},
     prepare::TopicRef,
-    results::title_lang,
     topics::{self, Medium, Topic},
 };
-use crate::tutor::Result;
+use crate::tutor::{Result, TutorError};
 use serde::{Deserialize, Serialize};
 use std::{
+    cmp::Reverse,
     collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
 };
@@ -37,12 +37,12 @@ pub struct TestRequest {
 pub enum Test {
     /// The subject's blueprint, as far as the bank goes.
     SubjectDrill,
-    /// `count` items of the chosen types in turn, from the chosen topics (all when empty).
+    /// `count` items of the chosen types in turn, from the chosen topics, or from all.
     TopicPractice {
         types: Vec<ItemType>,
         count: u32,
         #[serde(default)]
-        topics: Vec<String>,
+        topics: Option<Vec<String>>,
     },
     /// A practice of these bank items, such as the ones missed before.
     Items { ids: Vec<Uuid> },
@@ -80,7 +80,7 @@ pub struct Preview {
 #[derive(Debug)]
 pub struct Assembly {
     pub mode: Mode,
-    /// In the order of the test: single, context, matching, multiple.
+    /// In the order of the test: single, context, matching, multiple; shuffled within a type.
     pub items: Vec<Item>,
     pub preview: Preview,
 }
@@ -125,9 +125,9 @@ fn shuffled(seed: u64, id: Uuid) -> u64 {
     hasher.finish()
 }
 
-/// Fills the wanted places from `pool`. In a drill the difficulty mix comes first (for a
-/// context block only between equally fresh ones: the single tasks even it out afterwards),
-/// then items never seen, then the ones seen longest ago, then the topics used least here.
+/// Fills the wanted places from `pool`. Items never seen always come first; then, in a drill,
+/// the ones that keep the difficulty mix closest to 50/30/20; then the ones seen longest ago;
+/// then the topics used least here.
 fn pick<'a>(
     pool: &[&'a Item],
     mut wants: Vec<Want>,
@@ -135,12 +135,16 @@ fn pick<'a>(
     seen: &HashMap<Uuid, u64>,
     seed: u64,
 ) -> Vec<&'a Item> {
-    // The scarcest types first, so that the plentiful single tasks can balance the mix.
-    wants.sort_by_key(|w| match w.kind {
-        ItemType::Context => 0,
-        ItemType::Matching => 1,
-        ItemType::Multiple => 2,
-        ItemType::Single => 3,
+    // The scarcest types first and larger blocks before smaller ones, so that the small and
+    // plentiful picks that follow can still even out the mix.
+    wants.sort_by_key(|w| {
+        let scarcity = match w.kind {
+            ItemType::Context => 0,
+            ItemType::Matching => 1,
+            ItemType::Multiple => 2,
+            ItemType::Single => 3,
+        };
+        (scarcity, Reverse(w.tasks))
     });
     let mut taken = HashSet::new();
     let mut used = HashMap::<&str, u32>::new();
@@ -158,16 +162,12 @@ fn pick<'a>(
                     && tasks.iter().all(|(id, _)| !taken.contains(id))
             })
             .min_by_key(|item| {
+                let last = seen.get(&item.id).copied();
                 let fit = if drill { imbalance(mix, item) } else { 0 };
-                let first = if want.kind == ItemType::Context {
-                    0
-                } else {
-                    fit
-                };
                 (
-                    first,
-                    seen.get(&item.id).copied(),
+                    last.is_some(),
                     fit,
+                    last,
                     used.get(item.topic.as_str()).copied(),
                     shuffled(seed, item.id),
                 )
@@ -211,8 +211,9 @@ pub fn assemble(
     seen: &HashMap<Uuid, u64>,
     seed: u64,
 ) -> Result<Assembly> {
-    let list = official(subject, request.medium);
-    let on_list = |id: &str| list.iter().any(|t| t.id == id);
+    let list = topics::topic_list(subject, request.medium).ok_or(TutorError::InvalidInput)?;
+    let programme = official(subject, request.medium);
+    let on_list = |id: &str| programme.iter().any(|t| t.id == id);
     // Some subjects have a second programme, whose topics do not belong in this one; items
     // asked for by id are wanted whichever programme they are from.
     let by_id = matches!(request.test, Test::Items { .. });
@@ -236,7 +237,7 @@ pub fn assemble(
         .collect();
 
     let drill = matches!(request.test, Test::SubjectDrill);
-    let mut scope = list.clone();
+    let mut scope = programme.clone();
     let mut missing_ids = Vec::new();
     let wanted = match &request.test {
         Test::SubjectDrill => wants(subject, &Request::Full)?,
@@ -248,13 +249,13 @@ pub fn assemble(
             let practice = Request::Practice {
                 types: types.clone(),
                 count: *count,
+                topics: topics.clone(),
             };
             let wanted = wants(subject, &practice)?;
-            require(distinct(topics) && topics.iter().all(|t| on_list(t)))?;
+            scope = plan::asked_topics(list, &practice)?;
             pool.retain(|item| types.contains(&kind(item)));
-            if !topics.is_empty() {
-                scope.retain(|t| topics.contains(&t.id));
-                pool.retain(|item| topics.contains(&item.topic));
+            if topics.is_some() {
+                pool.retain(|item| scope.iter().any(|t| t.id == item.topic));
             }
             wanted
         }
@@ -281,13 +282,18 @@ pub fn assemble(
         .filter_map(|t| {
             Some(TopicRef {
                 id: t.id.clone(),
-                title: t.title(title_lang(request.lang))?.to_owned(),
+                title: t.title(request.lang.into())?.to_owned(),
             })
         })
         .collect();
 
     let mut chosen = pick(&pool, wanted.clone(), drill, seen, seed);
-    chosen.sort_by_key(|item| KINDS.iter().position(|&k| k == kind(item)));
+    // The order of picking would show the difficulty pattern. `!seed` keeps this shuffle apart
+    // from the one that broke ties while picking.
+    chosen.sort_by_cached_key(|item| {
+        let place = KINDS.iter().position(|&k| k == kind(item));
+        (place, shuffled(!seed, item.id))
+    });
     let types: Vec<TypeCount> = KINDS
         .into_iter()
         .filter_map(|k| {

@@ -15,7 +15,7 @@ use super::store::{
 use super::tests::{context, item, matching, multiple, single};
 use super::tests_assemble::topic_ids;
 use super::view::SessionView;
-use crate::library::tests::indexed_vault;
+use crate::library::{tests::indexed_vault, Library};
 use crate::tutor::notebook::{self, create, update};
 use crate::tutor::{Error, NotebookPatch, TutorError};
 use serde_json::json;
@@ -376,6 +376,102 @@ fn a_damaged_session_file_is_reported_and_can_be_discarded() {
 }
 
 #[test]
+fn a_session_file_that_does_not_add_up_is_damaged() {
+    let (_tmp, dir) = dir();
+    let items = drill(&dir);
+    let good = fs::read_to_string(session_file(&dir)).unwrap();
+    let with = |task: Uuid, state: &str| {
+        good.replace(
+            "\"tasks\": {}",
+            &format!("\"tasks\": {{\"{task}\": {state}}}"),
+        )
+    };
+    let read = |text: &str| {
+        fs::write(session_file(&dir), text).unwrap();
+        act(&dir, Action::Get, T).unwrap()
+    };
+    // An entry that holds no answer is fine.
+    let noted = with(items[0].id, r#"{"flagged": true}"#);
+    assert!(view(read(&noted)).items[0].tasks[0].flagged);
+    let blank = |kind: &str, selected: &str| {
+        format!(r#"{{"answer": {{"kind": "{kind}", "selected": {selected}}}}}"#)
+    };
+    for bad in [
+        with(Uuid::new_v4(), r#"{"flagged": true}"#),
+        with(items[0].id, &blank("single", "null")),
+        with(items[2].id, &blank("matching", "[null, null]")),
+        with(items[3].id, &blank("multiple", "[]")),
+        good.replace("subject: informatics", "subject: physics"),
+        good.replace("mode: subject_drill", "mode: topic_practice"),
+        good.replace(&format!("started: {T}"), "started: 1"),
+        format!("{good}{}", " ".repeat(33 * 1024 * 1024)),
+    ] {
+        assert_ne!(bad, good);
+        assert!(matches!(read(&bad), State::Damaged));
+    }
+    remove_session(&dir).unwrap();
+    assert!(!session_file(&dir).exists());
+}
+
+/// Keeps `path` from being read until the returned closure runs; deleting it stays possible.
+#[cfg(windows)]
+fn make_unreadable(path: &Path) -> impl FnOnce() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SHARE_DELETE_ONLY: u32 = 4;
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(SHARE_DELETE_ONLY)
+        .open(path)
+        .unwrap();
+    move || drop(held)
+}
+
+#[cfg(unix)]
+fn make_unreadable(path: &Path) -> impl FnOnce() {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+    let path = path.to_owned();
+    // The file may be gone by now.
+    move || drop(fs::set_permissions(path, fs::Permissions::from_mode(0o600)))
+}
+
+#[test]
+fn a_session_that_cannot_be_read_is_an_error_not_damage() {
+    let (_tmp, dir) = dir();
+    drill(&dir);
+    let release = make_unreadable(&session_file(&dir));
+    if fs::read(session_file(&dir)).is_ok() {
+        return; // An administrator may read anything.
+    }
+    for action in [Action::Get, Action::Submit] {
+        let error = act(&dir, action, T).unwrap_err();
+        assert!(matches!(error, Error::Library(_)), "{error:?}");
+    }
+    release();
+    view(act(&dir, Action::Get, T).unwrap());
+
+    let release = make_unreadable(&session_file(&dir));
+    remove_session(&dir).unwrap();
+    release();
+    assert!(matches!(act(&dir, Action::Get, T).unwrap(), State::None));
+}
+
+#[test]
+fn a_clock_going_backwards_during_a_pause_keeps_the_time_left_and_the_total() {
+    let (_tmp, dir) = dir();
+    drill(&dir);
+    act(&dir, Action::Pause, T + 5 * MINUTE).unwrap();
+    let back = T - 60 * MINUTE;
+    let seen = get(&dir, back);
+    assert!(seen.paused);
+    assert_eq!(seen.remaining_ms, Some(11 * MINUTE));
+    assert_eq!(seen.pauses.total_ms, 0);
+    let resumed = view(act(&dir, Action::Resume, back + 10 * MINUTE).unwrap());
+    assert_eq!(resumed.pauses.total_ms, 10 * MINUTE);
+    assert_eq!(resumed.deadline, Some(back + 21 * MINUTE));
+}
+
+#[test]
 fn the_session_is_not_written_through_a_link() {
     let (tmp, dir) = dir();
     let elsewhere = tmp.path().join("elsewhere");
@@ -441,6 +537,18 @@ fn an_attempt_file_must_be_named_after_its_start() {
         .unwrap();
         assert_eq!(load_attempt(&dir, stamp).is_ok(), ok, "{stamp}");
     }
+}
+
+#[test]
+fn only_the_name_amber_writes_makes_an_attempt() {
+    let (_tmp, dir) = dir();
+    submitted(&dir, Mode::SubjectDrill, 50);
+    let attempts = dir.join("ent/attempts");
+    for name in ["050.md", "+50.md", "50.copy.md"] {
+        fs::copy(attempts.join("50.md"), attempts.join(name)).unwrap();
+    }
+    let stamps: Vec<u64> = history(&dir).unwrap().iter().map(|s| s.attempt).collect();
+    assert_eq!(stamps, [50]);
 }
 
 #[test]
@@ -526,6 +634,68 @@ fn history_lists_the_newest_attempt_first() {
     );
 }
 
+/// Saves verified bank items that cite the note `document`, and returns their ids.
+fn bank_of(
+    lib: &Library,
+    dir: &Path,
+    document: Uuid,
+    subject: Subject,
+    contents: Vec<Content>,
+) -> Vec<Uuid> {
+    let hash = source_hash(&lib.note_text(document).unwrap());
+    contents
+        .into_iter()
+        .map(|content| {
+            let mut item = item(content);
+            item.verified = true;
+            item.topic = topic_ids(subject)[0].clone();
+            item.cites[0].passage.document_id = document;
+            item.cites[0].source_sha256 = hash.clone();
+            save_item(dir, subject, &item).unwrap();
+            item.id
+        })
+        .collect()
+}
+
+#[test]
+fn the_test_that_starts_is_the_one_previewed() {
+    let (_tmp, lib, docs) = indexed_vault(&[("text.md", "# Text\n\nA passage to read.\n")]);
+    let vault = lib.vault_root().unwrap();
+    let nb = create(&vault, "Reading").unwrap();
+    let subject = Subject::ReadingLiteracy;
+    let patch = NotebookPatch {
+        sources: Some(vec![docs[0].1]),
+        ent_subject: Some(Some(subject)),
+        ..Default::default()
+    };
+    update(&vault, nb.id, patch).unwrap();
+    let dir = notebook::find(&vault, nb.id).unwrap().dir;
+    let blocks = [2, 3, 5, 2, 3, 5, 2, 3, 5].map(context).to_vec();
+    bank_of(&lib, &dir, docs[0].1, subject, blocks);
+    let request: TestRequest = serde_json::from_value(json!({
+        "lang": "ru",
+        "timed": true,
+        "test": {"mode": "topic_practice", "types": ["context"], "count": 1}
+    }))
+    .unwrap();
+    let ids = |view: &SessionView| view.items.iter().map(|i| i.id).collect::<Vec<_>>();
+    let (mut now, mut last) = (T, Vec::new());
+    for _ in 0..4 {
+        let shown = preview(&lib, nb.id, &request).unwrap();
+        let first = view(start(&lib, nb.id, &request, now).unwrap());
+        assert_eq!((shown.tasks, shown.limit_ms), (first.tasks, first.limit_ms));
+        // Finished: the next test differs.
+        assert_ne!(ids(&first), last);
+        last = ids(&first);
+        // Discarded: the same test again.
+        remove_session(&dir).unwrap();
+        let second = view(start(&lib, nb.id, &request, now + 1234).unwrap());
+        assert_eq!(ids(&second), ids(&first));
+        act(&dir, Action::Submit, now + 2000).unwrap();
+        now += 100 * MINUTE;
+    }
+}
+
 #[test]
 fn starting_takes_usable_bank_items_and_one_session_at_a_time() {
     let note = "# Numbers\n\nThe binary system uses two digits.\n";
@@ -553,18 +723,8 @@ fn starting_takes_usable_bank_items_and_one_session_at_a_time() {
     assert_eq!(refused(Refusal::NoItems.into()), "no_items");
 
     let dir = notebook::find(&vault, nb.id).unwrap().dir;
-    let hash = source_hash(&lib.note_text(docs[0].1).unwrap());
-    let saved: Vec<Uuid> = (0..2)
-        .map(|_| {
-            let mut item = item(single(4, 0));
-            item.verified = true;
-            item.topic = topic_ids(Subject::Informatics)[0].clone();
-            item.cites[0].passage.document_id = docs[0].1;
-            item.cites[0].source_sha256 = hash.clone();
-            save_item(&dir, Subject::Informatics, &item).unwrap();
-            item.id
-        })
-        .collect();
+    let contents = vec![single(4, 0), single(4, 0)];
+    let saved = bank_of(&lib, &dir, docs[0].1, Subject::Informatics, contents);
     assert_eq!(preview(&lib, nb.id, &request).unwrap().items, 2);
     assert!(!session_file(&dir).exists());
 

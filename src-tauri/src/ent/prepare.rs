@@ -186,10 +186,7 @@ pub(crate) fn prepare(
     let list = topics::topic_list(subject, terms.medium).ok_or(TutorError::InvalidInput)?;
     let asked = plan::asked_topics(list, request)?;
     check_model(&terms.model)?;
-    let title_lang = match terms.lang {
-        Lang::Ru => topics::Lang::Ru,
-        Lang::Kk => topics::Lang::Kk,
-    };
+    let title_lang = topics::Lang::from(terms.lang);
     // Read before retrieval gives the lock back, while the notebook is certainly current.
     let target = bank::Target::new(lib.vault_root()?, notebook_id, subject);
     let student = student(&entry.notebook);
