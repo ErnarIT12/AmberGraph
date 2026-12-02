@@ -1,6 +1,6 @@
 use super::embed::{Embedder, Fake, Kind};
 use super::tests::{setup, write};
-use super::vectors::{counts, missing, nearest, store};
+use super::vectors::{any, counts, missing, store, Snapshot};
 use super::*;
 use rusqlite::Connection;
 use tempfile::TempDir;
@@ -68,10 +68,11 @@ fn nearest_ranks_by_cosine_and_respects_documents() {
         db.query_row("SELECT text FROM chunks WHERE id=?", [id], |r| r.get(0))
             .unwrap()
     };
-    let all: Vec<_> = nearest(&db, &q, None, 3)
+    let all: Vec<_> = Snapshot::read(&db, q.len(), None)
         .unwrap()
+        .nearest(&q, 3)
         .into_iter()
-        .map(text_of)
+        .map(|n| text_of(n.id))
         .collect();
     assert_eq!(all, ["red apple pie", "apple pie", "quantum field"]);
     let doc: String = db
@@ -81,15 +82,61 @@ fn nearest_ranks_by_cosine_and_respects_documents() {
             |r| r.get(0),
         )
         .unwrap();
-    let only = nearest(&db, &q, Some(&[doc]), 3).unwrap();
+    let snapshot = Snapshot::read(&db, q.len(), Some(&[doc])).unwrap();
+    let only = snapshot.nearest(&q, 3);
     assert_eq!(
-        only.into_iter().map(text_of).collect::<Vec<_>>(),
+        only.into_iter().map(|n| text_of(n.id)).collect::<Vec<_>>(),
         ["quantum field"]
     );
     assert!(
-        nearest(&db, &q[..4], None, 3).unwrap().is_empty(),
+        Snapshot::read(&db, 4, None)
+            .unwrap()
+            .nearest(&q[..4], 3)
+            .is_empty(),
         "dimension mismatch is skipped"
     );
+}
+
+#[test]
+fn a_query_of_another_width_than_the_snapshot_has_no_neighbours() {
+    let (_t, _lib, mut db) = indexed(&[("a.md", "red apple pie")]);
+    embed_all(&mut db);
+    let q = Fake.embed(&["apple"], Kind::Query).unwrap().remove(0);
+    let snapshot = Snapshot::read(&db, q.len(), None).unwrap();
+    assert!(!snapshot.is_empty());
+    assert_eq!(snapshot.nearest(&q, 3).len(), 1);
+    assert!(
+        snapshot.nearest(&[], 3).is_empty(),
+        "no panic on an empty query"
+    );
+    assert!(snapshot.nearest(&q[..q.len() / 2], 3).is_empty());
+    assert!(snapshot.nearest(&[q.clone(), q].concat(), 3).is_empty());
+}
+
+#[test]
+fn any_vector_is_looked_for_in_the_given_documents_only() {
+    let (_t, lib, mut db) = indexed(&[("a.md", "alpha"), ("b.md", "beta")]);
+    let id = |title: &str| -> String {
+        db.query_row("SELECT id FROM documents WHERE title=?", [title], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    };
+    let (a, b) = (id("a"), id("b"));
+    assert!(!any(&db, None).unwrap());
+    let rows: Vec<_> = missing(&db, 10)
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.1 == "alpha")
+        .collect();
+    let v = Fake.embed(&["alpha"], Kind::Passage).unwrap();
+    store(&mut db, &rows, &v).unwrap();
+    assert!(any(&db, None).unwrap());
+    assert!(any(&db, Some(&[a.clone(), b.clone()])).unwrap());
+    assert!(any(&db, Some(&[a])).unwrap());
+    assert!(!any(&db, Some(&[b])).unwrap(), "b has no vector yet");
+    assert!(!any(&db, Some(&[])).unwrap());
+    drop(lib);
 }
 
 #[test]
@@ -128,4 +175,31 @@ fn rebuild_survives_an_old_index_without_vectors_or_garbage() {
     fs::write(&file, b"not a database").unwrap();
     lib.rebuild(&vault).unwrap();
     assert_eq!(counts(&lib.connection(&vault).unwrap()).unwrap(), (1, 0));
+}
+
+#[test]
+fn an_existing_index_gets_the_lookup_index_and_keeps_its_vectors() {
+    let (_t, lib, mut db) = indexed(&[("a.md", "alpha one"), ("b.md", "beta two")]);
+    embed_all(&mut db);
+    drop(db);
+    let indexes = |db: &Connection| -> Vec<String> {
+        db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'chunks_%'")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    // The cache as the previous release wrote it: same version, index on `document_id` only.
+    let file = lib.cache.join("index.sqlite");
+    let old = Connection::open(&file).unwrap();
+    old.execute_batch(
+        "DROP INDEX chunks_document_start; CREATE INDEX chunks_document ON chunks(document_id);",
+    )
+    .unwrap();
+    assert_eq!(indexes(&old), ["chunks_document"]);
+    drop(old);
+    let db = lib.connection(&lib.vault().unwrap()).unwrap();
+    assert_eq!(indexes(&db), ["chunks_document_start"]);
+    assert_eq!(counts(&db).unwrap(), (2, 2), "not rebuilt, vectors kept");
 }

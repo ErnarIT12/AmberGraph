@@ -2,13 +2,28 @@
 use super::embed::{Embedder, Kind};
 use super::search::{self, Hit, Words};
 use super::*;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use std::collections::HashMap;
 
 /// Candidates taken from each ranking before fusion.
 const POOL: usize = 50;
-/// Reciprocal rank fusion constant.
-const RRF_K: f32 = 60.0;
+// Reciprocal rank fusion, tuned on the RAG eval (docs/architecture/rag-eval.md). With the
+// usual k = 60 and equal weights, any passage found by both rankings beat every passage found
+// by one, so the common words behind most keyword hits buried answers that only the vectors
+// find (MRR .775 against .837 for vectors alone, 233 passages). A steep decay (k = 1) and a
+// half-weight keyword vote keep an exact term worth about a third-place vector hit: it lifts a
+// name, date or number to the top without outvoting a clear semantic match (MRR .854).
+pub(super) const FUSION: Fusion = Fusion {
+    k: 1.0,
+    keyword_weight: 0.5,
+};
+
+/// The two settings of the rank fusion; the eval compares others.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Fusion {
+    pub k: f32,
+    pub keyword_weight: f32,
+}
 pub(crate) const MAX_QUERY: usize = 2048;
 pub(super) const MAX_LIMIT: usize = 50;
 const MAX_DOCUMENTS: usize = 500;
@@ -26,89 +41,116 @@ pub(crate) struct Passage {
     pub text: String,
 }
 
-/// Sums 1/(k+rank) over the rankings; best first, ties in order of first appearance.
-fn fuse(rankings: &[Vec<String>]) -> Vec<(String, f32)> {
-    let mut scores: Vec<(String, f32)> = Vec::new();
-    let mut position = HashMap::new();
-    for ranking in rankings {
-        for (rank, id) in ranking.iter().enumerate() {
-            let at = *position.entry(id.clone()).or_insert_with(|| {
-                scores.push((id.clone(), 0.0));
-                scores.len() - 1
-            });
-            scores[at].1 += 1.0 / (RRF_K + rank as f32 + 1.0);
-        }
+/// Ranks are zero-based here.
+fn score(fusion: Fusion, lexical: Option<usize>, semantic: Option<usize>) -> f32 {
+    let vote = |rank: usize| 1.0 / (fusion.k + 1.0 + rank as f32);
+    lexical.map_or(0.0, |r| fusion.keyword_weight * vote(r)) + semantic.map_or(0.0, vote)
+}
+
+/// Batch lookup by the lexical document/offset keys and the vector rowids.
+fn candidate_statement<'a>(
+    db: &'a Connection,
+    lexical: &[Hit],
+    neighbors: &[vectors::Neighbor<'_>],
+) -> Result<rusqlite::Statement<'a>> {
+    let lexical_rows = if lexical.is_empty() {
+        "SELECT NULL,NULL WHERE 0".to_owned()
+    } else {
+        format!("VALUES {}", vec!["(?,?)"; lexical.len()].join(","))
+    };
+    let rowids = vec!["?"; neighbors.len()].join(",");
+    let sql = format!(
+        "WITH lexical(doc,start) AS ({lexical_rows}), wanted(id) AS (
+           SELECT c.id FROM lexical JOIN chunks c ON c.document_id=lexical.doc AND c.start=lexical.start
+           UNION SELECT id FROM chunks WHERE id IN ({rowids}))
+         SELECT c.id,d.id,d.title,c.text,c.start,c.end,c.start_utf16,c.end_utf16,v.data
+         FROM wanted JOIN chunks c ON c.id=wanted.id JOIN documents d ON d.id=c.document_id
+         LEFT JOIN vectors v ON v.chunk_id=c.id"
+    );
+    let mut statement = db.prepare(&sql)?;
+    for (i, h) in lexical.iter().enumerate() {
+        statement.raw_bind_parameter(2 * i + 1, &h.document_id)?;
+        statement.raw_bind_parameter(2 * i + 2, h.start)?;
     }
-    scores.sort_by(|a, b| b.1.total_cmp(&a.1));
-    scores
+    for (i, n) in neighbors.iter().enumerate() {
+        statement.raw_bind_parameter(2 * lexical.len() + i + 1, n.id)?;
+    }
+    Ok(statement)
 }
 
-fn semantic_hit(db: &Connection, id: i64) -> Result<Option<Hit>> {
-    Ok(db
-        .query_row(
-            "SELECT d.id,d.title,c.text,c.start,c.end,c.start_utf16,c.end_utf16
-             FROM chunks c JOIN documents d ON d.id=c.document_id WHERE c.id=?",
-            [id],
-            |r| {
-                let document_id: String = r.get(0)?;
-                let start: i64 = r.get(3)?;
-                Ok(Hit {
-                    chunk_id: search::chunk_id(&document_id, start),
-                    document_id,
-                    title: r.get(1)?,
-                    snippet: search::snippet(&r.get::<_, String>(2)?, ""),
-                    start,
-                    end: r.get(4)?,
-                    start_utf16: r.get(5)?,
-                    end_utf16: r.get(6)?,
-                })
-            },
-        )
-        .optional()?)
-}
-
-/// Lexical hits alone when there is no embedder or nothing is embedded yet.
-pub(super) fn hybrid(
+fn passages(
     db: &Connection,
-    embedder: Option<&dyn Embedder>,
     query: &str,
-    docs: Option<&[uuid::Uuid]>,
+    docs: Option<&[String]>,
+    neighbors: &[vectors::Neighbor<'_>],
     limit: usize,
-) -> Result<Vec<ScoredHit>> {
-    if query.len() > MAX_QUERY {
-        return Err(Error::InvalidQuery);
-    }
-    let docs: Option<Vec<String>> = docs.map(|d| d.iter().map(ToString::to_string).collect());
-    if limit == 0 || query.trim().is_empty() || docs.as_ref().is_some_and(Vec::is_empty) {
+    fusion: Fusion,
+) -> Result<Vec<Passage>> {
+    let lexical = search::find_in(db, query, POOL as u32, docs, Words::Any)?;
+    if lexical.is_empty() && neighbors.is_empty() {
         return Ok(Vec::new());
     }
-    let mut by_id: HashMap<String, Hit> = HashMap::new();
-    let mut rankings = Vec::new();
-    let lexical = search::find_in(db, query, POOL as u32, docs.as_deref(), Words::Any)?;
-    rankings.push(lexical.iter().map(|h| h.chunk_id.clone()).collect());
-    by_id.extend(lexical.into_iter().map(|h| (h.chunk_id.clone(), h)));
-    let vector = match embedder {
-        Some(e) if vectors::counts(db)?.1 > 0 => e
-            .embed(&[query], Kind::Query)
-            .ok()
-            .and_then(|mut v| v.pop()),
-        _ => None,
-    };
-    if let Some(vector) = vector {
-        let mut ranking = Vec::new();
-        for id in vectors::nearest(db, &vector, docs.as_deref(), POOL)? {
-            if let Some(hit) = semantic_hit(db, id)? {
-                ranking.push(hit.chunk_id.clone());
-                by_id.entry(hit.chunk_id.clone()).or_insert(hit);
-            }
-        }
-        rankings.push(ranking);
-    }
-    Ok(fuse(&rankings)
+    let mut statement = candidate_statement(db, &lexical, neighbors)?;
+    let mut rows = statement.raw_query();
+    let mut highlights: HashMap<_, _> = lexical
         .into_iter()
-        .take(limit)
-        .filter_map(|(id, score)| by_id.remove(&id).map(|hit| ScoredHit { hit, score }))
-        .collect())
+        .enumerate()
+        .map(|(rank, h)| (h.chunk_id.clone(), (rank, h)))
+        .collect();
+    let by_row: HashMap<_, _> = neighbors
+        .iter()
+        .enumerate()
+        .map(|(rank, n)| (n.id, (rank, n.bytes)))
+        .collect();
+    let mut ranked = Vec::new();
+    while let Some(row) = rows.next()? {
+        let rowid: i64 = row.get(0)?;
+        let document_id: String = row.get(1)?;
+        if docs.is_some_and(|d| !d.contains(&document_id)) {
+            continue;
+        }
+        let text: String = row.get(3)?;
+        let start = row.get(4)?;
+        let id = search::chunk_id(&document_id, start);
+        let lexical_hit = highlights.remove(id.as_str());
+        let bytes = row.get_ref(8)?.as_blob().ok();
+        // A rebuild may reuse a rowid during the scan. Recheck the bytes and
+        // the document scope before returning a semantic citation.
+        let semantic_rank = by_row
+            .get(&rowid)
+            .filter(|(_, old)| bytes == Some(*old))
+            .map(|&(rank, _)| rank);
+        if semantic_rank.is_none() && lexical_hit.is_none() {
+            continue;
+        }
+        let lexical_rank = lexical_hit.as_ref().map(|(rank, _)| *rank);
+        let hit = match lexical_hit {
+            Some((_, hit)) => hit,
+            None => Hit {
+                chunk_id: id.clone(),
+                document_id,
+                title: row.get(2)?,
+                snippet: text.chars().take(150).collect(),
+                start,
+                end: row.get(5)?,
+                start_utf16: row.get(6)?,
+                end_utf16: row.get(7)?,
+            },
+        };
+        let score = score(fusion, lexical_rank, semantic_rank);
+        // Preserve first appearance (FTS, then vectors) when votes tie.
+        let order = lexical_rank.unwrap_or(POOL + semantic_rank.unwrap_or_default());
+        ranked.push((
+            order,
+            Passage {
+                hit: ScoredHit { hit, score },
+                text,
+            },
+        ));
+    }
+    ranked
+        .sort_unstable_by(|(ao, a), (bo, b)| b.hit.score.total_cmp(&a.hit.score).then(ao.cmp(bo)));
+    Ok(ranked.into_iter().take(limit).map(|(_, p)| p).collect())
 }
 
 pub(super) fn validate(query: &str, docs: Option<&[uuid::Uuid]>, limit: usize) -> Result<()> {
@@ -119,34 +161,94 @@ pub(super) fn validate(query: &str, docs: Option<&[uuid::Uuid]>, limit: usize) -
     Ok(())
 }
 
-/// The best passages for the tutor. Call inside `blocking`; embeds the query on this thread.
+/// Called inside a blocking library operation. Release its file lock around
+/// model loading/inference and scoring. No SQLite handle crosses either gap.
 pub(crate) fn retrieve(
     lib: &Library,
     query: &str,
     docs: Option<&[uuid::Uuid]>,
     limit: usize,
 ) -> Result<Vec<Passage>> {
+    let embed = || {
+        model::shared(&lib.models_dir())
+            .ok()?
+            .embed(&[query], Kind::Query)
+            .ok()?
+            .pop()
+    };
+    retrieve_with(lib, query, docs, limit, FUSION, embed, || ())
+}
+
+/// `embed_query` and `before_scan` run in the two gaps where the library lock is released.
+fn retrieve_with(
+    lib: &Library,
+    query: &str,
+    docs: Option<&[uuid::Uuid]>,
+    limit: usize,
+    fusion: Fusion,
+    embed_query: impl FnOnce() -> Option<Vec<f32>>,
+    before_scan: impl FnOnce(),
+) -> Result<Vec<Passage>> {
     validate(query, docs, limit)?;
-    let dir = lib.models_dir();
-    lib.with_index(&lib.vault()?, |db| {
-        let model = if vectors::counts(&db)?.1 > 0 {
-            model::shared(&dir).ok()
+    if limit == 0 || query.trim().is_empty() || docs.is_some_and(<[_]>::is_empty) {
+        return Ok(Vec::new());
+    }
+    let vault = lib.vault()?;
+    let docs = docs.map(|d| d.iter().map(ToString::to_string).collect::<Vec<_>>());
+    let docs = docs.as_deref();
+    let keywords_only = |db: Connection| passages(&db, query, docs, &[], limit, fusion);
+    // One connection answers whether there is anything to embed for, and if not, the query.
+    let embeddable = lib.with_index(&vault, |db| {
+        if vectors::any(&db, docs)? {
+            Ok(None)
         } else {
-            None
-        };
-        let embedder = model.as_deref().map(|m| m as &dyn Embedder);
-        hybrid(&db, embedder, query, docs, limit)?
-            .into_iter()
-            .map(|hit| {
-                let text = db.query_row(
-                    "SELECT text FROM chunks WHERE document_id=? AND start=?",
-                    rusqlite::params![hit.hit.document_id, hit.hit.start],
-                    |r| r.get(0),
-                )?;
-                Ok(Passage { hit, text })
-            })
-            .collect()
+            keywords_only(db).map(Some)
+        }
+    })?;
+    if let Some(found) = embeddable {
+        return Ok(found);
+    }
+    let Some(vector) = lib.compute(&vault, embed_query)?.filter(|v| !v.is_empty()) else {
+        return lib.with_index(&vault, keywords_only);
+    };
+    let snapshot = lib.with_index(&vault, |db| {
+        vectors::Snapshot::read(&db, vector.len(), docs)
+    })?;
+    if snapshot.is_empty() {
+        return lib.with_index(&vault, keywords_only);
+    }
+    let neighbors = lib.compute(&vault, || {
+        before_scan();
+        snapshot.nearest(&vector, POOL)
+    })?;
+    lib.with_index(&vault, |db| {
+        passages(&db, query, docs, &neighbors, limit, fusion)
     })
+}
+
+#[cfg(test)]
+pub(super) fn hybrid(
+    lib: &Library,
+    model: Option<&dyn Embedder>,
+    query: &str,
+    docs: Option<&[uuid::Uuid]>,
+    limit: usize,
+) -> Result<Vec<ScoredHit>> {
+    hybrid_with(lib, model, query, docs, limit, FUSION)
+}
+
+#[cfg(test)]
+pub(super) fn hybrid_with(
+    lib: &Library,
+    model: Option<&dyn Embedder>,
+    query: &str,
+    docs: Option<&[uuid::Uuid]>,
+    limit: usize,
+    fusion: Fusion,
+) -> Result<Vec<ScoredHit>> {
+    let embed = || model?.embed(&[query], Kind::Query).ok()?.pop();
+    let found = retrieve_with(lib, query, docs, limit, fusion, embed, || ())?;
+    Ok(found.into_iter().map(|p| p.hit).collect())
 }
 
 #[cfg(test)]
@@ -166,22 +268,12 @@ mod tests {
         hits.iter().map(|h| h.hit.title.as_str()).collect()
     }
 
-    fn list(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| s.to_string()).collect()
-    }
-
     #[test]
-    fn fusion_rewards_agreement_and_breaks_ties_by_first_appearance() {
-        let fused = fuse(&[list(&["a", "b", "c"]), list(&["c", "a"])]);
-        let order: Vec<_> = fused.iter().map(|f| f.0.as_str()).collect();
-        // a: ranks 1 and 2, c: ranks 3 and 1, b: rank 2 only.
-        assert_eq!(order, ["a", "c", "b"]);
-        assert!((fused[0].1 - (1.0 / (RRF_K + 1.0) + 1.0 / (RRF_K + 2.0))).abs() < 1e-6);
-        let single: Vec<_> = fuse(&[list(&["x"]), list(&["y"])])
-            .into_iter()
-            .map(|f| f.0)
-            .collect();
-        assert_eq!(single, ["x", "y"]);
+    fn fusion_keeps_exact_hits_near_the_top_and_gives_a_keyword_vote_half_the_weight() {
+        let score = |l, s| super::score(FUSION, l, s);
+        assert!(score(Some(0), None) > score(None, Some(4)));
+        assert!(score(None, Some(0)) > score(Some(25), Some(2)));
+        assert!(score(Some(0), Some(0)) > score(None, Some(0)));
     }
 
     const NOTES: [(&str, &str); 3] = [
@@ -192,9 +284,9 @@ mod tests {
 
     #[test]
     fn hybrid_combines_lexical_and_semantic_rankings() {
-        let (_t, _lib, mut db) = indexed(&NOTES);
+        let (_t, lib, mut db) = indexed(&NOTES);
         embed_all(&mut db);
-        let hits = hybrid(&db, Some(&Fake), "memory repetition", None, 10).unwrap();
+        let hits = hybrid(&lib, Some(&Fake), "memory repetition", None, 10).unwrap();
         assert_eq!(ids(&hits)[0], "memory");
         assert!(hits[0].score > hits[1].score);
         assert!(
@@ -206,28 +298,28 @@ mod tests {
             format!("{}:{}", hits[0].hit.document_id, hits[0].hit.start)
         );
         assert_eq!(
-            hybrid(&db, Some(&Fake), "memory", None, 1).unwrap().len(),
+            hybrid(&lib, Some(&Fake), "memory", None, 1).unwrap().len(),
             1
         );
     }
 
     #[test]
     fn semantic_neighbours_appear_without_a_lexical_match() {
-        let (_t, _lib, mut db) = indexed(&NOTES);
+        let (_t, lib, mut db) = indexed(&NOTES);
         embed_all(&mut db);
         let mut target = Fake
             .embed(&["Quantum field theory"], Kind::Query)
             .unwrap()
             .remove(0);
         normalize(&mut target);
-        let hits = hybrid(&db, Some(&Fixed(target)), "zzzz", None, 3).unwrap();
+        let hits = hybrid(&lib, Some(&Fixed(target)), "zzzz", None, 3).unwrap();
         assert_eq!(ids(&hits)[0], "physics");
         assert!(search::find(&db, "zzzz", 5).unwrap().is_empty());
     }
 
     #[test]
     fn results_are_restricted_to_the_given_documents() {
-        let (_t, _lib, mut db) = indexed(&NOTES);
+        let (_t, lib, mut db) = indexed(&NOTES);
         embed_all(&mut db);
         let id = |title: &str| -> uuid::Uuid {
             db.query_row("SELECT id FROM documents WHERE title=?", [title], |r| {
@@ -239,22 +331,22 @@ mod tests {
         };
         let only = [id("palace")];
         for embedder in [None, Some(&Fake as &dyn Embedder)] {
-            let hits = hybrid(&db, embedder, "memory quantum", Some(&only), 10).unwrap();
+            let hits = hybrid(&lib, embedder, "memory quantum", Some(&only), 10).unwrap();
             assert_eq!(ids(&hits), ["palace"]);
         }
-        assert!(hybrid(&db, Some(&Fake), "memory", Some(&[]), 10)
+        assert!(hybrid(&lib, Some(&Fake), "memory", Some(&[]), 10)
             .unwrap()
             .is_empty());
     }
 
     #[test]
     fn falls_back_to_lexical_without_vectors_or_model() {
-        let (_t, _lib, mut db) = indexed(&NOTES);
-        let lexical = hybrid(&db, None, "memory", None, 10).unwrap();
+        let (_t, lib, mut db) = indexed(&NOTES);
+        let lexical = hybrid(&lib, None, "memory", None, 10).unwrap();
         assert_eq!(lexical.len(), 2);
         // A model but nothing embedded yet: same answer.
         assert_eq!(
-            hybrid(&db, Some(&Fake), "memory", None, 10).unwrap(),
+            hybrid(&lib, Some(&Fake), "memory", None, 10).unwrap(),
             lexical
         );
         // Vectors of another dimension are ignored rather than failing.
@@ -262,16 +354,16 @@ mod tests {
         let odd: Vec<Vec<f32>> = rows.iter().map(|_| vec![1.0, 0.0]).collect();
         vectors::store(&mut db, &rows, &odd).unwrap();
         assert_eq!(
-            hybrid(&db, Some(&Fake), "memory", None, 10).unwrap(),
+            hybrid(&lib, Some(&Fake), "memory", None, 10).unwrap(),
             lexical
         );
     }
 
     #[test]
     fn long_natural_questions_match_any_word() {
-        let (_t, _lib, db) = indexed(&NOTES);
+        let (_t, lib, _db) = indexed(&NOTES);
         let q = "what is the best way to make my memory last longer when I study every day for the exam at school in the autumn term with friends and family";
-        assert_eq!(hybrid(&db, None, q, None, 5).unwrap().len(), 2);
+        assert_eq!(hybrid(&lib, None, q, None, 5).unwrap().len(), 2);
     }
 
     #[test]
@@ -284,6 +376,167 @@ mod tests {
             Err(Error::InvalidQuery)
         );
         assert_eq!(validate("q", Some(&docs[..500]), 50), Ok(()));
+    }
+
+    #[test]
+    fn concurrent_reader_can_lock_and_list_documents_during_query_embedding() {
+        let (_temp, mut lib, mut db) = indexed(&NOTES);
+        embed_all(&mut db);
+        drop(db);
+        lib.operation_lock = Some(lib.lock().unwrap());
+        let lock_path = lib.config.join("library.lock");
+        let index_path = lib.cache.join("index.sqlite");
+        let embed = || {
+            std::thread::scope(|scope| {
+                scope
+                    .spawn(|| {
+                        let reader = OpenOptions::new()
+                            .read(true)
+                            .write(true)
+                            .open(&lock_path)
+                            .unwrap();
+                        reader
+                            .try_lock()
+                            .expect("retrieval blocked a concurrent library read");
+                        let db = Connection::open(&index_path).unwrap();
+                        assert_eq!(index::list(&db).unwrap().len(), NOTES.len());
+                    })
+                    .join()
+                    .unwrap();
+            });
+            Fake.embed(&["memory"], Kind::Query).unwrap().pop()
+        };
+        let result = retrieve_with(&lib, "memory", None, 2, FUSION, embed, || ()).unwrap();
+        assert!(!result.is_empty());
+        let reader = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(lock_path)
+            .unwrap();
+        assert!(
+            reader.try_lock().is_err(),
+            "the enclosing operation must resume under its lock"
+        );
+    }
+
+    /// A library whose current operation holds the lock, so retrieval has gaps to open.
+    fn holding_the_lock(
+        notes: &[(&str, &str)],
+    ) -> (tempfile::TempDir, Library, std::path::PathBuf) {
+        let (temp, mut lib, mut db) = indexed(notes);
+        embed_all(&mut db);
+        drop(db);
+        lib.operation_lock = Some(lib.lock().unwrap());
+        let vault = lib.vault().unwrap();
+        (temp, lib, vault)
+    }
+
+    fn embed(text: &'static str) -> impl FnOnce() -> Option<Vec<f32>> {
+        move || Fake.embed(&[text], Kind::Query).unwrap().pop()
+    }
+
+    #[test]
+    fn a_vault_switch_in_either_gap_is_reported_as_such_not_as_busy() {
+        assert_eq!(
+            serde_json::to_string(&Error::VaultChanged).unwrap(),
+            "\"vault_changed\""
+        );
+        let elsewhere = tempfile::TempDir::new().unwrap();
+        for in_scan in [false, true] {
+            let (_temp, lib, _) = holding_the_lock(&NOTES);
+            let switch = || {
+                lib.set(elsewhere.path()).unwrap();
+            };
+            let result = if in_scan {
+                retrieve_with(&lib, "memory", None, 5, FUSION, embed("memory"), switch)
+            } else {
+                let embed = || {
+                    switch();
+                    embed("memory")()
+                };
+                retrieve_with(&lib, "memory", None, 5, FUSION, embed, || ())
+            };
+            assert_eq!(
+                result.err(),
+                Some(Error::VaultChanged),
+                "in scan: {in_scan}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_rebuild_during_the_scan_cannot_return_a_deleted_note_or_a_stale_vector() {
+        let (_temp, lib, vault) = holding_the_lock(&NOTES);
+        let rebuild = || {
+            fs::remove_file(vault.join("memory.md")).unwrap();
+            lib.rebuild(&vault).unwrap();
+        };
+        let found =
+            retrieve_with(&lib, "memory", None, 5, FUSION, embed("memory"), rebuild).unwrap();
+        let titles: Vec<_> = found.iter().map(|p| p.hit.hit.title.as_str()).collect();
+        assert_eq!(titles, ["palace"], "the deleted note is gone");
+        // Rowid 2 was `palace` before and is `physics` now, and 1 was `memory`: no vector
+        // vote may land on whatever holds a reused rowid, so `palace` has its words only.
+        let keyword_only = score(FUSION, Some(0), None);
+        assert!((found[0].hit.score - keyword_only).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_reused_rowid_outside_the_documents_asked_for_is_never_returned() {
+        let text = "tulips of the steppe";
+        let (_temp, lib, vault) = holding_the_lock(&[("a.md", text), ("b.md", text)]);
+        let a: uuid::Uuid = lib
+            .with_index(&vault, |db| {
+                Ok(
+                    db.query_row("SELECT id FROM documents WHERE title='a'", [], |r| {
+                        r.get::<_, String>(0)
+                    })?,
+                )
+            })
+            .unwrap()
+            .parse()
+            .unwrap();
+        // `a` is deleted during the scan, so `b` takes its rowid with the very same vector.
+        let rebuild = || {
+            fs::remove_file(vault.join("a.md")).unwrap();
+            lib.rebuild(&vault).unwrap();
+        };
+        let found =
+            retrieve_with(&lib, "zzzz", Some(&[a]), 5, FUSION, embed(text), rebuild).unwrap();
+        assert!(
+            found.is_empty(),
+            "{:?}",
+            found.iter().map(|p| &p.hit.hit.title).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_chunk_without_a_vector_yet_is_still_found_by_its_words() {
+        let (_temp, lib, mut db) = indexed(&NOTES);
+        embed_all(&mut db);
+        lib.import_text("pending", "Later inventory of manuscripts")
+            .unwrap();
+        let hits = hybrid(&lib, Some(&Fake), "inventory manuscripts", None, 10).unwrap();
+        assert!(ids(&hits).contains(&"pending"), "{:?}", ids(&hits));
+        assert_eq!(hits.len(), NOTES.len() + 1);
+    }
+
+    #[test]
+    fn changed_vectors_and_reused_rowids_cannot_return_stale_semantic_hits() {
+        let (_temp, _lib, mut db) = indexed(&NOTES);
+        embed_all(&mut db);
+        let q = Fake.embed(&["quantum"], Kind::Query).unwrap().remove(0);
+        let snapshot = vectors::Snapshot::read(&db, q.len(), None).unwrap();
+        let nearest = snapshot.nearest(&q, 1);
+        let id = nearest[0].id;
+        db.execute(
+            "UPDATE vectors SET data=zeroblob(length(data)) WHERE chunk_id=?",
+            [id],
+        )
+        .unwrap();
+        assert!(passages(&db, "absent", None, &nearest, 1, FUSION)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]

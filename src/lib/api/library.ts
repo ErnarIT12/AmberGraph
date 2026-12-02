@@ -22,7 +22,8 @@ export type LibraryError =
   | 'corrupt_index'
   | 'database'
   | 'invalid_query'
-  | 'worker';
+  | 'worker'
+  | 'vault_changed';
 
 export interface LibraryDocument {
   id: string;

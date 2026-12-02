@@ -1,8 +1,9 @@
 //! One generation: find passages in the notebook's sources, ask the default model for the item,
 //! check its answer and save it.
 //!
-//! The library lock is held by `prepare` (retrieval) and `finish` (file writes) only; the
-//! model call in between (`run`) runs without it.
+//! `prepare` (retrieval) and `finish` (file writes) run under the library lock, except that
+//! retrieval gives it back while it embeds the query and scores the vectors; the model call
+//! in between (`run`) runs without it.
 
 use super::data::Data;
 use super::parse::{self, Spec};

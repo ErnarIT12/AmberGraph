@@ -23,6 +23,7 @@ const KNOWN_ERRORS: Record<LibraryError, true> = {
   database: true,
   invalid_query: true,
   worker: true,
+  vault_changed: true,
 };
 
 /** A backend code, or `unknown` for anything else. Each maps to `library.error.<code>`. */

@@ -6,6 +6,7 @@ pub(crate) fn setup() -> (TempDir, Library) {
     let temp = TempDir::new().unwrap();
     let root = temp.path();
     let lib = Library {
+        operation_lock: None,
         documents: Box::new({
             let docs = root.join("Documents");
             move || Ok(docs.clone())

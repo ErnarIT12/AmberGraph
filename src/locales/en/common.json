@@ -156,6 +156,7 @@
       "database": "The library index reported an error.",
       "invalid_query": "This search can’t be run. Try different words.",
       "worker": "A background task stopped unexpectedly.",
+      "vault_changed": "The library changed while searching. Try again.",
       "unknown": "Something went wrong.",
       "invalid_document": "This document is damaged or not supported.",
       "invalid_url": "This address can’t be used. Only public http and https links work.",

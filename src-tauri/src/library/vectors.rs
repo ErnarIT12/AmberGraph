@@ -1,7 +1,7 @@
 //! Chunk vectors in the index: storage, resumable bookkeeping and brute-force cosine search.
 use super::embed::{decode, dot, encode};
 use super::*;
-use rusqlite::{params, params_from_iter, Connection};
+use rusqlite::{params, Connection};
 
 /// Chunks that still need a vector, oldest first.
 pub(super) fn missing(db: &Connection, limit: usize) -> Result<Vec<(i64, String)>> {
@@ -42,34 +42,108 @@ pub(super) fn counts(db: &Connection) -> Result<(u64, u64)> {
     )?)
 }
 
-/// Chunk ids by descending cosine to `query`, optionally only inside `docs`.
-/// shortcut: brute force over every vector, fine to ~200k chunks; add an ANN index beyond that.
-pub(super) fn nearest(
-    db: &Connection,
-    query: &[f32],
-    docs: Option<&[String]>,
-    limit: usize,
-) -> Result<Vec<i64>> {
-    let filter = docs.map_or(String::new(), |d| {
-        format!(
+/// Packed SQLite rows of the query's dimension. No database handle or transaction
+/// survives the read, so imports and index replacement can run during scoring.
+pub(super) struct Snapshot {
+    ids: Vec<i64>,
+    data: Vec<u8>,
+    width: usize,
+}
+
+pub(super) struct Neighbor<'a> {
+    pub id: i64,
+    pub cosine: f32,
+    pub bytes: &'a [u8],
+}
+
+/// Whether any chunk of `docs` (any chunk when `None`) has a vector.
+pub(super) fn any(db: &Connection, docs: Option<&[String]>) -> Result<bool> {
+    let mut sql = String::from("SELECT EXISTS(SELECT 1 FROM vectors v");
+    if let Some(docs) = docs {
+        sql.push_str(&format!(
             " JOIN chunks c ON c.id=v.chunk_id WHERE c.document_id IN ({})",
-            vec!["?"; d.len()].join(",")
-        )
-    });
-    let mut statement = db.prepare(&format!("SELECT v.chunk_id,v.data FROM vectors v{filter}"))?;
-    let mut rows = statement.query(params_from_iter(docs.unwrap_or(&[])))?;
-    let mut scored = Vec::new();
-    while let Some(row) = rows.next()? {
-        let data: Vec<u8> = row.get(1)?;
-        match decode(&data) {
-            Some(v) if v.len() == query.len() => {
-                scored.push((dot(query, &v), row.get::<_, i64>(0)?))
-            }
-            _ => (), // another model's vectors: ignored until re-embedded
-        }
+            vec!["?"; docs.len()].join(",")
+        ));
     }
-    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    Ok(scored.into_iter().take(limit).map(|s| s.1).collect())
+    sql.push(')');
+    Ok(db.query_row(
+        &sql,
+        rusqlite::params_from_iter(docs.unwrap_or_default()),
+        |r| r.get(0),
+    )?)
+}
+
+impl Snapshot {
+    pub fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+
+    pub fn read(db: &Connection, dim: usize, docs: Option<&[String]>) -> Result<Self> {
+        let width = dim.checked_mul(4).filter(|&n| n > 0).ok_or(Error::Model)?;
+        let mut sql = String::from("SELECT v.chunk_id, v.data FROM vectors v");
+        if docs.is_some() {
+            sql.push_str(" JOIN chunks c ON c.id=v.chunk_id");
+        }
+        sql.push_str(" WHERE v.dim=?1 AND length(v.data)=?2");
+        if let Some(docs) = docs {
+            sql.push_str(&format!(
+                " AND c.document_id IN ({})",
+                vec!["?"; docs.len()].join(",")
+            ));
+        }
+        let mut statement = db.prepare(&sql)?;
+        statement.raw_bind_parameter(1, dim as i64)?;
+        statement.raw_bind_parameter(2, width as i64)?;
+        for (i, doc) in docs.unwrap_or_default().iter().enumerate() {
+            statement.raw_bind_parameter(i + 3, doc)?;
+        }
+        let mut rows = statement.raw_query();
+        let mut snapshot = Self {
+            ids: Vec::new(),
+            data: Vec::new(),
+            width,
+        };
+        while let Some(row) = rows.next()? {
+            snapshot.ids.push(row.get(0)?);
+            snapshot
+                .data
+                .extend_from_slice(row.get_ref(1)?.as_blob().map_err(|_| Error::Database)?);
+        }
+        Ok(snapshot)
+    }
+
+    /// The `limit` best chunks, best first. A query of another width than the snapshot's has
+    /// no neighbours.
+    pub fn nearest(&self, query: &[f32], limit: usize) -> Vec<Neighbor<'_>> {
+        if query.is_empty() || query.len() * 4 != self.width {
+            return Vec::new();
+        }
+        let mut scored = Vec::with_capacity(self.ids.len());
+        // Decode contiguous blocks, keeping scratch space bounded and avoiding an
+        // allocation for each chunk. Dot products use the same order as the codec.
+        for (block, ids) in self.data.chunks(self.width * 128).zip(self.ids.chunks(128)) {
+            let values = decode(block).expect("validated f32 vector width");
+            for ((vector, bytes), &id) in values
+                .chunks_exact(query.len())
+                .zip(block.chunks_exact(self.width))
+                .zip(ids)
+            {
+                scored.push(Neighbor {
+                    id,
+                    cosine: dot(query, vector),
+                    bytes,
+                });
+            }
+        }
+        let order =
+            |a: &Neighbor, b: &Neighbor| b.cosine.total_cmp(&a.cosine).then(a.id.cmp(&b.id));
+        if scored.len() > limit {
+            scored.select_nth_unstable_by(limit, order);
+            scored.truncate(limit);
+        }
+        scored.sort_unstable_by(order);
+        scored
+    }
 }
 
 /// Copies vectors of unchanged chunks (same document, same text) from the previous index, so a

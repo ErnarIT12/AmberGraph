@@ -1,10 +1,10 @@
 # RAG eval: Russian and Kazakh
 
-A repeatable measurement of retrieval quality on ENT-like material, so that retrieval changes (similarity floor #36, Kazakh stemming #37) are judged by numbers. It only measures: it calls the retrieval code and changes none of it. Harness and data: `src-tauri/src/library/rag_eval/`.
+A repeatable measurement of retrieval quality on ENT-like material, so that retrieval changes (fusion and similarity floor #36, Kazakh stemming #37) are judged by numbers. It only measures: it calls the retrieval code and changes none of it. Harness and data: `src-tauri/src/library/rag_eval/`.
 
 ## What is measured
 
-**Gold set.** 49 short passages (25 Russian, 24 Kazakh) on history of Kazakhstan, geography, mathematical literacy and reading literacy, written for this repository. 56 questions, 28 per language: 15 `direct` (reuse the passage's key words), 19 `paraphrase`, 16 `word_form` (same words in other forms or case endings) and 6 `absent` (about 11%, answered by no passage; some are near misses, such as the length of a river that a passage names). Each of the other 50 has exactly one answering passage, in its own language.
+**Corpus.** 49 gold passages (25 Russian, 24 Kazakh) answer the questions. 184 distractors answer nothing and compete with them: 152 short passages on how sources are read (maps, coins, tables, fractions; 19 per language and subject) and 32 fact passages (other khans, other deserts, the Pythagorean theorem, the golden eagle) close to the gold topics. All cover the history of Kazakhstan, geography, mathematical literacy and reading literacy: 233 passages, more than the 50 candidates each ranking contributes. The 74 questions are 15 `direct` (reuse the passage's key words), 19 `paraphrase`, 16 `word_form` (same words in other forms or case endings) and 24 `absent`. Each of the 50 answerable questions has exactly one answering passage, in its own language. The 24 `absent` are 6 in `questions.json` and 18 near misses in `absent.json` (9 per language): a topic the corpus discusses and a fact it does not state, such as the area of Balkhash or the height of the Yasawi mausoleum. A distractor must not answer any question; look at the first results of each question when you add one. `heldout.json` is a second, small set of questions on exact terms, used only to check the fusion settings (see below).
 
 Two traps for the per-chunk language detection (`search::analyze`):
 
@@ -23,7 +23,7 @@ Each passage is imported with `import_text` into a temporary vault and must stay
 
 **Metrics**, over the answerable questions: Recall@k is the share of a question's answering passages in the top k (one per question today, so a hit rate). MRR@10 is the mean of 1/rank of the first answering passage, 0 beyond rank 10. The tutor takes the top 10. For `absent` questions the report counts how many get any passage. The e5 run also prints the cosines a similarity floor would see.
 
-**Not measured:** the tutor's multi-turn query (`query_of` adds the previous turns to the message), the `search` command (every word must match), documents split into several chunks, and corpora larger than the 50-candidate pool.
+Evaluation limits include the tutor's multi-turn query (`query_of` adds the previous turns to the message), the `search` command (every word must match), and documents split into several chunks.
 
 ## Running
 
@@ -34,7 +34,7 @@ cd src-tauri
 cargo test rag_eval::fts -- --nocapture
 ```
 
-The e5 part is `#[ignore]`. Like the ignored test in `library/model.rs`, it reads `config.json`, `tokenizer.json` and `model.safetensors` (about 488 MB, revision and SHA-256 pinned there) from the folder in `AMBER_E5_DIR`. The app downloads them to `<app local data>/models/multilingual-e5-small`. The test only reads them; the passages go into a temporary vault. It prints all three modes and asserts no quality bounds. Use `--release`, because candle is far slower unoptimised (first build about 8.5 minutes on 12 logical CPUs, then the test takes about 12 s).
+The e5 part is `#[ignore]`. Like the ignored test in `library/model.rs`, it reads `config.json`, `tokenizer.json` and `model.safetensors` (about 488 MB, revision and SHA-256 pinned there) from the folder in `AMBER_E5_DIR`. The app downloads them to `<app local data>/models/multilingual-e5-small`. The test only reads them; the passages go into a temporary vault. It prints all three modes and asserts that hybrid fills its list with vectors (not silently FTS) and is at least as good as vectors alone on R@10 and MRR@10. It also prints the held-out set and the fusion grid for both sets. Use `--release`, because candle is far slower unoptimised (first build about 8.5 minutes on 12 logical CPUs, then the test takes about 12 s).
 
 ```powershell
 cd src-tauri
@@ -49,13 +49,77 @@ AMBER_E5_DIR=/path/to/multilingual-e5-small cargo test --release rag_eval::e5 --
 
 ## Adding questions
 
-1. Passages are in `passages.json`: `id`, `subject` (`history`, `geography`, `math`, `reading`), `lang` (`ru`, `kk`), `text`. Keep each under 800 characters so it stays one chunk. Write them yourself, check every fact, and avoid facts that change (laws in force, office holders, records). No textbook or web text.
-2. Questions are in `questions.json`: `id`, `lang`, `kind` (`direct`, `paraphrase`, `word_form`, `absent`), `question`, `answers`. List every passage that answers it, all in the question's language; `absent` has `[]`. Check the whole set for a second answer.
+1. Add answering passages to `passages.json` and topic-matched negatives to `distractors.json` (the gold passages average 270 characters; keep distractors of similar length too). Each has an `id`, `subject` (`history`, `geography`, `math`, `reading`), `lang` (`ru`, `kk`), and `text`. Keep each under 800 characters so it stays one chunk. Write them yourself, check every fact, and avoid facts that change (laws in force, office holders, records). No textbook or web text.
+2. Questions are in `questions.json` (the near-miss `absent` ones in `absent.json`): `id`, `lang`, `kind` (`direct`, `paraphrase`, `word_form`, `absent`), `question`, `answers`. List every passage that answers it, all in the question's language; `absent` has `[]`. Check the whole set for a second answer.
 3. Write the question before you see how it ranks, and do not reword it to move a number.
 4. Run `cargo test rag_eval`. If the numbers move, update `FTS_FLOORS` and the baseline below, and rerun the e5 part. The gold-set test checks ids, languages, balance, the share of `absent` and coverage of both traps.
 5. List new Kazakh wording you are unsure of for native review.
+6. Do not tune a setting on `heldout.json` and report it there: write new questions for that.
 
-## Baseline
+## Corpus with distractors (issue #36)
+
+Measured on the 233-passage corpus above and its 74 questions, release build, e5 revision `614241f6`, Windows 11 on x86-64, 2026-12-02. Each cell is R@1 / R@5 / R@10 / MRR@10 over the 50 answerable questions. The last column counts the `absent` questions that still get at least one passage.
+
+| Step | FTS | Vectors | Hybrid | Absent with passages |
+|---|---|---|---|---|
+| 49 passages, original RRF (previous section) | .760 / .820 / .840 / .790 | .960 / 1.000 / 1.000 / .974 | .820 / .960 / .980 / .870 | 6 of 6 |
+| 233 passages, original RRF (k = 60, equal weights) | .580 / .780 / .800 / .669 | .800 / .920 / .960 / .839 | .660 / .920 / .980 / .773 | 24 of 24 |
+| + fusion k = 1, keyword weight 0.5 (kept) | unchanged | unchanged | **.780 / .960 / .980 / .855** | 24 of 24 |
+| + cosine floor (tried, not kept) | | | .780 / .940 / .960 / .848 | 23 of 24 |
+
+By language, the kept fusion gives .880 / 1.000 / 1.000 / .933 for Russian and .680 / .920 / .960 / .776 for Kazakh; plain vectors give .920 / 1.000 / 1.000 / .950 and .680 / .840 / .920 / .728. On the 49 passages alone the kept fusion gives .940 / 1.000 / 1.000 / .964, against .820 / .960 / .980 / .870 before and .960 / 1.000 / 1.000 / .974 for vectors, so a small notebook is no worse off. The FTS gates in `mod.rs` follow the FTS row: the distractors legitimately lower it, because the same query words now match more competitors. The floor row was measured before the wording of 15 distractors was corrected (the best cosines moved by at most .005).
+
+### Fusion
+
+Hybrid trailed vectors in MRR (.773 against .839) although it found more answers in the top 10 (.980 against .960). The cause is the one in "Where it fails" (5): with k = 60 and equal weights, being on both lists beats any rank. The settings were first picked on the main set, which is also where they are reported, so a second set was written afterwards to check them (next section). The whole grid, R@1 / R@5 / R@10 / MRR@10 on the main set:
+
+| k \ keyword weight | 0.3 | 0.5 | 0.7 | 1.0 |
+|---|---|---|---|---|
+| 1 | .80 / .96 / .98 / .856 | **.78 / .96 / .98 / .855** | .78 / .96 / .98 / .858 | .70 / .94 / .98 / .819 |
+| 5 | .78 / .94 / .98 / .850 | .78 / .98 / .98 / .854 | .76 / .98 / .98 / .852 | .68 / .94 / .98 / .800 |
+| 10 | .78 / .96 / .98 / .849 | .72 / .98 / .98 / .830 | .72 / .98 / .98 / .823 | .66 / .94 / .98 / .778 |
+| 60 | .70 / .94 / .98 / .798 | .72 / .94 / .98 / .809 | .70 / .92 / .98 / .798 | .66 / .92 / .98 / .773 |
+
+and on the held-out set (19 questions, 266 passages):
+
+| k \ keyword weight | 0.3 | 0.5 | 0.7 | 1.0 |
+|---|---|---|---|---|
+| 1, 5, 10 or 60 | .95 / 1.00 / 1.00 / .974 | .95 / 1.00 / 1.00 / .974 | .95 / 1.00 / 1.00 / .974 | 1.00 / 1.00 / 1.00 / 1.000 |
+
+A steep decay matters more than the weight on the main set: with k = 1 only the first few ranks of each list carry weight, so a keyword hit on a common word no longer outvotes a clear semantic match. At weight 0.5 a first keyword hit (0.25) is worth a third vector hit, so a name, date, number or formula that only keywords find still reaches the top three (`fusion_keeps_exact_hits_near_the_top_and_gives_a_keyword_vote_half_the_weight`).
+
+**Choice: k = 1, weight 0.5, kept.** On the main set it is within .003 MRR and one question of R@1 of the best cell (k = 1, weight 0.3 or 0.7); on the held-out set it is one question short of the best cell. That one question is the only difference the held-out set shows between any two cells: `ru-h-06` (the discriminant formula) gets its answer second in vectors and in hybrid, while FTS has it first; only weight 1.0 lifts it to first, by letting the keyword hit count as much as the vector one. Weight 1.0 costs 4 first places on the main set (R@1 .78 to .70) and does not change R@10 anywhere, so it is not the robust choice. R@10 is .98 in every cell of the main grid and 1.00 in every cell of the held-out one, so the choice rests on the first ranks and on MRR.
+
+### Held-out set
+
+`heldout.json` has 19 questions (10 Russian, 9 Kazakh) that lean on an exact term: a date, a name, a number or a formula. They were written after the settings above were chosen. Their passages join the corpus (266 passages in total), and next to each answering passage stands a twin with another name, date or number (the 1728 Bulanty battle next to the 1729 Anyrakay one, Altynsarin next to Valikhanov, the arithmetic next to the geometric progression, the formula for the roots next to the discriminant), so that the vectors have something to blur. Two answers lie in longer notes with headings, which split into several chunks (the 1854 Zailiyskoe fortification in the last section of a note on the 19th century; the 1985 Bayanaul park in a middle section of a note on national parks). The first version had no twins, and FTS, vectors and hybrid all scored 1.000 on it, so it could not tell anything apart; the twins were added before any setting was compared on it.
+
+| Mode | R@1 | R@5 | R@10 | MRR@10 |
+|---|---|---|---|---|
+| FTS | 1.000 | 1.000 | 1.000 | 1.000 |
+| Vectors | .947 | 1.000 | 1.000 | .974 |
+| Hybrid (k = 1, weight 0.5) | .947 | 1.000 | 1.000 | .974 |
+
+FTS finds every exact term first, as it should, and hybrid does not lose it: it is level with vectors rather than with FTS because it follows the vector ranking when the keyword hit is only worth a third place. The set is small and near the ceiling: it shows that the settings keep exact terms in the top 2, not how they rank against each other.
+
+### Similarity floor
+
+No floor is kept. The best cosine of the 24 `absent` questions is .801 to .878 (median .838); the answering passage of the 50 real questions scores .787 to .930 (median .852). The ranges overlap, so every absolute floor loses answers before it silences many questions (measured before the distractor wording fixes, which moved the cosines by at most .005):
+
+| Floor on the best cosine | Absent silenced | Answers lost |
+|---|---|---|
+| .80 | 0 of 24 | 2 |
+| .81 | 3 | 5 |
+| .82 | 7 | 10 |
+| .84 | 13 | 19 |
+
+Adding the condition that the ten best cosines lie close together does not help: best below .80 with a spread under .02 loses 1 answer and silences none; best below .81 with the same spread loses 2 and silences 2. The variant tried first (best below .805 and tenth within .020) silenced 1 of the 24 and cost one answer at R@5 and at R@10. One silenced question for one lost answer is not worth a constant read off this eval, so `hybrid.rs` has no floor. Judging whether a question has an answer needs another signal than the cosine.
+
+## Locking
+
+`library::blocking` takes the file lock `library.lock` for a whole operation. Retrieval embedded the query (e5 on CPU) and scanned every vector inside it, so imports, reading and background indexing waited. Now `retrieve` hands the lock back around those two CPU-only steps (`Library::compute`) and holds it only for SQLite reads: one connection for an existence check of vectors in the notebook's documents (and, when there are none, for the keyword search itself), one read of the vectors of the right dimension into a packed buffer, and one batched read of the fused candidates, which replaces a query per chunk. An empty snapshot skips the scan. After each gap it takes the lock again and fails with `VaultChanged` (`vault_changed` in the UI: "The library changed while searching. Try again.") if the vault was switched meanwhile; `Busy` stays for a second run of the same task. The scan decodes the buffer 128 vectors at a time instead of allocating per chunk, and the bytes of each neighbour are compared with the row afterwards, so a vector replaced during the scan is never returned stale. `concurrent_reader_can_lock_and_list_documents_during_query_embedding` takes the lock from another handle and lists the index while the query is being embedded, then checks that the operation holds the lock again. Tests cover a vault switch in either gap, a rebuild during the scan (a deleted note is not returned and a reused rowid gets no vector vote), a reused rowid whose document is outside the documents asked for, and a query of the wrong width. The lookup of a chunk by document and offset has the index `chunks(document_id, start)`, created for new caches; existing caches of the same version get it when they are opened, and lose the older index on `document_id`, which it covers (`an_existing_index_gets_the_lookup_index_and_keeps_its_vectors`).
+
+## Historical baseline (49 passages)
 
 `main` at `a3f6f0c` (retrieval code unchanged since `b8f6bb6`), 2026-12-02, Windows 11 on x86-64, e5 revision `614241f6`. The FTS numbers were identical on every run; so were the e5 numbers on this machine (another CPU might differ slightly).
 
@@ -86,9 +150,9 @@ Each cell below is R@1 / R@5 / MRR@10.
 
 **Not in sources.** Of the 3 unanswerable questions per language, these got passages anyway: fts 3 Russian and 1 Kazakh; vectors and hybrid all 6. Nothing filters by similarity (#36).
 
-**What a cosine floor would see.** The answering passage scores 0.787 to 0.930 (median 0.852). The best passage for a question with no answer scores 0.770 to 0.813 (median 0.804). The ranges overlap: a floor high enough to silence all six would also drop 9 of the 50 real answers.
+**What a cosine floor would see (49 passages).** The answering passage scores 0.787 to 0.930 (median 0.852). The best passage for a question with no answer scores 0.770 to 0.813 (median 0.804). The ranges overlap: a floor high enough to silence all six would also drop 9 of the 50 real answers.
 
-## Where it fails and why
+## Where it fails and why (49 passages, before the changes above)
 
 These are all the questions whose answer is not in the top 5. Causes marked "checked" were confirmed with a temporary test that is not part of the harness.
 
@@ -121,3 +185,4 @@ All Kazakh was written for this set. An AI review of PR #49 corrected some phras
 - Taken from the review: `kk-07` «Мұхитқа шығар жолы жоқ қай мемлекеттің жер аумағы ең үлкен?», `kk-16` «Тіктөртбұрышты алаңды қоршау үшін…», `kk-17` «…неше рет қол алысады?», `kk-19` «Бір гектар неше сотыққа тең?», `kk-26` «Дөңгелектің ауданын қалай табады?», and in passages «жеті металдың қоспасынан құйылған Тайқазан», «аталып өтеді», «Әйгерім», «ғылыми-көпшілік».
 - Still doubtful: `kk-math-probability` («ойын сүйегі» for a die, «жұп санның түсуіне қолайлы үш нәтиже»), `kk-read-water` «…ұсақ тамшыларға айналады, олардан бұлт түзіледі», and the species names «самырсын», «сусар» in `kk-geo-altai`.
 - `kk-read-village`, `kk-read-sport` and `kk-geo-altai` avoid all Kazakh-only letters on purpose, which limits word choice: «Арман домбыра сазына тамсанады», «жарыста сайысады», «серуендеп, бой жазады», «саяхатшылар жиналады, … тау мен орманды тамашалайды». Any fix must keep them free of those letters.
+- Added with issue #36, not checked by a native speaker: the 16 Kazakh fact distractors (`kk-*-fact-*`; after review: «шөлді үстірт», «альпі шалғындары», «таутекелер», «қасқа жол», «балапан кезінен», «бір ішкенде»), the nine Kazakh near misses in `absent.json` (`kk-29` to `kk-37`) and the Kazakh passages and questions of `heldout.json` (`kk-held-*`, `kk-h-*`), in particular «Түрксіб», «Қашғарға сапар шегіп», «келтірілген квадрат теңдеу», «Тіббиет заңы» and the error text «Іздеу кезінде кітапхана өзгерді. Қайталап көріңіз.».

@@ -12,7 +12,7 @@ CREATE TABLE skipped_paths(path TEXT NOT NULL, error TEXT NOT NULL);
 CREATE INDEX documents_sha ON documents(source_sha256);
 CREATE TABLE chunks(id INTEGER PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents,
  start INTEGER NOT NULL, end INTEGER NOT NULL, start_utf16 INTEGER NOT NULL,end_utf16 INTEGER NOT NULL, lang TEXT NOT NULL, text TEXT NOT NULL);
-CREATE INDEX chunks_document ON chunks(document_id);
+CREATE INDEX chunks_document_start ON chunks(document_id,start);
 CREATE TABLE vectors(chunk_id INTEGER PRIMARY KEY, dim INTEGER NOT NULL, data BLOB NOT NULL);
 CREATE VIRTUAL TABLE terms USING fts5(ru, kk, other, tokenize='unicode61 remove_diacritics 0');";
 
@@ -202,6 +202,14 @@ fn cached_connection(path: &Path, vault: &Path) -> Result<Option<Connection>> {
         .map_err(Error::from)?;
     if tables != 6 {
         return Err(Error::CorruptIndex);
+    }
+    if valid {
+        // Existing v2 caches get the lookup index of today's schema without re-embedding;
+        // the old index on `document_id` alone is a prefix of it.
+        db.execute_batch(
+            "DROP INDEX IF EXISTS chunks_document;
+             CREATE INDEX IF NOT EXISTS chunks_document_start ON chunks(document_id,start);",
+        )?;
     }
     Ok(valid.then_some(db))
 }
