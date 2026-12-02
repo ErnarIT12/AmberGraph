@@ -2,7 +2,8 @@
 use super::{
     http::{self, Flow, Timeouts},
     registry::{self, ANTHROPIC_RECOMMENDED},
-    Endpoint, Error, Finish, ModelInfo, ResolvedChat, Result, Role, StopReason, Usage,
+    Endpoint, Error, Finish, ModelInfo, ResolvedChat, ResponseFormat, Result, Role, StopReason,
+    Usage,
 };
 use reqwest::RequestBuilder;
 use serde::Deserialize;
@@ -62,7 +63,7 @@ pub async fn list_models(ep: &Endpoint<'_>) -> Result<Vec<ModelInfo>> {
 
 // The pinned 2026-10-21 API rejects temperature at every value, even for older models.
 // https://platform.claude.com/docs/en/about-claude/model-deprecations
-fn body(chat: &ResolvedChat) -> Value {
+pub(super) fn body(chat: &ResolvedChat) -> Value {
     let messages: Vec<Value> = chat
         .messages
         .iter()
@@ -82,6 +83,11 @@ fn body(chat: &ResolvedChat) -> Value {
     });
     if let Some(system) = &chat.system {
         body["system"] = json!(system);
+    }
+    // Native structured output; a plain JSON object request is left to the prompt.
+    // https://platform.claude.com/docs/en/build-with-claude/structured-outputs
+    if let Some(ResponseFormat::JsonSchema { schema }) = &chat.options.response_format {
+        body["output_config"] = json!({"format": {"type": "json_schema", "schema": schema}});
     }
     if registry::anthropic_wants_fallbacks(&chat.model) {
         body["fallbacks"] = json!("default");

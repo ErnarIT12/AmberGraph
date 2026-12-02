@@ -85,7 +85,16 @@ pub async fn list_models(ep: &Endpoint<'_>, provider: &Provider) -> Result<Vec<M
     Ok(models)
 }
 
-fn body(provider: &Provider, chat: &ResolvedChat) -> Value {
+/// OpenAI's reasoning models (o1, o3, o4-mini, gpt-5) reject a custom temperature with a 400.
+/// `gpt-5-chat` models still take one.
+/// https://platform.openai.com/docs/guides/reasoning
+fn is_reasoning_model(model: &str) -> bool {
+    let id = model.to_ascii_lowercase();
+    (id.starts_with('o') && id[1..].starts_with(|c: char| c.is_ascii_digit()))
+        || (id.starts_with("gpt-5") && !id.contains("chat"))
+}
+
+pub(super) fn body(provider: &Provider, chat: &ResolvedChat) -> Value {
     let system = chat
         .system
         .iter()
@@ -107,7 +116,7 @@ fn body(provider: &Provider, chat: &ResolvedChat) -> Value {
     }
     if let Some(format) = &chat.options.response_format {
         match (provider.json_support, format) {
-            (JsonSupport::PromptOnly, _) => {}
+            (JsonSupport::NativeSchema, ResponseFormat::JsonObject) => {}
             (JsonSupport::Object, _)
             | (JsonSupport::ObjectAndSchema, ResponseFormat::JsonObject) => {
                 body["response_format"] = json!({"type": "json_object"});
@@ -124,7 +133,8 @@ fn body(provider: &Provider, chat: &ResolvedChat) -> Value {
             }
         }
     }
-    if let Some(temperature) = chat.options.temperature {
+    let fixed_sampling = provider.id == "openai" && is_reasoning_model(&chat.model);
+    if let Some(temperature) = chat.options.temperature.filter(|_| !fixed_sampling) {
         body["temperature"] = json!(temperature);
     }
     if let Some(limit) = chat.options.max_tokens {

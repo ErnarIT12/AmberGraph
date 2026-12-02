@@ -83,6 +83,12 @@ pub enum ResponseFormat {
     JsonSchema { schema: serde_json::Value },
 }
 
+/// Whether the provider takes both a plain JSON object and a schema as response format.
+pub(crate) fn takes_object_and_schema(provider: &str) -> bool {
+    registry::find(provider)
+        .is_some_and(|p| p.json_support == registry::JsonSupport::ObjectAndSchema)
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct ChatOptions {
     pub response_format: Option<ResponseFormat>,

@@ -637,6 +637,53 @@ async fn unavailable_keychain_is_a_typed_error_without_file_fallback() {
 }
 
 #[test]
+fn openai_reasoning_models_get_no_temperature_but_the_token_cap() {
+    let openai = registry::find("openai").unwrap();
+    for (model, sent) in [
+        ("o1", false),
+        ("o3", false),
+        ("o3-mini", false),
+        ("o4-mini", false),
+        ("gpt-5", false),
+        ("gpt-5.1-mini", false),
+        ("gpt-5-chat-latest", true),
+        ("gpt-4o", true),
+    ] {
+        let mut request = chat(model);
+        request.options.temperature = Some(0.3);
+        request.options.max_tokens = Some(50);
+        let body = openai::body(openai, &request);
+        assert_eq!(body.get("temperature").is_some(), sent, "{model}");
+        assert_eq!(body["max_completion_tokens"], 50, "{model}");
+        assert!(body.get("max_tokens").is_none(), "{model}");
+    }
+    // Only OpenAI itself: a local `o3` model keeps the temperature.
+    let mut request = chat("o3");
+    request.options.temperature = Some(0.3);
+    let ollama = registry::find("ollama").unwrap();
+    assert_eq!(openai::body(ollama, &request)["temperature"], 0.3);
+}
+
+#[test]
+fn anthropic_sends_a_schema_natively_and_never_a_temperature() {
+    let schema = json!({"type": "object", "properties": {}, "additionalProperties": false});
+    let mut request = chat("claude-haiku-5-5");
+    request.options.temperature = Some(0.3);
+    request.options.response_format = Some(ResponseFormat::JsonSchema {
+        schema: schema.clone(),
+    });
+    let body = anthropic::body(&request);
+    assert_eq!(
+        body["output_config"],
+        json!({"format": {"type": "json_schema", "schema": schema}})
+    );
+    assert!(body.get("temperature").is_none());
+    assert!(body.get("response_format").is_none());
+    request.options.response_format = Some(ResponseFormat::JsonObject);
+    assert!(anthropic::body(&request).get("output_config").is_none());
+}
+
+#[test]
 fn error_codes_serialise_as_snake_case_strings() {
     assert_eq!(
         serde_json::to_string(&Error::KeychainUnavailable).unwrap(),
@@ -1403,10 +1450,13 @@ async fn chat_options_reach_only_the_supported_wire_fields() {
             );
             if id == "anthropic" {
                 assert!(body.get("temperature").is_none());
+                let native = (format != &object_format)
+                    .then(|| json!({"format": {"type": "json_schema", "schema": schema}}));
+                assert_eq!(body.get("output_config"), native.as_ref());
             } else {
                 assert_eq!(body["temperature"], 0.25, "{id}");
             }
-            let (limit, other) = if id == "openai" {
+            let (limit, other) = if matches!(id, "openai" | "xai") {
                 ("max_completion_tokens", "max_tokens")
             } else {
                 ("max_tokens", "max_completion_tokens")

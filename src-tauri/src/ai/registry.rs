@@ -19,10 +19,11 @@ pub enum Protocol {
 /// Response formats accepted by the provider's chat endpoint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JsonSupport {
-    PromptOnly,
     Object,
     ObjectAndSchema,
     SchemaOnly,
+    /// Native schema output (`output_config.format`); a plain object request is left to the prompt.
+    NativeSchema,
 }
 
 /// Static description of one provider. A future `Kind::Cli` slots in here without touching adapters.
@@ -57,7 +58,7 @@ pub const PROVIDERS: [Provider; 8] = [
     },
     Provider {
         id: "anthropic",
-        json_support: JsonSupport::PromptOnly,
+        json_support: JsonSupport::NativeSchema,
         token_limit_field: "max_tokens",
         name: "Anthropic",
         kind: Kind::ApiKey,
@@ -82,7 +83,7 @@ pub const PROVIDERS: [Provider; 8] = [
     Provider {
         id: "xai",
         json_support: JsonSupport::ObjectAndSchema,
-        token_limit_field: "max_tokens",
+        token_limit_field: "max_completion_tokens",
         name: "xAI Grok",
         kind: Kind::ApiKey,
         protocol: Protocol::OpenaiCompatible,

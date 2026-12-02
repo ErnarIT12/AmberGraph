@@ -543,6 +543,115 @@ async fn a_two_part_run_locates_quotes_retries_and_merges() {
     assert_eq!(retry[3].1, prompt::RETRY);
 }
 
+fn format_type(request: &Recorded) -> Option<String> {
+    let body: Value = serde_json::from_str(&request.body).unwrap();
+    body.pointer("/response_format/type")
+        .map(|t| t.as_str().unwrap().to_owned())
+}
+
+fn one_concept() -> Reply {
+    concepts(json!([{"title": "Фотосинтез", "definition": "d", "quote": S1}]))
+}
+
+#[tokio::test]
+async fn a_rejected_schema_steps_down_to_an_object_and_stays_there() {
+    let env = env(|request| match format_type(request).as_deref() {
+        Some("json_schema") => reply(400, json!({})),
+        _ => one_concept(),
+    })
+    .await;
+
+    let draft = extract(&env, Uuid::new_v4(), &note(), &[], &Events::default())
+        .await
+        .unwrap();
+
+    assert!(draft.finished && draft.failed_parts.is_empty());
+    let seen = env.server.seen.lock().unwrap();
+    let formats: Vec<_> = seen.iter().map(format_type).collect();
+    let (schema, object) = (
+        Some("json_schema".to_owned()),
+        Some("json_object".to_owned()),
+    );
+    assert_eq!(formats, [schema, object.clone(), object]);
+}
+
+#[tokio::test]
+async fn a_rejected_object_steps_down_to_no_format() {
+    let env = env(|request| match format_type(request) {
+        Some(_) => reply(400, json!({})),
+        None => one_concept(),
+    })
+    .await;
+
+    extract(&env, Uuid::new_v4(), &note(), &[], &Events::default())
+        .await
+        .unwrap();
+
+    let seen = env.server.seen.lock().unwrap();
+    let formats: Vec<_> = seen.iter().map(format_type).collect();
+    let (schema, object) = (
+        Some("json_schema".to_owned()),
+        Some("json_object".to_owned()),
+    );
+    assert_eq!(formats, [schema, object, None, None]);
+}
+
+#[tokio::test]
+async fn a_400_without_any_format_is_still_fatal() {
+    let env = env(|_| reply(400, json!({}))).await;
+
+    let result = extract(&env, Uuid::new_v4(), &note(), &[], &Events::default()).await;
+
+    assert_eq!(result.unwrap_err(), Error::Ai(ai::Error::BadRequest));
+    assert_eq!(env.server.seen.lock().unwrap().len(), 3);
+}
+
+/// Every object schema is closed and lists all its properties as required.
+fn assert_strict(schema: &Value) {
+    if let Some(properties) = schema.get("properties") {
+        assert_eq!(schema["additionalProperties"], false, "{schema}");
+        let mut required: Vec<&str> = schema["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r.as_str().unwrap())
+            .collect();
+        let mut keys: Vec<&str> = properties
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        required.sort_unstable();
+        keys.sort_unstable();
+        assert_eq!(required, keys);
+        properties
+            .as_object()
+            .unwrap()
+            .values()
+            .for_each(assert_strict);
+    }
+    if let Some(items) = schema.get("items") {
+        assert_strict(items);
+    }
+}
+
+#[tokio::test]
+async fn the_concept_schema_is_sent_strict_with_every_property_required() {
+    let env = env(|_| one_concept()).await;
+
+    extract(&env, Uuid::new_v4(), &note(), &[], &Events::default())
+        .await
+        .unwrap();
+
+    let seen = env.server.seen.lock().unwrap();
+    let body: Value = serde_json::from_str(&seen[0].body).unwrap();
+    let format = &body["response_format"]["json_schema"];
+    assert_eq!(format["strict"], true);
+    assert_strict(&format["schema"]);
+    assert_eq!(format["schema"]["required"], json!(["concepts"]));
+}
+
 #[tokio::test]
 async fn extraction_repairs_a_prompt_only_anthropic_answer() {
     let answer = r#"Here is the JSON:
