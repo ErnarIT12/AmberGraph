@@ -1,6 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { isTauri } from '../tauri';
-import type { Source } from './notebooks';
+import { notebookErrorKey, type Source } from './notebooks';
 
 export type EntSubject =
   | 'history_of_kazakhstan'
@@ -78,21 +78,35 @@ export type EntAnswer =
   | { kind: 'matching'; selected: [number | null, number | null] }
   | { kind: 'multiple'; selected: number[] };
 
+export type EntPoints = 0 | 1 | 2;
+export type EntMode = 'subject_drill' | 'topic_practice';
+
 export interface EntTaskResult {
   task_id: string;
   answer: EntAnswer;
-  points: 0 | 1 | 2;
+  points: EntPoints;
   elapsed_ms: number;
+  flagged: boolean;
+}
+
+export interface EntPauses {
+  count: number;
+  total_ms: number;
 }
 
 export interface EntAttempt {
   schema: 1;
   subject: EntSubject;
-  mode: 'subject_drill' | 'topic_practice';
+  mode: EntMode;
   /** Unix milliseconds, UTC. */
   started: number;
   finished: number;
   items: { item: EntItem; results: EntTaskResult[] }[];
+  /** The session it came from; null in attempts saved without one. */
+  id: string | null;
+  /** The time allowed; null for an untimed test. */
+  limit_ms: number | null;
+  pauses: EntPauses;
 }
 
 export type EntItemType = EntContent['kind'];
@@ -194,9 +208,184 @@ export interface EntGenerateArgs {
   requestId: string;
 }
 
+export interface EntTestRequest {
+  lang: EntLang;
+  medium?: EntMedium;
+  /** Allows items that did not pass blind verification. */
+  unverified?: boolean;
+  /** Whether the test has a deadline; when left out, only a drill has one. */
+  timed?: boolean;
+  test:
+    | { mode: 'subject_drill' }
+    /** `count` items (1 to 60) of the types in turn; every topic when `topics` is left out. */
+    | { mode: 'topic_practice'; types: EntItemType[]; count: number; topics?: string[] }
+    /** A practice of these bank items (1 to 60), such as the ones missed before. */
+    | { mode: 'items'; ids: string[] };
+}
+
+export interface EntPreview {
+  subject: EntSubject;
+  items: number;
+  tasks: number;
+  maximum: number;
+  /** Chosen items that did not pass blind verification. */
+  unverified: number;
+  limit_ms: number | null;
+  /** A drill with every task of the blueprint. */
+  full: boolean;
+  /** `missing` counts the items of a type that were asked for and the bank does not have. */
+  types: { kind: EntItemType; items: number; tasks: number; missing: number }[];
+  /** Official topics asked for that have no usable item. */
+  missing_topics: EntTopicRef[];
+  /** Asked-for item ids that cannot be used. */
+  missing_ids: string[];
+}
+
+export interface EntTaskView {
+  id: string;
+  answer: EntAnswer | null;
+  flagged: boolean;
+  elapsed_ms: number;
+  /** Only for an answered task in practice, which it closes. */
+  reveal?: {
+    key: EntAnswer;
+    points: EntPoints;
+    explanation: string;
+    cites: EntItem['cites'];
+  };
+}
+
+export type EntContentView =
+  | { kind: 'single'; stem: string; options: FourOptions }
+  | {
+      kind: 'context';
+      stimulus: string;
+      questions: { id: string; stem: string; options: FourOptions }[];
+    }
+  | { kind: 'matching'; stem: string; left: [string, string]; right: FourOptions }
+  | { kind: 'multiple'; stem: string; options: [...FourOptions, string, string] };
+
+export interface EntItemView {
+  id: string;
+  topic: string;
+  topic_title: string | null;
+  verified: boolean;
+  content: EntContentView;
+  /** One per question of a context block, otherwise one with the item's id. */
+  tasks: EntTaskView[];
+}
+
+export interface EntSessionView {
+  id: string;
+  subject: EntSubject;
+  mode: EntMode;
+  lang: EntLang | null;
+  started: number;
+  limit_ms: number | null;
+  remaining_ms: number | null;
+  /** Unix milliseconds; null while paused or untimed. */
+  deadline: number | null;
+  paused: boolean;
+  pauses: EntPauses;
+  tasks: number;
+  answered: number;
+  /** Empty while paused. */
+  items: EntItemView[];
+}
+
+export type EntOpen = { state: 'open'; session: EntSessionView };
+/** Submitted. A call that arrives after the deadline ends here and changes no answer. */
+export type EntFinished = { state: 'finished'; attempt: number };
+export type EntSession =
+  | EntOpen
+  | EntFinished
+  | { state: 'none' }
+  /** The session file cannot be used; it can only be discarded. */
+  | { state: 'damaged' };
+
+export interface EntScore {
+  score: number;
+  maximum: number;
+}
+
+export interface EntVerdict extends EntScore {
+  /** The subject's threshold, which is set for the full test. */
+  threshold: number;
+  full: boolean;
+  /** Only for a full drill. */
+  passed: boolean | null;
+  /** Some item did not pass blind verification. */
+  unverified: boolean;
+}
+
+export interface EntResults extends EntVerdict {
+  types: (EntScore & { kind: EntItemType })[];
+  topics: (EntScore & { topic: string; title: string | null })[];
+  tasks: {
+    task_id: string;
+    item_id: string;
+    points: EntPoints;
+    maximum: 1 | 2;
+    elapsed_ms: number;
+  }[];
+  /** Items with a task that did not get full points. */
+  missed: string[];
+}
+
+export interface EntAttemptSummary extends EntVerdict {
+  /** The number `entGetAttempt` takes. */
+  attempt: number;
+  subject: EntSubject;
+  mode: EntMode;
+  started: number;
+  finished: number;
+  limit_ms: number | null;
+  pauses: EntPauses;
+}
+
+const ENT_ERRORS: readonly string[] = ['session_open', 'no_items'];
+
+/** The i18n key of the message for a rejected ENT command. */
+export function entErrorKey(error: unknown): string {
+  return typeof error === 'string' && ENT_ERRORS.includes(error)
+    ? `ent.error.${error}`
+    : notebookErrorKey(error);
+}
+
 function call<T>(command: string, args: Record<string, unknown>): Promise<T | null> {
   return isTauri() ? invoke<T>(command, args) : Promise.resolve(null);
 }
+
+/** What `request` would give, without starting it. */
+export const entPreviewTest = (notebookId: string, request: EntTestRequest) =>
+  call<EntPreview>('ent_preview_test', { notebookId, request });
+/** Fails with `session_open` while the notebook has a session, with `no_items` on an empty test. */
+export const entStartTest = (notebookId: string, request: EntTestRequest) =>
+  call<EntOpen>('ent_start_test', { notebookId, request });
+export const entSession = (notebookId: string) => call<EntSession>('ent_session', { notebookId });
+/** An empty selection clears the answer. */
+export const entAnswer = (notebookId: string, taskId: string, answer: EntAnswer) =>
+  call<EntOpen | EntFinished>('ent_answer', { notebookId, taskId, answer });
+export const entFlag = (notebookId: string, taskId: string, flagged: boolean) =>
+  call<EntOpen | EntFinished>('ent_flag', { notebookId, taskId, flagged });
+/** Adds the time the task was on screen since the last report. */
+export const entRecordTime = (notebookId: string, taskId: string, elapsedMs: number) =>
+  call<EntOpen | EntFinished>('ent_record_time', {
+    notebookId,
+    taskId,
+    elapsedMs: Math.max(0, Math.round(elapsedMs)),
+  });
+export const entPause = (notebookId: string) =>
+  call<EntOpen | EntFinished>('ent_pause', { notebookId });
+export const entResume = (notebookId: string) =>
+  call<EntOpen | EntFinished>('ent_resume', { notebookId });
+export const entSubmit = (notebookId: string) => call<EntFinished>('ent_submit', { notebookId });
+export const entDiscard = (notebookId: string) => call<null>('ent_discard', { notebookId });
+/** Newest first. */
+export const entListAttempts = (notebookId: string) =>
+  call<EntAttemptSummary[]>('ent_list_attempts', { notebookId });
+export const entGetAttempt = (notebookId: string, attempt: number) =>
+  call<{ attempt: EntAttempt; results: EntResults }>('ent_get_attempt', { notebookId, attempt });
 
 /**
  * The cost with blind verification (`verify`, true when left out) or without it, on the default

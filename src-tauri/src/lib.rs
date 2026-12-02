@@ -89,7 +89,19 @@ pub fn run() {
             ent::commands::ent_estimate,
             ent::commands::ent_generate,
             ent::commands::ent_cancel,
-            ent::commands::ent_list_bank
+            ent::commands::ent_list_bank,
+            ent::session_commands::ent_preview_test,
+            ent::session_commands::ent_start_test,
+            ent::session_commands::ent_session,
+            ent::session_commands::ent_answer,
+            ent::session_commands::ent_flag,
+            ent::session_commands::ent_record_time,
+            ent::session_commands::ent_pause,
+            ent::session_commands::ent_resume,
+            ent::session_commands::ent_submit,
+            ent::session_commands::ent_discard,
+            ent::session_commands::ent_list_attempts,
+            ent::session_commands::ent_get_attempt
         ])
         .run(tauri::generate_context!())
         .expect("error while running Amber");

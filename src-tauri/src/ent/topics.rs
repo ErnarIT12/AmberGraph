@@ -6,7 +6,7 @@
 //! specification prints; nothing is translated or invented. Kazakh and Russian language
 //! and literature also have a `.second.json` list for schools whose language of
 //! instruction is not the subject's language.
-use super::blueprint::Subject;
+use super::{blueprint::Subject, model};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -24,6 +24,16 @@ pub enum Lang {
     En,
     Ru,
     Kk,
+}
+
+/// The titles of an item are in the item's language.
+impl From<model::Lang> for Lang {
+    fn from(lang: model::Lang) -> Self {
+        match lang {
+            model::Lang::Ru => Self::Ru,
+            model::Lang::Kk => Self::Kk,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]

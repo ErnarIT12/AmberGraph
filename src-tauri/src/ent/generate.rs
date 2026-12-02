@@ -7,10 +7,11 @@
 //! keeps its work.
 
 use super::{
+    attempt::kind,
     batch::{self, Askers},
     draft,
     jobs::Cancel,
-    model::{Content, Item},
+    model::Item,
     plan::{self, ItemType},
     prepare::{Prepared, TopicRef},
     verify, Reason,
@@ -54,15 +55,6 @@ pub struct Report {
     /// Topics no slot reached are not judged yet, so their absence here promises nothing.
     pub missing: Vec<TopicRef>,
     pub cancelled: bool,
-}
-
-fn kind_of(item: &Item) -> ItemType {
-    match item.content {
-        Content::Single { .. } => ItemType::Single,
-        Content::Context { .. } => ItemType::Context,
-        Content::Matching { .. } => ItemType::Matching,
-        Content::Multiple { .. } => ItemType::Multiple,
-    }
 }
 
 /// Runs the job with the model the student agreed to. `save` stores a batch's accepted items
@@ -155,7 +147,7 @@ where
 
 fn duplicate(item: Item) -> Dropped {
     Dropped {
-        kind: kind_of(&item),
+        kind: kind(&item),
         topic: item.topic,
         reason: Reason::Duplicate,
     }

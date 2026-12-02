@@ -1,4 +1,5 @@
 //! ENT subject drills and practice records stored in the student's notebook.
+pub mod assemble;
 pub mod attempt;
 pub mod bank;
 mod batch;
@@ -11,13 +12,19 @@ pub mod jobs;
 pub mod model;
 pub mod plan;
 pub mod prepare;
+pub mod results;
 pub mod scoring;
+pub mod session;
+pub mod session_commands;
 pub mod store;
 pub mod topics;
 mod verify;
+pub mod view;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_assemble;
 #[cfg(test)]
 mod tests_bank;
 #[cfg(test)]
@@ -28,6 +35,8 @@ mod tests_control;
 mod tests_job;
 #[cfg(test)]
 mod tests_plan;
+#[cfg(test)]
+mod tests_session;
 #[cfg(test)]
 mod tests_store;
 #[cfg(test)]
