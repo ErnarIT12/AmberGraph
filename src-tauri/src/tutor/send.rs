@@ -4,6 +4,7 @@
 //! the model call in between runs without it.
 
 use super::chats::{self, ChatSummary, Mode, Role, Source, Turn};
+use super::citations::cited_numbers;
 use super::notebook::{self, vault_of};
 use super::progress;
 use super::prompt::{self, Preferences};
@@ -14,7 +15,6 @@ use crate::library::{hybrid, Library};
 use crate::scheduler;
 use serde::Serialize;
 use std::{
-    collections::BTreeSet,
     future::Future,
     path::{Path, PathBuf},
     sync::Arc,
@@ -217,7 +217,10 @@ async fn ask(
     let done = engine
         .complete_streaming(request, request_id, |piece| show(filter.push(piece)))
         .await?;
-    show(filter.finish());
+    show(filter.finish(matches!(
+        done.stop_reason,
+        StopReason::Cancelled | StopReason::MaxTokens
+    )));
     Ok(Outcome {
         text: text.trim().to_owned(),
         preferences: filter.found,
@@ -265,33 +268,6 @@ where
             Err(error)
         }
     }
-}
-
-/// Bracketed groups of one to three ASCII digits per number, as in parseMarkdown.ts.
-pub(super) fn cited_numbers(answer: &str, sources: usize) -> BTreeSet<u32> {
-    // ECMAScript whitespace also includes the byte-order mark and excludes NEL.
-    let space = |c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}');
-    let mut cited = BTreeSet::new();
-    for segment in answer.split('[').skip(1) {
-        let Some((group, _)) = segment.split_once(']') else {
-            continue;
-        };
-        if group.starts_with(space) || group.ends_with(space) {
-            continue;
-        }
-        let numbers = group.split(',').map(|part| part.trim_matches(space));
-        if numbers
-            .clone()
-            .all(|n| (1..=3).contains(&n.len()) && n.bytes().all(|digit| digit.is_ascii_digit()))
-        {
-            cited.extend(
-                numbers
-                    .filter_map(|n| n.parse::<u32>().ok())
-                    .filter(|&n| (1..=sources).contains(&(n as usize))),
-            );
-        }
-    }
-    cited
 }
 
 /// Saves the exchange: the student's message and the answer with the passages it cites go to

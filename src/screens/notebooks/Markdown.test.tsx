@@ -81,10 +81,17 @@ describe('Markdown', () => {
     }
   });
 
-  it('keeps a bracket group with no known passage as one piece of text', () => {
-    show('The interval [0, 1] and a lone [7].');
+  it('shows a bracket group with no known passage exactly as written', () => {
+    show('Between [0,1] and [03, 04] and a lone [7].');
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByText('The interval [0, 1] and a lone [7].')).toBeInTheDocument();
+    expect(screen.getByText('Between [0,1] and [03, 04] and a lone [7].')).toBeInTheDocument();
+  });
+
+  it('keeps the spacing of the part of a group that has no passage', () => {
+    const { container } = show('See [2, 07] and [2,7].');
+    expect(screen.getAllByRole('button', { name: 'Source 2: Calculus notes' })).toHaveLength(2);
+    // A chip hugs its word; what has no passage stays as spaced as it was written.
+    expect(container.textContent).toBe('See2 [07] and2[7].');
   });
 
   it('keeps the space before a group whose first number has no passage', () => {

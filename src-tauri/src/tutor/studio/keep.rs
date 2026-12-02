@@ -4,10 +4,11 @@
 use super::data::{Cards, Question, QuestionKind, Quiz};
 use super::{store, Kind, StudioItem};
 use crate::ai::{self, Engine};
-use crate::concepts::prompt::{capped, defuse, json_value};
+use crate::concepts::prompt::{capped, json_value};
 use crate::concepts::{self, AcceptedConcept, Concept};
 use crate::library::Library;
 use crate::tutor::notebook::vault_of;
+use crate::tutor::prompt::safe;
 use crate::tutor::{Error, Result, TutorError};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -152,18 +153,14 @@ pub fn question(lib: &Library, notebook: Uuid, item_id: &str, index: u32) -> Res
     }
 }
 
-/// Text from the student or the quiz with the tags of our wrappers opened.
-fn neutral(text: &str) -> String {
-    defuse(&defuse(&defuse(text, "question"), "reference"), "student")
-}
-
+/// The question, its reference and the student's answer, none able to close its wrapper.
 fn user_message(question: &Question, answer: &str) -> String {
     format!(
         "<question>\n{}\n</question>\n\n<reference>\nAnswer: {}\nExplanation: {}\n</reference>\n\n<student_answer>\n{}\n</student_answer>",
-        neutral(&question.prompt),
-        neutral(question.answer.as_deref().unwrap_or_default()),
-        neutral(&question.explanation),
-        neutral(answer)
+        safe(&question.prompt),
+        safe(question.answer.as_deref().unwrap_or_default()),
+        safe(&question.explanation),
+        safe(answer)
     )
 }
 

@@ -327,9 +327,12 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     },
 
     newChat: () => {
+      const { openId } = get();
       abandonReply();
       loadSeq += 1;
       set({ chatId: null, turns: [], chatLoading: false });
+      // A first reply still on its way is this notebook's new chat: show it, not an empty one.
+      if (openId) reattach(openId, null, []);
     },
 
     switchChat: async (chatId) => {
@@ -342,21 +345,30 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
     removeChat: async (chatId) => {
       const { openId } = get();
       if (!openId) return;
+      const cancel = (rec: RunRecord) => void cancelChat(rec.live.requestId).catch(() => undefined);
       const running = runOf(openId, chatId);
-      if (running) void cancelChat(running[1].live.requestId).catch(() => undefined);
+      if (running) cancel(running[1]);
       try {
         await deleteChat(openId, chatId);
       } catch (error) {
-        set({ sendError: notebookErrorKey(error) });
+        // The error is for the notebook it happened in, not for one opened since.
+        if (get().openId === openId) set({ sendError: notebookErrorKey(error) });
         return;
       }
-      // Forgotten only once the chat is gone: if the delete fails, the reply ends like any other.
-      if (running) runs.delete(running[0]);
+      // A reply is forgotten only once its chat is gone: had the delete failed, it would end like
+      // any other. One that started in the meantime goes too.
+      const late = runOf(openId, chatId);
+      if (late) {
+        if (late[0] !== running?.[0]) cancel(late[1]);
+        runs.delete(late[0]);
+      }
       set((s) => {
         const drafts = { ...s.drafts };
         delete drafts[draftKey(openId, chatId)];
-        return { drafts, chats: s.chats.filter((c) => c.id !== chatId) };
+        return { drafts };
       });
+      if (get().openId !== openId) return;
+      set((s) => ({ chats: s.chats.filter((c) => c.id !== chatId) }));
       if (get().chatId === chatId) get().newChat();
     },
 
@@ -365,8 +377,9 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
       const text = original.trim();
       const { openId, chatId, sending, mode } = get();
       if (!text || !openId || sending) return;
-      // Its reply is still on the way (the chat was only just opened again).
-      if (chatId && runOf(openId, chatId)) return;
+      // Its reply is still on the way (the chat was only just opened again). That holds for a
+      // new chat too, whose reply is not on screen yet.
+      if (runOf(openId, chatId)) return;
       const nb = get().notebooks.find((n) => n.id === openId);
       if (nb && noneSelected(nb)) {
         set({ sendError: 'notebooks.chat.selectSources' });
@@ -419,6 +432,10 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
       };
       /** A reply that ended while its chat was away: show what the backend saved. */
       const settleAway = async (summary: ChatSummary | null) => {
+        // A new chat saved while away has its id now, and what was typed for it goes along.
+        if (chatId === null && summary) {
+          set((s) => ({ drafts: moveDraft(s.drafts, key, draftKey(openId, summary.id)) }));
+        }
         void get().loadRecent();
         if (get().openId !== openId) return;
         const chats = [...((await listChats(openId)) ?? [])].sort(byNewest);
@@ -428,11 +445,7 @@ export const useNotebooksStore = create<NotebooksState>((set, get) => {
         // Looking at that chat (or the empty draft it came from) with nothing else running.
         if (activeRun === null && (viewing === chatId || (chatId === null && viewing === null))) {
           const id = chatId ?? summary?.id;
-          if (!id) return;
-          if (chatId === null) {
-            set((s) => ({ drafts: moveDraft(s.drafts, key, draftKey(openId, id)) }));
-          }
-          await loadInto(openId, id, ++loadSeq);
+          if (id) await loadInto(openId, id, ++loadSeq);
         }
       };
       try {

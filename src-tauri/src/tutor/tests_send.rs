@@ -5,7 +5,7 @@ use super::prompt::system;
 use super::send::{finish, prepare, send, TutorEvent};
 use super::{Error, NotebookPatch, TutorError};
 use crate::ai::{
-    tests::{fixture, mock, openai_chunk, Fixture, Mock, Reply},
+    tests::{fixture, mock, openai_chunk, sse, Fixture, Mock, Reply},
     Engine, StopReason,
 };
 use crate::library::{tests::indexed_vault, Library};
@@ -297,25 +297,42 @@ async fn only_the_passages_an_answer_cites_are_kept_with_it() {
     .contains("## Sources"));
 }
 
-#[test]
-fn grouped_citations_only_keep_numbers_from_valid_groups_in_range() {
-    let kept = |answer| {
-        super::send::cited_numbers(answer, 3)
-            .into_iter()
-            .collect::<Vec<_>>()
+#[tokio::test]
+async fn an_answer_out_of_tokens_inside_a_preference_drops_the_half_note() {
+    let cut_off = openai_chunk("Done. <preference>stud")
+        + "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n";
+    let w = world(sse(&cut_off), true).await;
+    let (result, events) = w.say(w.calc, None, "What is a derivative?", "r1").await;
+    let chat = chats::load(&w.vault, w.calc, &result.unwrap().id).unwrap();
+    assert_eq!(shown(&events), "Done. ");
+    assert_eq!(chat.turns[1].text, "Done.");
+    assert_eq!(
+        events.last(),
+        Some(&TutorEvent::Done {
+            stop_reason: StopReason::MaxTokens
+        })
+    );
+}
+
+#[tokio::test]
+async fn stopping_inside_a_preference_before_any_text_saves_nothing() {
+    let partial = Reply::Sse {
+        chunks: vec![openai_chunk("<preference>stud").into_bytes()],
+        hold: true,
     };
-    assert_eq!(kept("[1, 2]"), [1, 2]);
-    assert_eq!(kept("[1,3]"), [1, 3]);
-    assert_eq!(kept("[002 ,\t1, 2, 0, 7] [3]"), [1, 2, 3]);
-    // The same whitespace as the app's parser: a byte-order mark is space, NEL is not.
-    assert_eq!(kept("[1,\u{feff}2]"), [1, 2]);
-    for answer in [
-        "[7]",
-        "No sources.",
-        "[ 1] [2 ] [3,] [one,1] [0001] [1,\u{85}2]",
-    ] {
-        assert!(kept(answer).is_empty(), "{answer}");
-    }
+    let w = world(partial, true).await;
+    let stop = async {
+        while w.requests() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        w.engine.cancel("r1");
+    };
+    let ((result, events), ()) =
+        tokio::join!(w.say(w.calc, None, "What is a derivative?", "r1"), stop);
+    assert_eq!(result.unwrap_err(), Error::Tutor(TutorError::Cancelled));
+    assert_eq!(shown(&events), "");
+    assert!(chats::list(&w.vault, w.calc).unwrap().is_empty());
 }
 
 #[tokio::test]

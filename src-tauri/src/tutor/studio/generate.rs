@@ -236,12 +236,7 @@ fn message(
         task(spec, topic)
     ));
     for c in cited {
-        out.push_str(&format!(
-            "[{}] ({}) {}\n",
-            c.source.n,
-            safe(&c.source.title),
-            safe(&c.text)
-        ));
+        out.push_str(&prompt::passage_line(c));
     }
     out.push_str("</passages>");
     out

@@ -49,7 +49,8 @@ interface Internals {
 function fakeBackend(
   chats: Record<string, Chat> = {},
   loadDelays: Record<string, Promise<void>> = {},
-  deleteError?: string,
+  /** What deleting a chat does: returns when it is done, or throws (or rejects) an error code. */
+  onDelete: () => unknown = () => null,
 ) {
   const calls: Array<{ cmd: string; args: Record<string, unknown> | undefined }> = [];
   let emit: (event: TutorEvent) => void = () => undefined;
@@ -80,8 +81,7 @@ function fakeBackend(
         return (loadDelays[id] ?? Promise.resolve()).then(() => chats[id]);
       }
       case 'delete_chat':
-        if (deleteError) throw deleteError;
-        return null;
+        return onDelete();
       case 'cancel_chat':
         return null;
       case 'tutor_send': {
@@ -502,19 +502,22 @@ describe('notebooks store', () => {
   });
 
   it('a new chat that ends while away appears in the list and shows its saved answer', async () => {
-    const backend = fakeBackend({ [NEW.id]: chat(NEW.id, 'saved') });
+    const backend = fakeBackend({
+      'c-old': chat('c-old', 'Limits?'),
+      [NEW.id]: chat(NEW.id, 'saved'),
+    });
     const store = useNotebooksStore;
     await store.getState().open('nb');
     store.getState().newChat();
     const sending = store.getState().send('Q');
     await tick();
     backend.emit({ type: 'delta', text: 'Part' });
-    store.getState().close();
-    await store.getState().open('nb');
-    store.getState().newChat();
     store.getState().setDraft('Next');
-    const lists = backend.callsTo('list_chats').length;
+    await store.getState().switchChat('c-old');
+    // The reply ends while another chat is on screen; then the empty chat is chosen.
     backend.emit({ type: 'done', stop_reason: 'end_turn' });
+    store.getState().newChat();
+    const lists = backend.callsTo('list_chats').length;
     backend.settle(NEW);
     await sending;
     await tick();
@@ -524,9 +527,124 @@ describe('notebooks store', () => {
     expect(currentDraft(store.getState())).toBe('Next');
   });
 
+  it('a new chat saved while another is on screen takes its next draft along', async () => {
+    const backend = fakeBackend({ 'c-old': chat('c-old', 'Limits?') });
+    const store = useNotebooksStore;
+    await store.getState().open('nb');
+    store.getState().newChat();
+    const sending = store.getState().send('First');
+    await tick();
+    backend.emit({ type: 'delta', text: 'Part' });
+    store.getState().setDraft('Next');
+    await store.getState().switchChat('c-old');
+    backend.emit({ type: 'done', stop_reason: 'end_turn' });
+    backend.settle(NEW);
+    await sending;
+    await tick();
+    expect(store.getState().chatId).toBe('c-old');
+    await store.getState().switchChat(NEW.id);
+    expect(currentDraft(store.getState())).toBe('Next');
+  });
+
+  it('New chat brings back the first reply that is still on its way', async () => {
+    const backend = fakeBackend({ 'c-old': chat('c-old', 'Limits?') });
+    const store = useNotebooksStore;
+    await store.getState().open('nb');
+    store.getState().newChat();
+    const first = store.getState().send('First');
+    await tick();
+    backend.emit({ type: 'delta', text: 'Part' });
+    await store.getState().switchChat('c-old');
+    store.getState().newChat();
+    const s = store.getState();
+    expect(s.chatId).toBeNull();
+    expect(s.sending).toBe(true);
+    expect(s.live?.text).toBe('Part');
+    expect(s.turns).toEqual([{ role: 'user', text: 'First', sources: [] }]);
+    // No second reply starts beside it.
+    await store.getState().send('Second');
+    expect(backend.callsTo('tutor_send')).toHaveLength(1);
+    backend.emit({ type: 'done', stop_reason: 'end_turn' });
+    backend.settle(NEW);
+    await first;
+    expect(store.getState().chatId).toBe(NEW.id);
+  });
+
+  it('starts no second reply in a new chat that is still answering, even before it shows again', async () => {
+    const backend = fakeBackend();
+    const store = useNotebooksStore;
+    await store.getState().open('nb');
+    store.getState().newChat();
+    const first = store.getState().send('First');
+    await tick();
+    backend.emit({ type: 'delta', text: 'Part' });
+    store.getState().close();
+    // The chat list is still on its way, so the first reply is not on screen yet.
+    const reopening = store.getState().open('nb');
+    void store.getState().send('Second');
+    await tick();
+    expect(backend.callsTo('tutor_send')).toHaveLength(1);
+    await reopening;
+    backend.emit({ type: 'done', stop_reason: 'end_turn' });
+    backend.settle(NEW);
+    await first;
+  });
+
+  it('cancels a message sent while its chat is being deleted', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<null>((resolve) => (release = () => resolve(null)));
+    const backend = fakeBackend({ [NEW.id]: chat(NEW.id, 'x') }, {}, () => gate);
+    const store = useNotebooksStore;
+    await store.getState().open('nb');
+    const removing = store.getState().removeChat(NEW.id);
+    const sending = store.getState().send('Late');
+    await tick();
+    const requestId = store.getState().live?.requestId;
+    release();
+    await removing;
+    expect(backend.callsTo('cancel_chat').map((c) => c.args)).toEqual([{ requestId }]);
+    const s = store.getState();
+    expect([s.chatId, s.live, s.sending, s.turns]).toEqual([null, null, false, []]);
+    backend.settle(new Error('cancelled'));
+    await sending;
+    expect(store.getState().turns).toEqual([]);
+  });
+
+  it('keeps the error of a failed delete to the notebook it happened in', async () => {
+    let fail: () => void = () => undefined;
+    const gate = new Promise<null>((_, reject) => (fail = () => reject('permission_denied')));
+    fakeBackend({}, {}, () => gate);
+    const store = useNotebooksStore;
+    await store.getState().open('nb');
+    const removing = store.getState().removeChat(OLD.id);
+    await store.getState().open('nb2');
+    fail();
+    await removing;
+    expect(store.getState().openId).toBe('nb2');
+    expect(store.getState().sendError).toBeNull();
+  });
+
+  it('leaves the notebook on screen alone when a delete in another one finishes', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<null>((resolve) => (release = () => resolve(null)));
+    // The fake lists the same chats for every notebook, and opens the newest.
+    fakeBackend({ [NEW.id]: chat(NEW.id, 'x') }, {}, () => gate);
+    const store = useNotebooksStore;
+    await store.getState().open('nb');
+    const removing = store.getState().removeChat(NEW.id);
+    await store.getState().open('nb2');
+    release();
+    await removing;
+    const s = store.getState();
+    expect([s.openId, s.chatId]).toEqual(['nb2', NEW.id]);
+    expect(s.chats.map((c) => c.id)).toEqual([NEW.id, OLD.id]);
+  });
+
   it('a delete that fails during a reply ends it and hands back the unsent message', async () => {
     const history = chat(NEW.id, 'x');
-    const backend = fakeBackend({ [NEW.id]: history }, {}, 'permission_denied');
+    const backend = fakeBackend({ [NEW.id]: history }, {}, () => {
+      throw 'permission_denied';
+    });
     const store = useNotebooksStore;
     await store.getState().open('nb');
     const sending = store.getState().send('Hi');

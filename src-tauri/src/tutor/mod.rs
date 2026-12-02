@@ -3,6 +3,7 @@
 
 mod calendar;
 pub mod chats;
+mod citations;
 pub mod notebook;
 mod progress;
 mod prompt;
@@ -10,6 +11,8 @@ pub mod send;
 pub mod studio;
 #[cfg(test)]
 mod tests_chats;
+#[cfg(test)]
+mod tests_citations;
 #[cfg(test)]
 mod tests_notebook;
 #[cfg(test)]

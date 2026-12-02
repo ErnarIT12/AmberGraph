@@ -31,19 +31,21 @@ function renderInline(nodes: Inline[], sources: Source[]): ReactNode[] {
         );
       case 'math':
         return <MathSpan key={index} tex={node.text} />;
-      case 'cite':
-        // With no passage behind any number it is not a citation (an interval, say): one text.
-        if (!node.numbers.some(sourceOf)) {
-          return <Fragment key={index}>{`[${node.numbers.join(', ')}]`}</Fragment>;
-        }
+      case 'cite': {
+        // With no passage behind any number it is not a citation (an interval, say): as written.
+        if (!node.numbers.some(sourceOf)) return <Fragment key={index}>{node.raw}</Fragment>;
+        // A number without a passage keeps the space it had in the group: "2", " 07".
+        const written = node.raw.slice(1, -1).split(',');
         return (
           <Fragment key={index}>
             {node.numbers.map((n, occurrence) => {
               const source = sourceOf(n);
-              return source ? <CitationChip key={occurrence} source={source} /> : `[${n}]`;
+              if (source) return <CitationChip key={occurrence} source={source} />;
+              return (written[occurrence] ?? String(n)).trimEnd().replace(/\S+$/, '[$&]');
             })}
           </Fragment>
         );
+      }
     }
   });
 }

@@ -101,21 +101,79 @@ pub fn number(found: impl IntoIterator<Item = Found>) -> Vec<Cited> {
     cited
 }
 
-/// Notebook text and passages are data: the `<` of any tag the app uses as a delimiter, or
-/// reads from the model, becomes `&lt;`, whatever its case and spacing.
+/// Every tag the app puts around data or reads from the model's answer; `student` covers
+/// `<student_answer>`.
+const TAGS: [&str; 6] = [
+    "passages",
+    "preference",
+    "progress",
+    "question",
+    "reference",
+    "student",
+];
+
+/// Unicode control (`Cc`) and format (`Cf`) characters. They show nothing, so they must not
+/// hide a tag.
+fn invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{ad}'
+                | '\u{600}'..='\u{605}'
+                | '\u{61c}'
+                | '\u{6dd}'
+                | '\u{70f}'
+                | '\u{890}'..='\u{891}'
+                | '\u{8e2}'
+                | '\u{180e}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206f}'
+                | '\u{feff}'
+                | '\u{fff9}'..='\u{fffb}'
+                | '\u{110bd}'
+                | '\u{110cd}'
+                | '\u{13430}'..='\u{1343f}'
+                | '\u{1bca0}'..='\u{1bca3}'
+                | '\u{1d173}'..='\u{1d17a}'
+                | '\u{e0001}'
+                | '\u{e0020}'..='\u{e007f}'
+        )
+}
+
+/// Whether the text after a `<` starts one of `TAGS`, in any case, past slashes, spaces and
+/// invisible characters.
+fn opens_tag(after: &str) -> bool {
+    let name = after
+        .chars()
+        .filter(|&c| !invisible(c))
+        .skip_while(|&c| c == '/' || c.is_whitespace())
+        .map(|c| c.to_ascii_lowercase());
+    TAGS.iter()
+        .any(|tag| name.clone().take(tag.len()).eq(tag.chars()))
+}
+
+/// Notebook text, passages and model-written text are data: a `<`, or its full-width or small
+/// form, that opens one of the app's tags becomes `&lt;`.
 pub(super) fn safe(text: &str) -> String {
-    let mut parts = text.split('<');
-    let mut out = String::from(parts.next().unwrap_or_default());
-    for part in parts {
-        let name = part.trim_start_matches(|c: char| c == '/' || c.is_whitespace());
-        let control = ["passages", "preference", "progress"].iter().any(|tag| {
-            name.get(..tag.len())
-                .is_some_and(|head| head.eq_ignore_ascii_case(tag))
-        });
-        out.push_str(if control { "&lt;" } else { "<" });
-        out.push_str(part);
+    let mut out = String::with_capacity(text.len());
+    for (at, c) in text.char_indices() {
+        if matches!(c, '<' | '\u{ff1c}' | '\u{fe64}') && opens_tag(&text[at + c.len_utf8()..]) {
+            out.push_str("&lt;");
+        } else {
+            out.push(c);
+        }
     }
     out
+}
+
+/// One passage as the prompts list it. The title goes on one line, so that it cannot pass
+/// for another passage's header.
+pub(super) fn passage_line(passage: &Cited) -> String {
+    let title = safe(&passage.source.title);
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("[{}] ({title}) {}\n", passage.source.n, safe(&passage.text))
 }
 
 /// Today's date, the goal, the preferences, the progress block and the numbered passages,
@@ -152,12 +210,7 @@ fn context(today: &str, notebook: &Notebook, cited: &[Cited], progress: &str) ->
     }
     out.push_str("\nPassages for the next message only; cite them as [n].\n<passages>\n");
     for c in cited {
-        out.push_str(&format!(
-            "[{}] ({}) {}\n",
-            c.source.n,
-            safe(&c.source.title),
-            safe(&c.text)
-        ));
+        out.push_str(&passage_line(c));
     }
     out.push_str("</passages>");
     out
@@ -180,9 +233,10 @@ pub fn messages(
         if text.is_empty() {
             continue;
         }
-        let role = match turn.role {
-            Role::User => AiRole::User,
-            Role::Tutor => AiRole::Assistant,
+        // An earlier answer can hold a tag the app showed as text; sent back, it opens nothing.
+        let (role, text) = match turn.role {
+            Role::User => (AiRole::User, text),
+            Role::Tutor => (AiRole::Assistant, safe(&text)),
         };
         out.push(say(role, text));
     }
@@ -219,7 +273,15 @@ impl Preferences {
                     .char_indices()
                     .nth(MAX_PREFERENCE_BLOCK + CLOSE.len());
                 let window = &self.pending[..limit.map_or(self.pending.len(), |(at, _)| at)];
-                if let Some(end) = window.find(CLOSE) {
+                let end = window.find(CLOSE);
+                let again = window
+                    .find(OPEN)
+                    .filter(|&at| end.is_none_or(|end| at < end));
+                if let Some(again) = again {
+                    // A second opener first: the outer one started no block.
+                    shown.push_str(OPEN);
+                    shown.extend(self.pending.drain(..again));
+                } else if let Some(end) = end {
                     let text = one_line(&self.pending[..end]);
                     if !text.is_empty() {
                         self.found.push(text);
@@ -248,13 +310,15 @@ impl Preferences {
         }
     }
 
-    /// The end of the answer: whatever was held back is text after all.
-    pub fn finish(&mut self) -> String {
+    /// The end of the answer: whatever was held back is text after all, unless the answer was
+    /// `cut_short` (stopped, or out of tokens). Then it may be half a note to the app, and is
+    /// dropped.
+    pub fn finish(&mut self, cut_short: bool) -> String {
         let rest = std::mem::take(&mut self.pending);
-        if std::mem::take(&mut self.inside) {
-            format!("{OPEN}{rest}")
-        } else {
-            rest
+        match (std::mem::take(&mut self.inside), cut_short) {
+            (_, true) => String::new(),
+            (true, false) => format!("{OPEN}{rest}"),
+            (false, false) => rest,
         }
     }
 }
