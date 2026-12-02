@@ -277,7 +277,13 @@ pub(super) fn to_markdown(html: &str) -> (Option<String>, String) {
     let title = [og, Some(doc.select("title").text().to_string())]
         .into_iter()
         .flatten()
-        .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
+        .map(|t| {
+            t.split_whitespace()
+                .flat_map(|word| std::iter::once(' ').chain(word.chars()))
+                .skip(1)
+                .take(super::notes::MAX_TITLE_CHARS)
+                .collect::<String>()
+        })
         .find(|t| !t.is_empty());
     let mut out = Out::default();
     let scope = ["article", "main", "body"]
@@ -300,6 +306,21 @@ pub(super) fn to_markdown(html: &str) -> (Option<String>, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounds_both_html_title_sources_in_unicode_characters() {
+        let title = "🍎".repeat(super::super::notes::MAX_TITLE_CHARS + 1);
+        for head in [
+            format!("<title>{title}</title>"),
+            format!(r#"<meta property="og:title" content="{title}">"#),
+        ] {
+            let (title, _) = to_markdown(&head);
+            assert_eq!(
+                title.unwrap(),
+                "🍎".repeat(super::super::notes::MAX_TITLE_CHARS)
+            );
+        }
+    }
 
     #[test]
     fn keeps_structure_and_drops_page_chrome() {

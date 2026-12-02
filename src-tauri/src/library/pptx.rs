@@ -1,9 +1,14 @@
 //! PowerPoint presentations to Markdown: one section per slide, speaker notes as a quote.
+use super::notes::{append_markdown, MAX_BYTES};
 use super::office::{walk, Item, Package};
 use super::{Error, Result};
 
 /// Returns the presentation title (if the file has one) and its Markdown.
 pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
+    extract_with_limit(bytes, MAX_BYTES)
+}
+
+fn extract_with_limit(bytes: &[u8], cap: u64) -> Result<(Option<String>, String)> {
     let mut package = Package::open(bytes)?;
     let mut read = |name: &str| package.read(name)?.ok_or(Error::InvalidDocument);
     let presentation = read("ppt/presentation.xml")?;
@@ -27,19 +32,19 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
             !matches!(ph, Some("sldNum" | "ftr" | "dt"))
         })?;
         any_text |= !paragraphs.is_empty();
-        out.push_str(&format!("## Slide {}\n\n", n + 1));
+        let gap = if out.is_empty() { "" } else { "\n\n" };
+        append_markdown(&mut out, &[gap, &format!("## Slide {}", n + 1)], cap)?;
         for paragraph in paragraphs {
-            out.push_str(&paragraph);
-            out.push_str("\n\n");
+            append_markdown(&mut out, &["\n\n", &paragraph], cap)?;
         }
         if let Some(notes) = notes_of(&mut read, &path)? {
-            out.push_str(&format!("> Notes: {notes}\n\n"));
+            append_markdown(&mut out, &["\n\n> Notes: ", &notes], cap)?;
         }
     }
     if !any_text {
         return Err(Error::NoText);
     }
-    Ok((package.title(), out.trim_end().to_owned()))
+    Ok((package.title(), out))
 }
 
 /// Speaker notes of one slide, found through the slide's own relationships.
@@ -203,6 +208,15 @@ mod tests {
             text,
             "## Slide 1\n\nКлетка\n\nЯдро & мембрана\n\nОрганоиды\n\n## Slide 2\n\nМитоз\n\n> Notes: Рассказать про фазы"
         );
+    }
+
+    #[test]
+    fn caps_the_combined_markdown_including_formatting() {
+        let bytes = deck();
+        let output = extract(&bytes).unwrap();
+        let size = output.1.len() as u64;
+        assert_eq!(extract_with_limit(&bytes, size).unwrap(), output);
+        assert_eq!(extract_with_limit(&bytes, size - 1), Err(Error::TooLarge));
     }
 
     #[test]

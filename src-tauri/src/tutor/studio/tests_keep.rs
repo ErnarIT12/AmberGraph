@@ -50,7 +50,7 @@ async fn kept_cards_become_concepts_anchored_to_the_passages_they_cite() {
         {"front": "Integral", "back": "The area.", "cites": [1]},
     ]}))
     .await;
-    store::set_progress(&w.vault, w.calc, &item.id, json!({"score": 3})).unwrap();
+    store::set_progress(&w.vault, w.calc, &item.id, json!({"kept": [2]})).unwrap();
 
     let kept = keep(&w.lib, w.calc, &item.id, &[0, 1, 2, 2]).unwrap();
     let titles: Vec<_> = kept.iter().map(|c| c.title.as_str()).collect();
@@ -90,7 +90,7 @@ async fn kept_cards_become_concepts_anchored_to_the_passages_they_cite() {
         .unwrap()
         .progress
         .unwrap();
-    assert_eq!(progress, json!({"score": 3, "kept": [0, 2]}));
+    assert_eq!(progress, json!({"kept": [0, 2]}));
 
     // Keeping again changes nothing.
     keep(&w.lib, w.calc, &item.id, &[0]).unwrap();

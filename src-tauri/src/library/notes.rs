@@ -246,7 +246,7 @@ fn import_video(db: &mut Connection, vault: &Path, video: &youtube::Transcript) 
 }
 
 const MAX_PASTED_BYTES: usize = 2 * 1024 * 1024;
-const MAX_TITLE_CHARS: usize = 200;
+pub(super) const MAX_TITLE_CHARS: usize = 200;
 const DERIVED_TITLE_CHARS: usize = 80;
 
 /// Pasted text saved as a source. Line endings are normalised before hashing, so the same
@@ -294,6 +294,18 @@ fn import_pasted(db: &mut Connection, vault: &Path, title: &str, text: &str) -> 
     )
 }
 
+/// Count the UTF-8 bytes of the entire addition before growing the output buffer.
+pub(super) fn append_markdown(out: &mut String, parts: &[&str], cap: u64) -> Result<()> {
+    let added: u64 = parts.iter().map(|s| s.len() as u64).sum();
+    if added > cap.saturating_sub(out.len() as u64) {
+        return Err(Error::TooLarge);
+    }
+    for part in parts {
+        out.push_str(part);
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn store(
     db: &mut Connection,
@@ -314,7 +326,7 @@ fn store(
     };
     let meta = Metadata {
         id: uuid::Builder::from_custom_bytes(id_bytes).into_uuid(),
-        title,
+        title: title.chars().take(MAX_TITLE_CHARS).collect(),
         source_path,
         source_url,
         source_sha256: hash,
@@ -325,7 +337,13 @@ fn store(
             .as_secs(),
     };
     let header = serde_yaml_ng::to_string(&meta).map_err(|_| Error::InvalidNote)?;
-    let note = format!("---\n{header}---\n{}", text.trim_start_matches('\u{feff}'));
+    let text = text.trim_start_matches('\u{feff}');
+    let mut note = String::new();
+    append_markdown(
+        &mut note,
+        &["---\n", &header, "---\n", text],
+        scan::MAX_NOTE_BYTES,
+    )?;
     let target = sources_dir(vault)?.join(format!("{}.md", meta.id));
     // The vault is authoritative. The persisted dirty flag covers a crash
     // between publishing the note and committing its derived rows.
@@ -423,5 +441,48 @@ impl Library {
             db.execute("UPDATE catalog SET dirty=0", [])?;
         }
         Ok(results)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serialized_note_limit_includes_frontmatter() {
+        let (_tmp, lib) = super::super::tests::setup();
+        let vault = lib.vault().unwrap();
+        let mut db = Connection::open_in_memory().unwrap();
+        let text = "x".repeat(scan::MAX_NOTE_BYTES as usize);
+        let result = store(
+            &mut db,
+            &vault,
+            &[0; 32],
+            String::new(),
+            "text".into(),
+            "title".into(),
+            Origin::Pasted,
+            &text,
+        );
+        assert!(matches!(result, Err(Error::TooLarge)));
+    }
+
+    #[test]
+    fn imported_metadata_titles_share_the_pasted_title_limit() {
+        let title = "я".repeat(MAX_TITLE_CHARS + 8);
+        let doc = super::super::office::tests::zip_of(&[
+            (
+                "docProps/core.xml",
+                &super::super::office::tests::core_xml(&title),
+            ),
+            (
+                "word/document.xml",
+                "<document><p><r><t>word</t></r></p></document>",
+            ),
+        ]);
+        let (_tmp, lib, outcome) = super::super::import_tests::import_file("note.docx", &doc);
+        let text = super::super::import_tests::note_of(&lib, &outcome);
+        assert!(text.contains(&"я".repeat(MAX_TITLE_CHARS)));
+        assert!(!text.contains(&"я".repeat(MAX_TITLE_CHARS + 1)));
     }
 }

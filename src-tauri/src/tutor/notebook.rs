@@ -3,8 +3,8 @@
 
 use super::{calendar, Notebook, NotebookPatch, Result, TutorError};
 use crate::library::Library;
+use crate::mdfile::write_atomic;
 use crate::mdfile::{file_name, key, split_frontmatter, string, strings, unique_stem};
-use crate::mdfile::{vault_dir, write_atomic};
 use serde_yaml_ng::{Mapping, Value};
 use std::{
     collections::HashSet,
@@ -127,13 +127,27 @@ fn parse(dir: &Path, text: &str) -> Option<Entry> {
     })
 }
 
+/// The parent is already canonical. Refuse links and junctions even within the vault.
+pub(super) fn checked_dir(dir: PathBuf) -> Result<PathBuf> {
+    match fs::symlink_metadata(&dir) {
+        Ok(meta) if meta.is_dir() && dir.canonicalize()? == dir => Ok(dir),
+        Ok(_) => Err(crate::library::Error::InvalidPath.into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(dir),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn root_dir(vault: &Path) -> Result<PathBuf> {
+    checked_dir(vault.canonicalize()?.join(DIR))
+}
+
 pub(super) fn read_all(vault: &Path) -> Result<Vec<Entry>> {
     let mut dirs = Vec::new();
-    match fs::read_dir(vault_dir(vault, DIR)?) {
+    match fs::read_dir(root_dir(vault)?) {
         Ok(root) => {
             for entry in root {
                 let entry = entry?;
-                if entry.file_type()?.is_dir() {
+                if entry.file_type()?.is_dir() && entry.path().canonicalize()? == entry.path() {
                     dirs.push(entry.path());
                 }
             }
@@ -360,8 +374,11 @@ pub fn create(vault: &Path, title: &str) -> Result<Notebook> {
             ..Default::default()
         },
     )?;
-    fs::create_dir_all(vault.join(DIR))?;
-    let root = vault_dir(vault, DIR)?;
+    let root = root_dir(vault)?;
+    if !root.try_exists()? {
+        fs::create_dir(&root)?;
+    }
+    let root = checked_dir(root)?;
     let stem = unique_stem(
         &file_name(&nb.title, "Notebook"),
         "",
@@ -403,7 +420,7 @@ pub fn update(vault: &Path, id: Uuid, patch: NotebookPatch) -> Result<Notebook> 
 }
 
 fn has_chats(dir: &Path) -> Result<bool> {
-    match fs::read_dir(dir.join(CHATS)) {
+    match fs::read_dir(checked_dir(dir.join(CHATS))?) {
         Ok(chats) => {
             for chat in chats {
                 if chat?.path().extension().is_some_and(|e| e == "md") {
@@ -420,7 +437,7 @@ fn has_chats(dir: &Path) -> Result<bool> {
 /// Deletes a notebook. Chats are only deleted with `force`; without it the folder keeps
 /// any file that is not Amber's, and goes away only when nothing is left.
 pub fn delete(vault: &Path, id: Uuid, force: bool) -> Result<()> {
-    let dir = find(vault, id)?.dir;
+    let dir = checked_dir(find(vault, id)?.dir)?;
     if force {
         fs::remove_dir_all(&dir)?;
     } else if has_chats(&dir)? {

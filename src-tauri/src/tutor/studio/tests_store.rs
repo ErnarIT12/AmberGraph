@@ -30,7 +30,12 @@ fn item(kind: Kind, created: &str) -> StudioItem {
         topic: Some("Derivatives".into()),
         created: created.into(),
         sources: vec![source(1), source(2)],
-        data: json!({"title": "T", "markdown": "Body [1]"}),
+        data: match kind {
+            Kind::Quiz => json!({"questions": [{}, {}]}),
+            Kind::Flashcards => json!({"cards": [{}]}),
+            Kind::Plan => json!({"days": [{"tasks": ["a", "b"]}]}),
+            _ => json!({"title": "T", "markdown": "Body [1]"}),
+        },
         progress: None,
     }
 }
@@ -164,7 +169,7 @@ fn progress_round_trips_and_only_the_data_block_changes() {
     fs::write(&file, &edited).unwrap();
     assert_eq!(load(tmp.path(), nb, &made.id).unwrap().data, made.data);
 
-    let progress = json!({"done": ["0:1"], "score": {"right": 3, "of": 5}});
+    let progress = json!({"done": ["0.1"]});
     set_progress(tmp.path(), nb, &made.id, progress.clone()).unwrap();
     let loaded = load(tmp.path(), nb, &made.id).unwrap();
     assert_eq!(loaded.progress, Some(progress));
@@ -199,7 +204,7 @@ fn progress_must_be_a_small_object() {
         json!([1]),
         json!("x"),
         Value::Null,
-        json!({"a": "x".repeat(65 * 1024)}),
+        json!({"done": vec!["0.0"; 12_000]}),
     ] {
         assert_eq!(
             set_progress(tmp.path(), nb, &made.id, bad).unwrap_err(),
@@ -207,7 +212,7 @@ fn progress_must_be_a_small_object() {
         );
     }
     assert!(load(tmp.path(), nb, &made.id).unwrap().progress.is_none());
-    let ok = json!({"a": "x".repeat(60 * 1024)});
+    let ok = json!({"done": ["0.0"]});
     set_progress(tmp.path(), nb, &made.id, ok).unwrap();
     assert_eq!(
         set_progress(tmp.path(), nb, "00000000", json!({})).unwrap_err(),
@@ -273,4 +278,58 @@ fn files_that_are_not_studio_items_are_skipped() {
         .map(|s| s.id)
         .collect();
     assert_eq!(ids, [good.id]);
+}
+
+#[test]
+fn progress_must_fit_the_stored_kind_and_item() {
+    let (tmp, nb) = setup();
+    for (kind, valid, invalid) in [
+        (
+            Kind::Quiz,
+            Some(json!({"score": 1, "total": 2})),
+            vec![
+                json!({"kept":[]}),
+                json!({"score":3, "total":2}),
+                json!({"score":0, "total":1}),
+            ],
+        ),
+        (
+            Kind::Flashcards,
+            Some(json!({"kept":[0]})),
+            vec![
+                json!({"kept":[1]}),
+                json!({"kept":["0"]}),
+                json!({"kept":[], "other": true}),
+            ],
+        ),
+        (
+            Kind::Plan,
+            Some(json!({"done":["0.1"]})),
+            vec![
+                json!({"done":["0:1"]}),
+                json!({"done":["1.0"]}),
+                json!({"done":[1]}),
+            ],
+        ),
+        (Kind::Theory, None, vec![json!({})]),
+        (Kind::Mindmap, None, vec![json!({"done":[]})]),
+    ] {
+        let made = create(
+            tmp.path(),
+            nb,
+            item(kind, "2026-11-26T10:00:00Z"),
+            "content",
+        )
+        .unwrap();
+        if let Some(progress) = &valid {
+            set_progress(tmp.path(), nb, &made.id, progress.clone()).unwrap();
+        }
+        for bad in invalid {
+            assert_eq!(
+                set_progress(tmp.path(), nb, &made.id, bad).unwrap_err(),
+                Error::Tutor(TutorError::InvalidInput)
+            );
+        }
+        assert_eq!(load(tmp.path(), nb, &made.id).unwrap().progress, valid);
+    }
 }

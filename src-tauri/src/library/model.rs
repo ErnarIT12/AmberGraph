@@ -11,6 +11,7 @@ use std::{
     io::Write,
     path::Path,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 use tokenizers::{PaddingParams, PaddingStrategy, Tokenizer, TruncationParams};
 
@@ -23,6 +24,7 @@ const MAX_TOKENS: usize = 512;
 pub struct Pin {
     pub name: &'static str,
     pub sha256: &'static str,
+    pub max_bytes: u64,
 }
 
 /// Pinned SHA-256 of every model file. An empty digest is never downloaded (fail closed).
@@ -30,14 +32,17 @@ pub struct Pin {
 pub const FILES: [Pin; 3] = [
     Pin {
         name: "config.json",
+        max_bytes: 1024 * 1024,
         sha256: "69137736cab8b8903a07fe8afaafdda25aac55415a12a55d1bffa9f581abf959",
     },
     Pin {
         name: "tokenizer.json",
+        max_bytes: 32 * 1024 * 1024,
         sha256: "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
     },
     Pin {
         name: "model.safetensors",
+        max_bytes: 480 * 1024 * 1024,
         sha256: "1a55775f53449dac10a2bcbc312469fac40b96d53198c407081a831f81c98477",
     },
 ];
@@ -48,13 +53,14 @@ pub fn is_downloaded(dir: &Path) -> bool {
 }
 
 pub async fn download(dir: &Path, progress: impl FnMut(u64, u64)) -> Result<()> {
-    fetch(dir, BASE_URL, &FILES, progress).await
+    fetch(dir, BASE_URL, &FILES, Duration::from_secs(30), progress).await
 }
 
 async fn fetch(
     dir: &Path,
     base: &str,
     pins: &[Pin],
+    idle_timeout: Duration,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<()> {
     if pins.iter().any(|p| p.sha256.is_empty()) {
@@ -62,12 +68,18 @@ async fn fetch(
     }
     fs::create_dir_all(dir)?;
     let client = reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(30))
+        .connect_timeout(Duration::from_secs(30))
+        .read_timeout(idle_timeout)
         .build()
         .map_err(|_| Error::Download)?;
     let mut done = 0;
     for pin in pins {
         let target = dir.join(pin.name);
+        // Older versions used a fixed partial filename and could leave it after a failure.
+        match fs::remove_file(dir.join(format!("{}.part", pin.name))) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => (),
+        }
         if target.is_file() {
             continue;
         }
@@ -77,23 +89,33 @@ async fn fetch(
             .await
             .and_then(|r| r.error_for_status())
             .map_err(|_| Error::Download)?;
-        let part = dir.join(format!("{}.part", pin.name));
-        let mut file = fs::File::create(&part)?;
+        if response
+            .content_length()
+            .is_some_and(|size| size > pin.max_bytes)
+        {
+            return Err(Error::Download);
+        }
+        // Each attempt owns its temporary file. Dropping it also cleans up on cancellation.
+        let mut file = tempfile::Builder::new().suffix(".part").tempfile_in(dir)?;
+        let mut size = 0u64;
         let mut hash = Sha256::new();
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|_| Error::Download)?;
+            size = size
+                .checked_add(chunk.len() as u64)
+                .filter(|n| *n <= pin.max_bytes)
+                .ok_or(Error::Download)?;
             hash.update(&chunk);
             file.write_all(&chunk)?;
             done += chunk.len() as u64;
             progress(done, BYTES_TOTAL.max(done));
         }
-        file.sync_all()?;
+        file.as_file().sync_all()?;
         if !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(pin.sha256) {
-            let _ = fs::remove_file(&part);
             return Err(Error::Download);
         }
-        fs::rename(&part, &target)?;
+        file.persist(&target).map_err(|e| e.error)?;
     }
     Ok(())
 }
@@ -267,6 +289,77 @@ mod tests {
         format!("http://{addr}")
     }
 
+    #[tokio::test]
+    async fn download_bounds_the_stream_and_removes_incomplete_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let pin = Pin {
+            name: "tiny",
+            sha256: "00",
+            max_bytes: 4,
+        };
+        // Cover declared lengths, EOF-delimited bodies, a short read and an idle body.
+        for (header, body, stall) in [
+            ("Content-Length: 5", "12345", false),
+            ("Connection: close", "12345", false),
+            ("Content-Length: 4", "12", false),
+            ("Content-Length: 4", "12", true),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let (release, wait) = std::sync::mpsc::channel::<()>();
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut buf = [0; 1024];
+                let _ = socket.read(&mut buf);
+                let _ = write!(socket, "HTTP/1.1 200 OK\r\n{header}\r\n\r\n{body}");
+                if stall {
+                    let _ = wait.recv_timeout(Duration::from_secs(5));
+                }
+            });
+            let mut seen = 0;
+            let result = tokio::time::timeout(
+                Duration::from_secs(3),
+                fetch(
+                    dir.path(),
+                    &base,
+                    std::slice::from_ref(&pin),
+                    Duration::from_millis(500),
+                    |n, _| seen = n,
+                ),
+            )
+            .await;
+            drop(release);
+            server.join().unwrap();
+            assert_eq!(result.unwrap(), Err(Error::Download));
+            assert!(seen <= pin.max_bytes);
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_publish_leaves_no_partial_and_can_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = serve(b"ok");
+        let pins = [Pin {
+            name: "tiny",
+            sha256: Box::leak(sha(b"ok").into_boxed_str()),
+            max_bytes: 2,
+        }];
+        let target = dir.path().join("tiny");
+        fs::create_dir(&target).unwrap();
+        assert!(
+            fetch(dir.path(), &base, &pins, Duration::from_secs(2), |_, _| ())
+                .await
+                .is_err()
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        fs::remove_dir(&target).unwrap();
+        fetch(dir.path(), &base, &pins, Duration::from_secs(2), |_, _| ())
+            .await
+            .unwrap();
+        assert_eq!(fs::read(target).unwrap(), b"ok");
+    }
+
     fn sha(bytes: &[u8]) -> String {
         format!("{:x}", Sha256::digest(bytes))
     }
@@ -279,21 +372,29 @@ mod tests {
         let mut seen = 0;
         let pins = [Pin {
             name: "a.bin",
+            max_bytes: 100,
             sha256: good,
         }];
-        fetch(dir.path(), &base, &pins, |done, _| seen = done)
-            .await
-            .unwrap();
+        fetch(
+            dir.path(),
+            &base,
+            &pins,
+            Duration::from_secs(2),
+            |done, _| seen = done,
+        )
+        .await
+        .unwrap();
         assert_eq!(fs::read(dir.path().join("a.bin")).unwrap(), b"hello model");
         assert_eq!(seen, 11);
 
         let bad = tempfile::tempdir().unwrap();
         let pins = [Pin {
             name: "a.bin",
+            max_bytes: 100,
             sha256: "00",
         }];
         assert_eq!(
-            fetch(bad.path(), &base, &pins, |_, _| ()).await,
+            fetch(bad.path(), &base, &pins, Duration::from_secs(2), |_, _| ()).await,
             Err(Error::Download)
         );
         assert_eq!(
@@ -308,9 +409,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let pins = [Pin {
             name: "a.bin",
+            max_bytes: 100,
             sha256: "",
         }];
-        let result = fetch(dir.path(), "http://127.0.0.1:1", &pins, |_, _| ()).await;
+        let result = fetch(
+            dir.path(),
+            "http://127.0.0.1:1",
+            &pins,
+            Duration::from_secs(2),
+            |_, _| (),
+        )
+        .await;
         assert_eq!(result, Err(Error::Download));
     }
 
