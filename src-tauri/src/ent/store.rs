@@ -127,9 +127,12 @@ pub fn load_item(notebook: &Path, id: Uuid) -> Result<(Subject, Item)> {
     read_item(&folder(notebook, BANK, false)?.join(format!("{id}.md")), id)
 }
 
-/// Removes a bank item, only if its file is a valid Amber item.
+/// Removes a bank item, only if its file is a valid Amber item. One already gone is fine.
 pub fn delete_item(notebook: &Path, id: Uuid) -> Result<()> {
     let path = folder(notebook, BANK, false)?.join(format!("{id}.md"));
+    if !path.try_exists()? {
+        return Ok(());
+    }
     read_item(&path, id)?;
     Ok(fs::remove_file(path)?)
 }

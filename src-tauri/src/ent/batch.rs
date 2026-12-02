@@ -21,8 +21,6 @@ use std::collections::{HashMap, HashSet};
 const CALL_PASSAGES: usize = 10;
 /// Times a rejected item is sent back before it is dropped.
 pub(super) const MAX_FIXES: usize = 2;
-/// Times the verifier is asked about an item before it is given up as unchecked.
-const VERIFY_TRIES: usize = 2;
 
 pub(super) struct Askers<'a> {
     pub writer: Model<'a>,
@@ -49,6 +47,13 @@ fn unusable(stop: &Stop) -> bool {
         Stop::Failed(crate::concepts::Error::Concept(
             ConceptError::UnreadableAnswer | ConceptError::Refused
         ))
+    )
+}
+
+fn refused(stop: &Stop) -> bool {
+    matches!(
+        stop,
+        Stop::Failed(crate::concepts::Error::Concept(ConceptError::Refused))
     )
 }
 
@@ -94,27 +99,24 @@ fn dropped(planned: &Planned, reason: Reason) -> Dropped {
 }
 
 /// A second call, given only the item, its cited passages and the slot's topic. `None` when
-/// the verifier keeps refusing or answering unreadably: that says nothing about the item.
+/// the verifier refuses or its answer stays unreadable: that says nothing about the item.
 async fn verdict(
     askers: &mut Askers<'_>,
     item: &Item,
     title: &str,
     passages: &[&Passage],
 ) -> Result<Option<Verdict>, Stop> {
-    for _ in 0..VERIFY_TRIES {
-        let message = verify::message(item, title, passages);
-        let parse = |answer: &str| verify::parse(item, answer);
-        match askers
-            .reader
-            .ask_with_format(message, &mut askers.reading, parse)
-            .await
-        {
-            Ok(found) => return Ok(Some(found)),
-            Err(stop) if unusable(&stop) => {}
-            Err(stop) => return Err(stop),
-        }
+    let message = verify::message(item, title, passages);
+    let parse = |answer: &str| verify::parse(item, answer);
+    match askers
+        .reader
+        .ask_with_format(message, &mut askers.reading, parse)
+        .await
+    {
+        Ok(found) => Ok(Some(found)),
+        Err(stop) if unusable(&stop) => Ok(None),
+        Err(stop) => Err(stop),
     }
-    Ok(None)
 }
 
 pub(super) async fn run(
@@ -160,8 +162,13 @@ pub(super) async fn run(
         {
             Ok(answer) => answer,
             Err(stop) if unusable(&stop) => {
+                // An earlier reason says more than this answer does.
                 for p in &mut pending {
-                    p.rejected = Some((Reason::Unreadable, None));
+                    p.rejected.get_or_insert((Reason::Unreadable, None));
+                }
+                // A refusal would only be repeated.
+                if refused(&stop) {
+                    break;
                 }
                 continue;
             }

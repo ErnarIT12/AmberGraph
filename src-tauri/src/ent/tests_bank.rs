@@ -111,14 +111,23 @@ async fn formulas_that_differ_in_a_sign_are_different_questions() {
         let skipped = bank::save_with(&w.lib, &mut target(&w), &[item], alike).unwrap();
         assert!(skipped.is_empty(), "{text}");
     }
-    // A hyphen inside a word is no minus.
-    assert!(by_words(&w, &[copy(&first, "Какой-то вопрос")])
-        .unwrap()
-        .is_empty());
-    let spaced = copy(&first, "Какой то вопрос");
-    assert!(by_words(&w, std::slice::from_ref(&spaced))
-        .unwrap()
-        .contains(&spaced.id));
+    // A display formula counts too.
+    for text in ["Решите $$a-b-c$$", "Решите $$a+b+c$$"] {
+        let skipped = bank::save_with(&w.lib, &mut target(&w), &[copy(&first, text)], alike);
+        assert!(skipped.unwrap().is_empty(), "{text}");
+    }
+    // Outside formulas and away from digits these signs are punctuation.
+    for (kept, again) in [
+        ("Абай - поэт", "Абай — поэт"),
+        ("Что такое e-mail", "Что такое e mail"),
+        ("Это *важный* вопрос", "Это важный вопрос"),
+        (r"Цена в \$ - какая", r"Цена в \$ — какая"),
+    ] {
+        assert!(by_words(&w, &[copy(&first, kept)]).unwrap().is_empty());
+        let again = copy(&first, again);
+        let skipped = by_words(&w, std::slice::from_ref(&again)).unwrap();
+        assert!(skipped.contains(&again.id), "{kept}");
+    }
 }
 
 #[tokio::test]
@@ -143,6 +152,24 @@ async fn a_verified_item_replaces_the_unverified_one_it_repeats() {
             .unwrap()
             .contains(&again.id));
     }
+    assert_eq!(w.bank().len(), 2);
+}
+
+#[tokio::test]
+async fn replacing_an_item_whose_file_is_already_gone_is_fine() {
+    let (w, first) = banked("job-gone").await;
+    let mut unverified = copy(&first, "Сколько всего знаков?");
+    unverified.verified = false;
+    by_words(&w, std::slice::from_ref(&unverified)).unwrap();
+    let dir = notebook::find(&w.vault, w.notebook).unwrap().dir;
+    let file = dir.join(format!("ent/bank/{}.md", unverified.id));
+    // Removed by the student while the questions were being embedded.
+    let verified = copy(&first, "СКОЛЬКО всего знаков");
+    let skipped = bank::save_with(&w.lib, &mut target(&w), &[verified], |_| {
+        fs::remove_file(&file).unwrap();
+        Ok(None)
+    });
+    assert!(skipped.unwrap().is_empty());
     assert_eq!(w.bank().len(), 2);
 }
 

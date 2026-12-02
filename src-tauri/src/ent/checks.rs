@@ -16,15 +16,18 @@ const MIN_GIVEAWAY: usize = 8;
 // Kazakh). Kazakh-only letters are 0.1% of the Cyrillic letters of the Russian ones, at most
 // 2.3% in a passage and 7.3% in a sentence full of names ("Абай Құнанбайұлы"). They are 16% of
 // the Kazakh ones and at least 7.9% in 128 of 131 passages; the other 3 (137 to 203 letters)
-// are short sentences without any, and no Kazakh sentence of 60 letters or more lacks them.
+// are made of short sentences without any. Each of the 111 Kazakh sentences of 60 letters or
+// more has at least 7.8%.
 /// Above this share of Kazakh-only letters a text is not Russian.
 const RUSSIAN_MAX_PERCENT: usize = 10;
 /// Below this share of Kazakh-only letters a text is not Kazakh.
 const KAZAKH_MIN_PERCENT: usize = 4;
-/// Letters from which a text can be judged at all.
-const MIN_LETTERS: usize = 40;
+/// Letters from which a mostly Latin text is refused.
+const MIN_LATIN_JUDGED: usize = 20;
+/// Letters from which a text can be too Kazakh to be Russian.
+const MIN_RUSSIAN_JUDGED: usize = 40;
 /// Cyrillic letters from which the lack of Kazakh-only letters means something.
-const MIN_KAZAKH_JUDGED: usize = 100;
+const MIN_KAZAKH_JUDGED: usize = 60;
 
 /// Every Markdown field of the item.
 fn texts(item: &Item) -> Vec<&str> {
@@ -134,7 +137,7 @@ fn code_end(chars: &[char], from: usize, ticks: usize) -> Option<usize> {
 }
 
 /// The text without its code and formulas. `None` when a formula does not close with the
-/// delimiter that opened it (`$` or `$$`) or its braces do not balance.
+/// delimiter that opened it (a run of exactly `$` or `$$`) or its braces do not balance.
 fn prose(text: &str) -> Option<String> {
     let chars: Vec<char> = text.chars().collect();
     let (mut out, mut at) = (String::new(), 0);
@@ -155,7 +158,9 @@ fn prose(text: &str) -> Option<String> {
                 (formula, depth) = (Some(step), 0);
             }
             ('$', Some(length)) => {
-                if depth != 0 || (length == 2 && next != Some(&'$')) {
+                // As the UI reads it, `$a$$b$` is not two formulas.
+                let run = chars[at..].iter().take_while(|&&c| c == '$').count();
+                if depth != 0 || run != length {
                     return None;
                 }
                 (formula, step) = (None, length);
@@ -182,18 +187,21 @@ fn reads_as(text: &str, lang: Lang, foreign_language: bool) -> bool {
             latin += 1;
         }
     }
-    if latin + cyrillic < MIN_LETTERS {
+    let letters = latin + cyrillic;
+    if letters < MIN_LATIN_JUDGED {
         return true;
     }
     // An explanation of a foreign language quotes it at length; it still needs its own words.
     let mostly_latin = if foreign_language {
-        cyrillic * 5 < latin + cyrillic
+        cyrillic * 5 < letters
     } else {
         latin > cyrillic
     };
     !mostly_latin
         && match lang {
-            Lang::Ru => kazakh * 100 <= cyrillic * RUSSIAN_MAX_PERCENT,
+            Lang::Ru => {
+                letters < MIN_RUSSIAN_JUDGED || kazakh * 100 <= cyrillic * RUSSIAN_MAX_PERCENT
+            }
             Lang::Kk => {
                 cyrillic < MIN_KAZAKH_JUDGED || kazakh * 100 >= cyrillic * KAZAKH_MIN_PERCENT
             }

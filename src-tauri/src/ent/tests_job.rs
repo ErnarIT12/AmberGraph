@@ -248,14 +248,18 @@ async fn an_item_the_blind_answer_disputes_is_sent_back_twice_then_dropped() {
     assert!(drafts[1].contains("<question>"));
 }
 
-/// An honest writer, and a verifier that gives `bad` for its first `times` requests.
+/// An honest writer, and a verifier that gives `bad` for its first `times` requests and then
+/// confirms a single-choice item.
 fn doubtful(
     bad: Value,
     times: usize,
 ) -> impl Fn(&crate::ai::tests::Recorded) -> Reply + Send + Sync + 'static {
     let (writer, asked) = (honest(), AtomicUsize::new(0));
     move |request| {
-        if verifying(&read(request).0) && asked.fetch_add(1, Ordering::Relaxed) < times {
+        if verifying(&read(request).0) {
+            if asked.fetch_add(1, Ordering::Relaxed) >= times {
+                return answer(&json!({"answers": [0], "on_topic": true}));
+            }
             return answer(&bad);
         }
         writer(request)
@@ -272,9 +276,9 @@ async fn a_verifier_that_cannot_be_read_costs_the_item_without_rewriting_it() {
     assert_eq!(report.dropped[0].reason, Reason::Unchecked);
     assert!(report.missing.iter().all(|t| t.id != TOPIC));
     assert_eq!(w.drafts().len(), 1, "the writer is not asked again");
-    assert_eq!(w.requests().len(), 5, "asked, re-asked, and all once more");
+    assert_eq!(w.requests().len(), 3, "asked and re-asked once");
 
-    let w = world(doubtful(out_of_range, 2)).await;
+    let w = world(doubtful(out_of_range, 1)).await;
     let report = w.generate(1, "job-checked", |_| {}).await.0.unwrap();
     assert_eq!((report.accepted, w.drafts().len()), (1, 1));
     assert!(w.bank()[0].item.verified);
@@ -315,6 +319,55 @@ async fn a_topic_the_model_calls_unsupported_is_missing_not_invented() {
     assert_eq!((report.accepted, report.dropped.len()), (0, 0));
     assert!(report.missing.iter().any(|t| t.id == TOPIC));
     assert_eq!(w.requests().len(), 1);
+}
+
+/// A writer whose first draft `change` spoils, and who then answers `later`.
+fn then(
+    change: impl Fn(&mut Value) + Send + Sync + 'static,
+    later: Reply,
+) -> impl Fn(&crate::ai::tests::Recorded) -> Reply + Send + Sync + 'static {
+    let writer = model(move |_, _, item| change(item));
+    move |request| {
+        let (system, message) = read(request);
+        // The re-ask after an unreadable answer no longer shows the first message last.
+        if !verifying(&system) && (message.contains("was rejected") || !message.contains("Slot ")) {
+            return later.clone();
+        }
+        writer(request)
+    }
+}
+
+#[tokio::test]
+async fn an_unreadable_retry_keeps_why_the_item_was_sent_back() {
+    let sorry = sse(&(openai_chunk("sorry") + "data: [DONE]\n\n"));
+    let w = world(then(|item| mark(item, "OFFTOPIC"), sorry)).await;
+    let report = w.generate(1, "job-kept-reason", |_| {}).await.0.unwrap();
+    assert_eq!(report.dropped[0].reason, Reason::OffTopic);
+    assert!(report.missing.iter().any(|t| t.id == TOPIC));
+    // The draft, then two fixes, each re-asked once.
+    let drafts = w.drafts();
+    assert_eq!(drafts.len(), 5);
+    assert!(drafts[3].contains("not about the slot's topic"));
+    assert!(drafts[3].contains("<question>"));
+}
+
+#[tokio::test]
+async fn a_refusing_writer_is_not_asked_the_same_again() {
+    let refusal = concat!(
+        r#"data: {"choices":[{"index":0,"delta":{},"finish_reason":"content_filter"}]}"#,
+        "\n\ndata: [DONE]\n\n"
+    );
+    let w = world(move |_| sse(refusal)).await;
+    let report = w.generate(2, "job-refused", |_| {}).await.0.unwrap();
+    assert_eq!(report.dropped.len(), 2);
+    assert_eq!(report.dropped[0].reason, Reason::Unreadable);
+    assert_eq!(w.requests().len(), 1);
+
+    // Refusing a fix keeps the reason for it.
+    let w = world(then(|item| mark(item, "DISPUTED"), sse(refusal))).await;
+    let report = w.generate(1, "job-refused-fix", |_| {}).await.0.unwrap();
+    assert_eq!(report.dropped[0].reason, Reason::Disagreed);
+    assert_eq!(w.drafts().len(), 2);
 }
 
 #[tokio::test]

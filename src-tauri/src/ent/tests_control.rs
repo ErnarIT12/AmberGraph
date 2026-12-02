@@ -5,9 +5,11 @@ use super::plan::{self, ItemType, Request};
 use super::prepare::{estimate, prepare, Terms};
 use super::tests_world::*;
 use super::topics::Medium;
+use crate::ai::tests::{openai_chunk, Reply};
 use crate::tutor::notebook::update;
 use crate::tutor::{Error, NotebookPatch, TutorError};
 use serde_json::Value;
+use std::time::Duration;
 use uuid::Uuid;
 
 #[tokio::test]
@@ -40,16 +42,23 @@ async fn cancel_stops_between_batches_and_keeps_what_was_saved() {
 
 #[tokio::test]
 async fn cancel_during_a_call_ends_the_job_without_another_event() {
-    let writer = honest();
-    let w = world(move |request| {
-        jobs::cancel("job-cancel-call");
-        writer(request)
+    // The answer never ends: only the cancel can end the call.
+    let w = world(|_| Reply::Sse {
+        chunks: vec![openai_chunk("{").into_bytes()],
+        hold: true,
     })
     .await;
-    let (report, events) = w.generate(7, "job-cancel-call", |_| {}).await;
+    let cancel = async {
+        while w.server.seen.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        jobs::cancel("job-cancel-call");
+    };
+    let ((report, events), ()) = tokio::join!(w.generate(7, "job-cancel-call", |_| {}), cancel);
     assert!(report.unwrap().cancelled);
     assert!(events.is_empty());
-    assert_eq!(w.drafts().len(), 1);
+    assert_eq!(w.requests().len(), 1);
+    assert!(w.bank().is_empty());
 }
 
 #[tokio::test]

@@ -183,21 +183,28 @@ fn question(item: &Item) -> String {
 
 /// The numbers, operators and LaTeX commands of a question, in order: maths questions that
 /// differ only in them read alike to the model and to `normal`, but are different questions.
+/// An operator counts inside a formula or next to a digit; elsewhere it is punctuation.
 fn signature(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.replace('−', "-").chars().collect();
-    let cyrillic = |c: Option<&char>| c.is_some_and(|c| ('\u{400}'..='\u{4ff}').contains(c));
-    let (mut out, mut at) = (Vec::new(), 0);
+    let digit = |c: Option<&char>| c.is_some_and(char::is_ascii_digit);
+    let (mut out, mut at, mut formula) = (Vec::new(), 0, false);
     while let Some(&c) = chars.get(at) {
         let run =
             |from: usize, of: fn(&char) -> bool| chars[from..].iter().take_while(|c| of(c)).count();
         let length = match c {
-            '\\' => 1 + run(at + 1, char::is_ascii_alphabetic),
+            // At least two, so that `\$` is not read as a delimiter.
+            '\\' => 1 + run(at + 1, char::is_ascii_alphabetic).max(1),
+            '$' => run(at, |&c| c == '$'),
             _ if c.is_ascii_digit() => run(at, char::is_ascii_digit),
             _ => 1,
         };
-        // The hyphen of a word such as "Какой-то" is spelling, not a minus.
-        let hyphen = c == '-' && cyrillic(chars[..at].last()) && cyrillic(chars.get(at + 1));
-        if c.is_ascii_digit() || (c == '\\' && length > 1) || (OPERATORS.contains(c) && !hyphen) {
+        formula ^= c == '$';
+        let command = c == '\\' && chars.get(at + 1).is_some_and(char::is_ascii_alphabetic);
+        let operator = OPERATORS.contains(c)
+            && (formula
+                || digit(chars[..at].iter().rev().find(|c| !c.is_whitespace()))
+                || digit(chars[at + 1..].iter().find(|c| !c.is_whitespace())));
+        if c.is_ascii_digit() || command || operator {
             out.push(chars[at..at + length].iter().collect());
         }
         at += length;

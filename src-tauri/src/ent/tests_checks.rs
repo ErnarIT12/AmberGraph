@@ -43,11 +43,12 @@ fn formulas_close_as_they_open() {
     for (text, ok) in [
         (r"$\frac{1}{2}$ costs \$5", true),
         ("$$x^{2}$$ and $y$", true),
-        ("The sign `$` starts a variable.", true),
+        ("Знак `$` начинает переменную.", true),
         ("```\necho $HOME {\n```", true),
         ("$x", false),
         ("$x$$", false),
         ("$$x$", false),
+        ("$a$$b$", false),
         (r"$\frac{1}{2$", false),
         ("$x}{$", false),
     ] {
@@ -62,6 +63,10 @@ fn explanations_must_read_as_the_items_language() {
     let subject = Subject::Informatics;
     let english = "The passage says that the binary system uses only the digits zero and one.";
     let names = "Поэт и мыслитель Абай Құнанбайұлы родился в 1845 году.";
+    // One Russian sentence, long enough that Kazakh would show itself.
+    let russian = "Согласно тексту, двоичная система счисления использует только две цифры.";
+    // One short English sentence.
+    let short = "The base here is two, not ten.";
     // Too short without a Kazakh-only letter to call it Russian.
     let plain = "Мен кешке досыма хат жаздым. Ол тауда демалып жатыр.";
     let formula =
@@ -70,7 +75,10 @@ fn explanations_must_read_as_the_items_language() {
         (Lang::Ru, EXPLANATION, true),
         (Lang::Kk, EXPLANATION_KK, true),
         (Lang::Ru, EXPLANATION_KK, false),
-        (Lang::Kk, &EXPLANATION.repeat(2), false),
+        (Lang::Ru, russian, true),
+        (Lang::Kk, russian, false),
+        (Lang::Ru, short, false),
+        (Lang::Kk, short, false),
         (Lang::Ru, english, false),
         (Lang::Kk, english, false),
         (Lang::Ru, names, true),
