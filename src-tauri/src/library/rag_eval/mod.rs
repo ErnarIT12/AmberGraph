@@ -16,11 +16,12 @@ use std::{collections::HashMap, path::Path};
 use tempfile::TempDir;
 
 /// Lower bounds `[R@1, R@5, R@10, MRR@10]` for FTS, 0.005 under the numbers measured on
-/// 2026-12-02: a regression gate, not a goal. Losing one answer fails it (a question is 0.04).
+/// 2026-12-02 on the corpus with distractors (233 passages): a regression gate, not a goal.
+/// Losing one answer fails it (a question is 0.04).
 /// A change that moves the numbers updates these and the doc.
 const FTS_FLOORS: [(Lang, [f64; 4]); 2] = [
-    (Lang::Ru, [0.675, 0.795, 0.795, 0.728]),
-    (Lang::Kk, [0.835, 0.835, 0.875, 0.841]),
+    (Lang::Ru, [0.555, 0.755, 0.755, 0.645]),
+    (Lang::Kk, [0.595, 0.795, 0.875, 0.687]),
 ];
 
 /// `semantic::run` embeds this many chunks at a time.
@@ -141,17 +142,13 @@ fn embed_query(model: &E5, query: &str) -> Vec<f32> {
     model.embed(&[query], Kind::Query).unwrap().remove(0)
 }
 
-fn nearest_documents(db: &Connection, query: &[f32]) -> Vec<String> {
-    vectors::nearest(db, query, None, hybrid::MAX_LIMIT)
+fn chunk_documents(db: &Connection) -> HashMap<i64, String> {
+    db.prepare("SELECT id,document_id FROM chunks")
         .unwrap()
-        .into_iter()
-        .map(|chunk| {
-            db.query_row("SELECT document_id FROM chunks WHERE id=?", [chunk], |r| {
-                r.get(0)
-            })
-            .unwrap()
-        })
-        .collect()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
 }
 
 /// The cosine of `query` with every passage, by document id.
@@ -207,23 +204,24 @@ fn e5_eval_reports_fts_vectors_and_hybrid() {
     let fts = corpus.fts(&gold); // before any vector exists
     let mut db = corpus.db();
     embed_all(&mut db, &model);
+    let documents = chunk_documents(&db);
     let by_vector = corpus.run("vectors", &gold, |query| {
-        nearest_documents(&db, &embed_query(&model, query))
+        let query = embed_query(&model, query);
+        vectors::Snapshot::read(&db, query.len(), None)
+            .unwrap()
+            .nearest(&query, hybrid::MAX_LIMIT)
+            .into_iter()
+            .map(|n| documents[&n.id].clone())
+            .collect()
     });
     // `retrieve` is `hybrid` plus loading the app's copy of the model.
     let combined = corpus.run("hybrid", &gold, |query| {
-        hybrid::hybrid(&db, Some(&model), query, None, hybrid::MAX_LIMIT)
+        hybrid::hybrid(&corpus.lib, Some(&model), query, None, hybrid::MAX_LIMIT)
             .unwrap()
             .into_iter()
             .map(|h| h.hit.document_id)
             .collect()
     });
-    // `hybrid` falls back to FTS without a word if embedding fails; with vectors it fills the list.
-    let full = gold.passages.len().min(hybrid::MAX_LIMIT);
-    assert!(
-        combined.rankings.iter().all(|r| r.len() == full),
-        "hybrid ran without the vectors"
-    );
     println!(
         "{} passages, {} questions",
         gold.passages.len(),
@@ -258,4 +256,10 @@ fn e5_eval_reports_fts_vectors_and_hybrid() {
         spread(unanswerable)
     );
     println!("a floor above every not-in-sources cosine would also drop {below} real answers");
+    let v = by_vector.scores(&gold, |_| true);
+    let h = combined.scores(&gold, |_| true);
+    assert!(
+        h.recall[2] >= v.recall[2] && h.mrr >= v.mrr,
+        "hybrid {h:?}, vectors {v:?}"
+    );
 }

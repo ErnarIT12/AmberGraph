@@ -1,4 +1,5 @@
-//! The gold set: self-written passages and questions in `passages.json` and `questions.json`.
+//! The gold set: self-written passages (`passages.json`, plus `distractors.json` that answer
+//! nothing) and questions (`questions.json`, plus the near-miss `absent.json`).
 use serde::Deserialize;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -58,10 +59,19 @@ pub(super) struct Gold {
 
 impl Gold {
     pub fn load() -> Self {
+        let mut passages: Vec<Passage> =
+            serde_json::from_str(include_str!("passages.json")).expect("passages.json");
+        let distractors: Vec<Passage> =
+            serde_json::from_str(include_str!("distractors.json")).expect("distractors.json");
+        passages.extend(distractors);
+        let mut questions: Vec<Question> =
+            serde_json::from_str(include_str!("questions.json")).expect("questions.json");
+        let absent: Vec<Question> =
+            serde_json::from_str(include_str!("absent.json")).expect("absent.json");
+        questions.extend(absent);
         Self {
-            passages: serde_json::from_str(include_str!("passages.json")).expect("passages.json"),
-            questions: serde_json::from_str(include_str!("questions.json"))
-                .expect("questions.json"),
+            passages,
+            questions,
         }
     }
 
@@ -96,6 +106,34 @@ fn has_kazakh_letters(text: &str) -> bool {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn distractors_compete_in_every_subject_without_changing_the_gold_labels() {
+        let gold = Gold::load();
+        let answers: HashSet<_> = gold.questions.iter().flat_map(|q| &q.answers).collect();
+        let distractors: Vec<_> = gold
+            .passages
+            .iter()
+            .filter(|p| !answers.contains(&p.id))
+            .collect();
+        assert!(distractors.len() >= 150);
+        for lang in [Lang::Ru, Lang::Kk] {
+            for subject in [
+                Subject::History,
+                Subject::Geography,
+                Subject::Math,
+                Subject::Reading,
+            ] {
+                assert!(
+                    distractors
+                        .iter()
+                        .filter(|p| p.lang == lang && p.subject == subject)
+                        .count()
+                        >= 18
+                );
+            }
+        }
+    }
 
     #[test]
     fn gold_set_is_well_formed_and_covers_what_it_claims_to() {
@@ -144,9 +182,13 @@ mod tests {
         );
         let absent = count(&|q| q.kind == QuestionKind::Absent);
         assert!(
-            (total / 20..=total * 3 / 20).contains(&absent),
+            (total / 20..=total * 2 / 5).contains(&absent),
             "{absent} absent"
         );
+        for lang in [Lang::Ru, Lang::Kk] {
+            let per_language = count(&|q| q.kind == QuestionKind::Absent && q.lang == lang);
+            assert!(per_language >= 9, "{per_language} absent {lang:?}");
+        }
         assert!(count(&|q| gold.has_kazakh_name(q)) >= 4);
         assert!(count(&|q| gold.lacks_kazakh_letters(q)) >= 3);
     }

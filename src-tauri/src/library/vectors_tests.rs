@@ -1,6 +1,6 @@
 use super::embed::{Embedder, Fake, Kind};
 use super::tests::{setup, write};
-use super::vectors::{counts, missing, nearest, store};
+use super::vectors::{counts, missing, store, Snapshot};
 use super::*;
 use rusqlite::Connection;
 use tempfile::TempDir;
@@ -68,10 +68,11 @@ fn nearest_ranks_by_cosine_and_respects_documents() {
         db.query_row("SELECT text FROM chunks WHERE id=?", [id], |r| r.get(0))
             .unwrap()
     };
-    let all: Vec<_> = nearest(&db, &q, None, 3)
+    let all: Vec<_> = Snapshot::read(&db, q.len(), None)
         .unwrap()
+        .nearest(&q, 3)
         .into_iter()
-        .map(text_of)
+        .map(|n| text_of(n.id))
         .collect();
     assert_eq!(all, ["red apple pie", "apple pie", "quantum field"]);
     let doc: String = db
@@ -81,13 +82,17 @@ fn nearest_ranks_by_cosine_and_respects_documents() {
             |r| r.get(0),
         )
         .unwrap();
-    let only = nearest(&db, &q, Some(&[doc]), 3).unwrap();
+    let snapshot = Snapshot::read(&db, q.len(), Some(&[doc])).unwrap();
+    let only = snapshot.nearest(&q, 3);
     assert_eq!(
-        only.into_iter().map(text_of).collect::<Vec<_>>(),
+        only.into_iter().map(|n| text_of(n.id)).collect::<Vec<_>>(),
         ["quantum field"]
     );
     assert!(
-        nearest(&db, &q[..4], None, 3).unwrap().is_empty(),
+        Snapshot::read(&db, 4, None)
+            .unwrap()
+            .nearest(&q[..4], 3)
+            .is_empty(),
         "dimension mismatch is skipped"
     );
 }

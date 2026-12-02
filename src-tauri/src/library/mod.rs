@@ -87,6 +87,9 @@ impl From<rusqlite::Error> for Error {
 }
 
 pub(crate) struct Library {
+    // Owned by the blocking operation. Retrieval can yield it while doing CPU-only
+    // work, then reacquire it before the caller continues its notebook operation.
+    operation_lock: Option<File>,
     documents: Box<dyn Fn() -> Result<PathBuf>>,
     home: PathBuf,
     app_cache: PathBuf,
@@ -154,6 +157,19 @@ fn atomic_write(path: &Path, data: &[u8], replace: bool) -> Result<()> {
 }
 
 impl Library {
+    fn compute<T>(&self, vault: &Path, work: impl FnOnce() -> T) -> Result<T> {
+        let Some(lock) = &self.operation_lock else {
+            return Ok(work());
+        };
+        lock.unlock()?;
+        let value = work();
+        lock.lock()?;
+        if self.vault()? != vault {
+            return Err(Error::Busy);
+        }
+        Ok(value)
+    }
+
     /// Downloaded embedding models live next to the index, under app-local data.
     fn models_dir(&self) -> PathBuf {
         self.cache.with_file_name("models").join(model::NAME)
@@ -226,6 +242,7 @@ fn open(app: &tauri::AppHandle) -> Result<Library> {
     use tauri::Manager;
     let dirs = app.path();
     Ok(Library {
+        operation_lock: None,
         documents: Box::new({
             let app = app.clone();
             move || app.path().document_dir().map_err(|_| Error::NoDefaultVault)
@@ -246,8 +263,8 @@ pub(crate) async fn blocking<T: Send + 'static>(
     op: impl FnOnce(&Library) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     tauri::async_runtime::spawn_blocking(move || {
-        let lib = open(&app)?;
-        let _lock = lib.lock()?;
+        let mut lib = open(&app)?;
+        lib.operation_lock = Some(lib.lock()?);
         op(&lib)
     })
     .await
