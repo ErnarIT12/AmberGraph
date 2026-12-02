@@ -13,6 +13,8 @@ mod notes;
 mod office;
 mod opendoc;
 mod pptx;
+#[cfg(test)]
+mod rag_eval;
 mod rtf;
 mod scan;
 mod search;
