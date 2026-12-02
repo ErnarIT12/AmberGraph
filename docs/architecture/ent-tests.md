@@ -76,7 +76,15 @@ Every item also has: `topic`, `difficulty` (A, B, C), `lang` (`ru` or `kk`), `ex
 Cost and time: 40 items take about 16 to 36 model calls, which can mean 10 to 25 minutes or more with a small local model. Before generating, the student sees the model, an estimate, and what leaves the device (passages go to a cloud model; nothing leaves with a local one), with a warning when a small local model or Kazakh makes failures likely.
 
 ## Exam runner
-The runner follows the flow of the official trial test in Amber's own design system. That site needs a personal login, so its screens have not been checked yet: the steps below are the planned behaviour, to be compared with screenshots from Ernar before the UI is built.
+The runner follows the flow of the official trial test in Amber's own design system. Seen in Ernar's screenshots of the trial test (single and multiple-answer tasks, 2026-12-02):
+- One task at a time, with a numbered strip of the subject's tasks (1-20 in History, 1-40 in a profile subject) and previous and next buttons for tasks and for subjects. Finishing the test is offered in the last subject.
+- Options are lettered A-D, and A-F in multiple-answer tasks, which carry a note: one or several correct answers, no more than three. Task 39 of Mathematics and task 40 of Informatics are of this type, so they come last.
+- A side panel with the list of subjects, an answer map, a calculator, the periodic table and a solubility table, the same in every subject, History included.
+- A language selector stays on the task screen; whether it also switches the task text is not known. Amber's items exist in one language, so a drill keeps the language it was generated in.
+
+Not seen yet: matching and context tasks, the countdown, the finish confirmation and the results. For those the points below are Amber's own plan.
+
+Where Amber differs on purpose: the strip wraps instead of scrolling, is grouped by task type and shows answered and flagged tasks, so it also serves as the answer map; the whole context block is one screen; the number of options a student may tick is not limited, because point 18 scores a wrong extra choice.
 
 - The timer counts down to a stored deadline, so closing the app or a crash does not stop the clock; the attempt is saved as it goes and reopening resumes it. Warnings at 15 and 5 minutes reach screen readers (not every second); at zero the attempt is submitted.
 - A task grid shows answered, flagged and unanswered tasks; the student moves freely, flags tasks and changes answers until submitting.
@@ -101,7 +109,7 @@ Official question banks or shipped ENT content (licensing), picture-based items 
 6. Topics: follow the official НЦТ 2026 topic list per subject (recommended; the lists are in the app since #63), or also allow topics found in the student's sources?
 7. When the sources cover only part of a subject: build a shorter test and say which topics are missing (recommended), or fill all 40 tasks from the covered topics?
 8. Programme thresholds (70, 75), the 40 extra minutes and creative programmes: later (recommended) or in the first release?
-9. Reference tools such as a periodic table or a solubility table: offer what the real exam offers, once checked, or nothing?
+9. Reference tools: the trial test offers a calculator, the periodic table and a solubility table in every subject. Offer the same three (recommended), or nothing?
 10. Small local models: allow a clearly labelled mode without verification, or require a model that passes verification?
 
 ## Implementation
