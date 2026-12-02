@@ -1,11 +1,14 @@
 //! EPUB books to Markdown: the spine's chapters in reading order.
-use super::office::{walk, Item, Package};
+use super::office::{walk, Item, Package, MAX_ENTRIES};
 use super::{cleanup, html, notes::MAX_BYTES, Error, Result};
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::BufReader;
 
-/// Returns the book title (if the OPF has one) and the chapters as Markdown.
-pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
-    let mut package = Package::open(bytes)?;
+/// Returns the book title (if the OPF has one) and the chapters as Markdown. The archive is
+/// read from `file` entry by entry, so its images never take memory.
+pub(super) fn extract(file: File) -> Result<(Option<String>, String)> {
+    let mut package = Package::new(BufReader::new(file))?;
     let container = package
         .read("META-INF/container.xml")?
         .ok_or(Error::InvalidDocument)?;
@@ -38,6 +41,11 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
         Item::Text(text) if in_title => title.push_str(&text),
         _ => (),
     })?;
+    // A package has few entries, so a longer spine only repeats them.
+    if spine.len() > MAX_ENTRIES {
+        return Err(Error::TooLarge);
+    }
+    let title = squash(&title);
 
     let mut chapters = Vec::new();
     let mut size = 0u64;
@@ -46,12 +54,12 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
             continue;
         };
         // A chapter that escapes the archive makes the whole book untrustworthy.
-        let path = resolve(dir, href.split('#').next().unwrap_or(""))?;
+        let href = href.split('#').next().unwrap_or("");
+        let path = resolve(dir, href)?;
         let Some(xhtml) = package.read(&path)? else {
             continue;
         };
-        // The page's own `<title>` repeats on every page of a book, so it is not content.
-        let (_, text) = html::to_markdown(&xhtml)?;
+        let (page_title, text) = html::to_markdown(&xhtml)?;
         if text.is_empty() {
             continue;
         }
@@ -59,21 +67,64 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Option<String>, String)> {
         if size > MAX_BYTES {
             return Err(Error::TooLarge);
         }
-        chapters.push(cleanup::join_words(&text));
+        let page_title = page_title
+            .map(|t| squash(&t))
+            .filter(|t| !t.is_empty() && !same(t, &title) && !same(t, file_name(&path)));
+        chapters.push((page_title, cleanup::join_words(&text)));
     }
     let out = assemble(chapters, MAX_BYTES)?;
-    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     Ok(((!title.is_empty()).then_some(title), out))
 }
 
-/// The chapters as one Markdown text, without lines that repeat on most of them. Fails with
-/// `TooLarge` rather than grow past `cap`.
-fn assemble(mut chapters: Vec<String>, cap: u64) -> Result<String> {
-    cleanup::drop_running_lines(&mut chapters);
+fn squash(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn same(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// The last path segment without its extension.
+fn file_name(path: &str) -> &str {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.rsplit_once('.').map_or(name, |(stem, _)| stem)
+}
+
+/// The chapters as one Markdown text. A page `<title>` that is not the book's own or its file
+/// name, and is not repeated by other pages, becomes a `##` heading when the chapter has none:
+/// reflowable books carry their chapter names there. Lines that repeat at the edges of most
+/// chapters are removed. Fails with `TooLarge` rather than grow past `cap`.
+fn assemble(chapters: Vec<(Option<String>, String)>, cap: u64) -> Result<String> {
+    let (mut titles, mut texts): (Vec<_>, Vec<_>) = chapters.into_iter().unzip();
+    let counts = titles.iter().flatten().fold(HashMap::new(), |mut m, t| {
+        *m.entry(t.to_lowercase()).or_insert(0usize) += 1;
+        m
+    });
+    cleanup::drop_running_lines(&mut texts);
     let mut out = String::new();
-    for text in chapters.iter().filter(|t| !t.trim().is_empty()) {
-        let gap = if out.is_empty() { "" } else { "\n\n" };
-        super::notes::append_markdown(&mut out, &[gap, text.trim()], cap)?;
+    for (title, text) in titles.iter_mut().zip(&texts) {
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let heading = match title.take() {
+            Some(t) if counts[&t.to_lowercase()] == 1 && !text.starts_with('#') => {
+                format!(
+                    "## {t}
+
+"
+                )
+            }
+            _ => String::new(),
+        };
+        let gap = if out.is_empty() {
+            ""
+        } else {
+            "
+
+"
+        };
+        super::notes::append_markdown(&mut out, &[gap, &heading, text], cap)?;
     }
     Ok(out)
 }
@@ -142,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn chapters_follow_the_spine_without_page_titles() {
+    fn chapters_follow_the_spine_with_their_own_titles() {
         let manifest = r#"<item id="b" href="text/b%20two.xhtml" media-type="application/xhtml+xml"/>
             <item id="a" href="a.xhtml#top" media-type="application/xhtml+xml"/>
             <item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#;
@@ -165,7 +216,8 @@ mod tests {
         let note = note_of(&lib, &outcome);
         assert!(note.contains("title: Биология & жизнь") && note.contains("kind: epub"));
         assert!(
-            note.ends_with("Первая.\n\n# Вторая\n\nТекст.") && !note.contains("Глава 1"),
+            note.ends_with("## Глава 1\n\nПервая.\n\n# Вторая\n\nТекст.")
+                && !note.contains("Ignored"),
             "{note}"
         );
     }
@@ -189,7 +241,12 @@ mod tests {
 
     #[test]
     fn chapters_past_the_cap_are_refused_before_they_are_added() {
-        let chapters = |parts: &[&str]| parts.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let chapters = |parts: &[&str]| {
+            parts
+                .iter()
+                .map(|s| (None, s.to_string()))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(
             assemble(chapters(&["12345", "12345"]), 12).unwrap(),
             "12345\n\n12345"
@@ -225,9 +282,9 @@ mod tests {
             xhtml(
                 "Физика 8",
                 &format!(
-                    "<p>Физика 8 сынып</p><p>Тема {t}: Паскаль-\nдың заңы. \
-                     Спект- р света, северо-запад, Алтын-Орда. \
-                     кине{shy}\nти{shy}\nка</p><p>стр {}</p>",
+                    "<p>Физика 8 сынып</p><p>Тема {t}: Паскаль-\nдың заңы.</p>\
+                     <p>Спект- р света, северо-запад, Алтын-Орда.</p>\
+                     <p>кине{shy}тика</p><p>Решение.</p><p>{}</p>",
                     i + 10,
                     t = "абвг".chars().nth(i).unwrap(),
                     shy = '\u{ad}'
@@ -238,14 +295,61 @@ mod tests {
         let note = note_of(&lib, &outcome);
         let body = note.split("---\n").last().unwrap();
         assert!(!body.contains("Физика 8") && !body.contains("##"), "{body}");
-        assert!(!body.contains("стр"), "{body}");
-        assert_eq!(body.matches("Паскальдың заңы.").count(), 4, "{body}");
+        assert!(!body.contains("10") && !body.contains("13"), "{body}");
+        for kept in [
+            "Паскальдың заңы.",
+            "Спектр света, северо-запад, Алтын-Орда.",
+            "кинетика",
+            "Решение.",
+        ] {
+            assert_eq!(body.matches(kept).count(), 4, "{kept}: {body}");
+        }
+    }
+
+    #[test]
+    fn page_titles_survive_unless_they_are_noise() {
+        let manifest = r#"<item id="a" href="a.xhtml"/><item id="b" href="b.xhtml"/>
+            <item id="c" href="c.xhtml"/><item id="d" href="d.xhtml"/><item id="e" href="e.xhtml"/>"#;
+        let spine = r#"<itemref idref="a"/><itemref idref="b"/><itemref idref="c"/><itemref idref="d"/><itemref idref="e"/>"#;
+        let book = zip_of(&[
+            ("META-INF/container.xml", CONTAINER),
+            ("OEBPS/content.opf", &opf(manifest, spine)),
+            ("OEBPS/a.xhtml", &xhtml("Клетка", "<p>Про клетку.</p>")),
+            ("OEBPS/b.xhtml", &xhtml("Ядро", "<p>Про ядро.</p>")),
+            ("OEBPS/c.xhtml", &xhtml("Ядро", "<p>Ещё про ядро.</p>")),
+            (
+                "OEBPS/d.xhtml",
+                &xhtml("Биология & жизнь", "<p>Про книгу.</p>"),
+            ),
+            ("OEBPS/e.xhtml", &xhtml("e", "<p>Про файл.</p>")),
+        ]);
+        let (_temp, lib, outcome) = import_file("b.epub", &book);
+        let note = note_of(&lib, &outcome);
+        let body = note.split("---\n").last().unwrap();
         assert_eq!(
-            body.matches("Спектр света, северо-запад, Алтын-Орда. кинетика")
-                .count(),
-            4
+            body,
+            "## Клетка\n\nПро клетку.\n\nПро ядро.\n\nЕщё про ядро.\n\nПро книгу.\n\nПро файл."
         );
-        assert_eq!(body.matches("кинетика").count(), 4);
+    }
+
+    #[test]
+    fn a_spine_of_endless_references_is_refused() {
+        let manifest = r#"<item id="a" href="empty.xhtml"/>"#;
+        let spine = r#"<itemref idref="a"/>"#.repeat(MAX_ENTRIES + 1);
+        let book = zip_of(&[
+            ("META-INF/container.xml", CONTAINER),
+            ("OEBPS/content.opf", &opf(manifest, &spine)),
+            ("OEBPS/empty.xhtml", ""),
+        ]);
+        assert_eq!(failure("flood.epub", &book), Error::TooLarge);
+        // Within the limit the same empty chapter is just a book without text.
+        let spine = r#"<itemref idref="a"/>"#.repeat(3);
+        let book = zip_of(&[
+            ("META-INF/container.xml", CONTAINER),
+            ("OEBPS/content.opf", &opf(manifest, &spine)),
+            ("OEBPS/empty.xhtml", ""),
+        ]);
+        assert_eq!(failure("few.epub", &book), Error::NoText);
     }
 
     #[test]

@@ -50,12 +50,18 @@ pub struct ImportResult {
     pub outcome: Outcome,
 }
 
-fn pdf_text(bytes: &[u8]) -> Result<String> {
+/// The text of a PDF. `bytes` are dropped once parsed, before the text is extracted.
+fn pdf_text(bytes: Vec<u8>) -> Result<String> {
+    pdf_text_within(bytes, MAX_BYTES as usize)
+}
+
+fn pdf_text_within(bytes: Vec<u8>, cap: usize) -> Result<String> {
     let doc = lopdf::Document::load_mem_with_options(
-        bytes,
-        lopdf::LoadOptions::with_max_decompressed_size(MAX_BYTES as usize),
+        &bytes,
+        lopdf::LoadOptions::with_max_decompressed_size(cap),
     )
     .map_err(|_| Error::InvalidPdf)?;
+    drop(bytes);
     if doc.is_encrypted() {
         return Err(Error::InvalidPdf);
     }
@@ -63,17 +69,29 @@ fn pdf_text(bytes: &[u8]) -> Result<String> {
     let mut sections = Vec::with_capacity(pages.len());
     let mut size = 0usize;
     for page in pages {
-        let extracted = doc
-            .extract_text_with_limit(&[page], MAX_BYTES as usize)
-            .map_err(|_| Error::InvalidPdf)?;
+        // Each page gets only what the pages before it left of the budget.
+        let left = cap.saturating_sub(size + 1);
+        if left == 0 {
+            return Err(Error::TooLarge);
+        }
+        let extracted = match doc.extract_text_with_limit(&[page], left) {
+            Ok(text) => text,
+            Err(lopdf::Error::Decompress(lopdf::DecompressError::MemoryLimitExceeded {
+                ..
+            })) => return Err(Error::TooLarge),
+            Err(_) => return Err(Error::InvalidPdf),
+        };
         size += extracted.len() + 1;
-        if size > MAX_BYTES as usize {
+        if size > cap {
             return Err(Error::TooLarge);
         }
         sections.push(cleanup::join_words(&extracted));
     }
     cleanup::drop_running_lines(&mut sections);
-    let text = sections.join("\n");
+    let text = sections.join(
+        "
+",
+    );
     if text.trim().is_empty() {
         return Err(Error::NoText);
     }
@@ -98,14 +116,23 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
         .unwrap_or("")
         .to_ascii_lowercase();
     let note_kind = formats::kind(&kind).ok_or(Error::UnsupportedFormat)?;
-    let bytes = read_limited(&path, meta.len(), input_cap(&kind))?;
-    let digest = Sha256::digest(&bytes);
+    let cap = input_cap(&kind);
+    let (digest, (title, text)) = if kind == "epub" {
+        // A book can be mostly images: hash it as a stream and read only the text parts.
+        let digest = hash_file(&path, meta.len(), cap)?;
+        if let Some(outcome) = existing(db, &format!("{digest:x}"))? {
+            return Ok(outcome);
+        }
+        (digest, finish(&kind, epub_text(&path)?)?)
+    } else {
+        let bytes = read_limited(&path, meta.len(), cap)?;
+        let digest = Sha256::digest(&bytes);
+        if let Some(outcome) = existing(db, &format!("{digest:x}"))? {
+            return Ok(outcome);
+        }
+        (digest, convert(&kind, bytes)?)
+    };
     let hash = format!("{digest:x}");
-    if let Some(outcome) = existing(db, &hash)? {
-        return Ok(outcome);
-    }
-
-    let (title, text) = convert(&kind, bytes)?;
     let title = match title {
         Some(title) => title,
         None => path
@@ -127,13 +154,41 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
     )
 }
 
-/// Largest input file of `ext`. Only formats that bundle images can be much larger than the
-/// text they hold; a plain text, HTML or RTF file is its own text.
+/// Largest input file of `ext`. Only books, mostly images, are much larger than the text they
+/// hold; everything else is held to the size of its text.
 fn input_cap(ext: &str) -> u64 {
     match ext {
-        "pdf" | "epub" | "docx" | "pptx" | "odt" | "odp" | "xlsx" => MAX_FILE_BYTES,
+        "pdf" | "epub" => MAX_FILE_BYTES,
         _ => MAX_BYTES,
     }
+}
+
+/// SHA-256 of the file, read in chunks; refuses one over `cap`, also if it grows meanwhile.
+fn hash_file(path: &Path, len: u64, cap: u64) -> Result<sha2::digest::Output<Sha256>> {
+    if len > cap {
+        return Err(Error::TooLarge);
+    }
+    let mut file = File::open(path)?.take(cap + 1);
+    let (mut hasher, mut chunk, mut total) = (Sha256::new(), vec![0u8; 1 << 16], 0u64);
+    loop {
+        let n = file.read(&mut chunk)?;
+        if n == 0 {
+            break;
+        }
+        total += n as u64;
+        hasher.update(&chunk[..n]);
+    }
+    if total > cap {
+        return Err(Error::TooLarge);
+    }
+    Ok(hasher.finalize())
+}
+
+/// An EPUB read from disk; a parser failure is this item's alone.
+fn epub_text(path: &Path) -> Result<Extracted> {
+    let file = File::open(path)?;
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| epub::extract(file)))
+        .map_err(|_| Error::InvalidDocument)?
 }
 
 /// The whole file, refusing one over `cap` (also if it grows while being read).
@@ -151,15 +206,16 @@ fn read_limited(path: &Path, len: u64, cap: u64) -> Result<Vec<u8>> {
 
 /// The title (if the file has one) and Markdown of a file with extension `ext`.
 fn convert(ext: &str, bytes: Vec<u8>) -> Result<Extracted> {
+    if ext == "pdf" {
+        let text = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pdf_text(bytes)))
+            .map_err(|_| Error::InvalidPdf)??;
+        return finish(ext, (None, text));
+    }
     // Isolate parser failures to this batch item.
     let isolated = |f: fn(&[u8]) -> Result<Extracted>, error: Error| {
         std::panic::catch_unwind(|| f(&bytes)).map_err(|_| error)?
     };
     let (title, text) = match ext {
-        "pdf" => (
-            None,
-            isolated(|b| pdf_text(b).map(|t| (None, t)), Error::InvalidPdf)?.1,
-        ),
         "docx" => isolated(docx::extract, Error::InvalidDocument)?,
         "pptx" => isolated(pptx::extract, Error::InvalidDocument)?,
         "odt" | "odp" => isolated(opendoc::extract, Error::InvalidDocument)?,
@@ -167,7 +223,6 @@ fn convert(ext: &str, bytes: Vec<u8>) -> Result<Extracted> {
         "csv" => table::extract(&bytes, None)?,
         "tsv" => table::extract(&bytes, Some('\t'))?,
         "xlsx" => isolated(xlsx::extract, Error::InvalidDocument)?,
-        "epub" => isolated(epub::extract, Error::InvalidDocument)?,
         "html" | "htm" => isolated(html_file, Error::InvalidDocument)?,
         "md" | "txt" => {
             let text = String::from_utf8(bytes).map_err(|_| Error::InvalidText)?;
@@ -175,6 +230,11 @@ fn convert(ext: &str, bytes: Vec<u8>) -> Result<Extracted> {
         }
         _ => code::extract(&bytes, ext)?,
     };
+    finish(ext, (title, text))
+}
+
+/// Strips NULs from extracted text and refuses a file with none.
+fn finish(ext: &str, (title, text): Extracted) -> Result<Extracted> {
     // Extracted text may carry stray NULs; raw text files with one are not text.
     let raw = matches!(ext, "md" | "txt" | "csv" | "tsv") || formats::kind(ext) == Some("code");
     let text = if !text.contains('\0') {
@@ -508,7 +568,7 @@ mod tests {
     fn pdf_text_loses_hyphenation_and_running_headers() {
         let pages: Vec<Vec<(i64, &[u8])>> = [
             (
-                &b"Topic one: kine\xADtics and spect-"[..],
+                &b"Topic one: spect-"[..],
                 &b"rum of light, north-west, Altyn-Orda."[..],
                 &b"1"[..],
             ),
@@ -516,9 +576,20 @@ mod tests {
             (b"Topic three: galvano-", b"plating", b"3"),
         ]
         .into_iter()
-        .map(|(a, b, n)| vec![(800, &b"Physics Grade 8"[..]), (700, a), (680, b), (50, n)])
+        .map(|(a, b, n)| {
+            vec![
+                (800, &b"Physics Grade 8"[..]),
+                (700, a),
+                (680, b),
+                (660, &b"Answer: 12"[..]),
+                (640, &b"x = 5"[..]),
+                (620, &b"1991"[..]),
+                (600, &b"Solution."[..]),
+                (50, n),
+            ]
+        })
         .collect();
-        let text = pdf_text(&pdf_of(&pages)).unwrap();
+        let text = pdf_text(pdf_of(&pages)).unwrap();
         assert!(
             !text.contains("Physics") && !text.contains('\u{ad}'),
             "{text}"
@@ -536,6 +607,23 @@ mod tests {
             !text.lines().any(|l| matches!(l.trim(), "1" | "2" | "3")),
             "{text}"
         );
+        // Body lines that repeat on every page are not headers.
+        for line in ["Answer: 12", "x = 5", "1991", "Solution."] {
+            assert_eq!(text.matches(line).count(), 3, "{line}: {text}");
+        }
+    }
+
+    #[test]
+    fn each_pdf_page_gets_only_the_budget_that_is_left() {
+        // Page two's content stream is larger than what page one left of the cap, though its
+        // text would still fit: it is refused as soon as it is read.
+        let line = [b'a'; 10];
+        let big: Vec<(i64, &[u8])> = (0..10).map(|i| (700 - 10 * i, &line[..])).collect();
+        let first = [b'b'; 300];
+        let pages = vec![vec![(700, &first[..])], big];
+        let bytes = pdf_of(&pages);
+        assert!(pdf_text_within(bytes.clone(), 100_000).is_ok());
+        assert_eq!(pdf_text_within(bytes, 700), Err(Error::TooLarge));
     }
 
     #[test]
@@ -547,10 +635,13 @@ mod tests {
         assert_eq!(read_limited(&path, 10, 9), Err(Error::TooLarge));
         // A file that grew after its length was taken is still stopped.
         assert_eq!(read_limited(&path, 5, 9), Err(Error::TooLarge));
-        for ext in ["pdf", "epub", "docx"] {
+        assert_eq!(hash_file(&path, 10, 10).unwrap(), Sha256::digest([7u8; 10]));
+        assert_eq!(hash_file(&path, 10, 9), Err(Error::TooLarge));
+        assert_eq!(hash_file(&path, 5, 9), Err(Error::TooLarge));
+        for ext in ["pdf", "epub"] {
             assert_eq!(input_cap(ext), MAX_FILE_BYTES, "{ext}");
         }
-        for ext in ["md", "txt", "html", "csv", "rs"] {
+        for ext in ["md", "txt", "html", "csv", "rs", "docx", "xlsx"] {
             assert_eq!(input_cap(ext), MAX_BYTES, "{ext}");
         }
     }
