@@ -1,0 +1,80 @@
+{
+  "subject": "kazakh_language",
+  "medium": "native",
+  "source": "https://testcenter.kz/wp-content/uploads/2025/10/01_Қазақ-тілі_каз.pdf",
+  "edition": "2026",
+  "sections": [
+    {
+      "title_ru": null,
+      "title_kk": "Орфографиялық, орфоэпиялық норма",
+      "topics": [
+        {
+          "id": "phonetics",
+          "title_ru": null,
+          "title_kk": "Фонетика",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "Лексикалық норма",
+      "topics": [
+        {
+          "id": "lexicology",
+          "title_ru": null,
+          "title_kk": "Лексика",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "Грамматикалық норма",
+      "topics": [
+        {
+          "id": "morphology_and_word_formation",
+          "title_ru": null,
+          "title_kk": "Морфология. Сөзжасам",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "syntax",
+          "title_ru": null,
+          "title_kk": "Синтаксис",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "Пунктуациялық норма",
+      "topics": [
+        {
+          "id": "punctuation",
+          "title_ru": null,
+          "title_kk": "Пунктуация",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "Оқылым",
+      "topics": [
+        {
+          "id": "text_work",
+          "title_ru": null,
+          "title_kk": "Мәтінмен жұмыс",
+          "grades": [],
+          "share": null
+        }
+      ]
+    }
+  ]
+}

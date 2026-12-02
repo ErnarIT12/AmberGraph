@@ -1,0 +1,99 @@
+{
+  "subject": "foreign_language_english",
+  "source": "https://testcenter.kz/wp-content/uploads/2025/10/25_Английский-язык_рус.pdf",
+  "source_kk": "https://testcenter.kz/wp-content/uploads/2025/10/24_Английский-язык_каз.pdf",
+  "edition": "2026",
+  "sections": [
+    {
+      "title_ru": null,
+      "title_kk": null,
+      "title_en": "Vocabulary and orthography",
+      "topics": [
+        {
+          "id": "synonyms_antonyms_lexical_units",
+          "title_ru": null,
+          "title_kk": null,
+          "title_en": "Synonyms, antonyms. Compatibility of lexical units. Polysemantic words. Set expressions",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": null,
+      "title_en": "Morphology",
+      "topics": [
+        {
+          "id": "articles_prepositions_conjunctions_word_formation",
+          "title_ru": null,
+          "title_kk": null,
+          "title_en": "Articles, prepositions, conjunctions. Word-formation",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "parts_of_speech",
+          "title_ru": null,
+          "title_kk": null,
+          "title_en": "Parts of speech",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": null,
+      "title_en": "Syntax",
+      "topics": [
+        {
+          "id": "sentences",
+          "title_ru": null,
+          "title_kk": null,
+          "title_en": "Sentences",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "constructions",
+          "title_ru": null,
+          "title_kk": null,
+          "title_en": "Constructions",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": null,
+      "title_en": "Synthesis and analysis",
+      "topics": [
+        {
+          "id": "work_with_speech_norms",
+          "title_ru": null,
+          "title_kk": null,
+          "title_en": "Work with speech norms",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": null,
+      "title_en": "Reading",
+      "topics": [
+        {
+          "id": "text_work",
+          "title_ru": null,
+          "title_kk": null,
+          "title_en": "Text work",
+          "grades": [],
+          "share": null
+        }
+      ]
+    }
+  ]
+}

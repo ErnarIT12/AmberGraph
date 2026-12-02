@@ -1,0 +1,243 @@
+{
+  "subject": "physics",
+  "source": "https://testcenter.kz/wp-content/uploads/2025/10/12_Физика_рус.pdf",
+  "source_kk": "https://testcenter.kz/wp-content/uploads/2025/10/11_Физика_каз.pdf",
+  "edition": "2026",
+  "sections": [
+    {
+      "title_ru": "Механика",
+      "title_kk": "Механика",
+      "topics": [
+        {
+          "id": "kinematics",
+          "title_ru": "Кинематика",
+          "title_kk": "Кинематика",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "dynamics",
+          "title_ru": "Динамика",
+          "title_kk": "Динамика",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "statics",
+          "title_ru": "Статика",
+          "title_kk": "Статика",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "conservation_laws",
+          "title_ru": "Законы сохранения",
+          "title_kk": "Сақталу заңдары",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "fluid_mechanics",
+          "title_ru": "Механика жидкостей и газов",
+          "title_kk": "Сұйықтар мен газдардың механикасы",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Тепловая физика",
+      "title_kk": "Жылу физикасы",
+      "topics": [
+        {
+          "id": "molecular_kinetic_theory",
+          "title_ru": "Основы молекулярно-кинетической теории газов",
+          "title_kk": "Молекулалы-кинетикалық теория негіздері",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "gas_laws",
+          "title_ru": "Газовые законы",
+          "title_kk": "Газ заңдары",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "thermodynamics",
+          "title_ru": "Основы термодинамики",
+          "title_kk": "Термодинамика негіздері",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "liquids_and_solids",
+          "title_ru": "Жидкие и твердые тела",
+          "title_kk": "Сұйық және қатты денелер",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Электричество и магнетизм",
+      "title_kk": "Электр және магнетизм",
+      "topics": [
+        {
+          "id": "electrostatics",
+          "title_ru": "Электростатика",
+          "title_kk": "Электростатика",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "direct_current",
+          "title_ru": "Постоянный ток",
+          "title_kk": "Тұрақты ток",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "electric_current_in_media",
+          "title_ru": "Электрический ток в различных средах",
+          "title_kk": "Әртүрлі ортадағы электр тогы",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "magnetic_field",
+          "title_ru": "Магнитное поле",
+          "title_kk": "Магнит өрісі",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "electromagnetic_induction",
+          "title_ru": "Электромагнитная индукция",
+          "title_kk": "Электромагниттік индукция",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Электромагнитные колебания",
+      "title_kk": "Электромагниттік тербелістер",
+      "topics": [
+        {
+          "id": "mechanical_oscillations",
+          "title_ru": "Механические колебания",
+          "title_kk": "Механикалық тербелістер",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "electromagnetic_oscillations_and_ac",
+          "title_ru": "Электромагнитные колебания. Переменный ток",
+          "title_kk": "Электромагниттік тербелістер. Айнымалы ток",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Электромагнитные волны",
+      "title_kk": "Электромагниттік толқындар",
+      "topics": [
+        {
+          "id": "wave_motion",
+          "title_ru": "Волновое движение",
+          "title_kk": "Толқындық қозғалыс",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "electromagnetic_waves",
+          "title_ru": "Электромагнитные волны",
+          "title_kk": "Электромагниттік толқындар",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Оптика",
+      "title_kk": "Оптика",
+      "topics": [
+        {
+          "id": "wave_optics",
+          "title_ru": "Волновая оптика",
+          "title_kk": "Толқындық оптика",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "geometric_optics",
+          "title_ru": "Геометрическая оптика",
+          "title_kk": "Геометриялық оптика",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Элементы теории относительности",
+      "title_kk": "Салыстырмалы теорияның элементтері",
+      "topics": [
+        {
+          "id": "special_relativity",
+          "title_ru": "Элементы теории относительности",
+          "title_kk": "Салыстырмалылық теориясының элементтері",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Квантовая физика",
+      "title_kk": "Кванттық физика",
+      "topics": [
+        {
+          "id": "atomic_and_quantum_physics",
+          "title_ru": "Атомная и квантовая физика",
+          "title_kk": "Атомдық және кванттық физика",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "nuclear_physics",
+          "title_ru": "Физика атомного ядра",
+          "title_kk": "Атом ядросының физикасы",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Нанотехнология и наноматериалы",
+      "title_kk": "Нанотехнология және наноматериалдар",
+      "topics": [
+        {
+          "id": "nanotechnology_and_nanomaterials",
+          "title_ru": "Нанотехнология и наноматериалы",
+          "title_kk": "Нанотехнология және наноматериалдар",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Космология",
+      "title_kk": "Космология",
+      "topics": [
+        {
+          "id": "cosmology",
+          "title_ru": "Космология",
+          "title_kk": "Космология",
+          "grades": [],
+          "share": null
+        }
+      ]
+    }
+  ]
+}

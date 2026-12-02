@@ -1,0 +1,267 @@
+{
+  "subject": "kazakh_literature",
+  "medium": "second",
+  "source": "https://testcenter.kz/wp-content/uploads/2026/04/31_Қазақ-әдебиеті-оқыту-қазақ-тілінде-емес.pdf",
+  "edition": "2026",
+  "sections": [
+    {
+      "title_ru": null,
+      "title_kk": "Ежелгі дәуір әдебиеті және халық ауыз әдебиеті",
+      "topics": [
+        {
+          "id": "kultegin_and_kozy_korpesh",
+          "title_ru": null,
+          "title_kk": "«Күлтегін» жыры, «Қозы Көрпеш – Баян сұлу» жыры (үзінді)",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "tumar_legend_and_fairy_tale",
+          "title_ru": null,
+          "title_kk": "Тұмар ханшайым туралы аңыз, «Ең үлкен байлық» ертегісі",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "star_and_animal_folktales",
+          "title_ru": null,
+          "title_kk": "Жұлдыздар туралы аңыздар, ертегілер. Жан-жануарлар туралы ертегілер",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "XIX ғасыр әдебиеті",
+      "topics": [
+        {
+          "id": "abai_nature_and_philosophical_lyrics",
+          "title_ru": null,
+          "title_kk": "Абай Құнанбаев. Табиғат лирикасы, «Сағаттың шықылдағы емес ермек», «Базарға қарап тұрсам әркім барар», «Адамның кейбір кездері»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "altynsarin_stories",
+          "title_ru": null,
+          "title_kk": "Ы. Алтынсарин «Дүние қалай етсең табылады?», «Атымтай жомарт»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "ualikhanov_dzungaria_sketches",
+          "title_ru": null,
+          "title_kk": "Ш. Уәлиханов «Жоңғария очерктері»",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "XX ғасырдың I жартысындағы әдебиет",
+      "topics": [
+        {
+          "id": "akan_seri_and_zhumabaev",
+          "title_ru": null,
+          "title_kk": "Ақан сері «Жігіт сипаты», «Қыз сипаты»; М. Жұмабаев «Қазақ тілі», «Мен жастарға сенемін» өлеңдері",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "zhansugirov_kuishi_zhetisu",
+          "title_ru": null,
+          "title_kk": "І. Жансүгіров «Күйші» поэмасы (үзінді), «Күй» поэмасы, «Жетісу суреттері»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "aimauytov_anshi",
+          "title_ru": null,
+          "title_kk": "Ж. Аймауытов «Әнші» әңгімесі",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "seifullin_kokshetau",
+          "title_ru": null,
+          "title_kk": "С. Сейфуллин «Көкшетау» поэмасы",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "XX ғасырдың II жартысындағы әдебиет",
+      "topics": [
+        {
+          "id": "nurpeisov_and_isabekov",
+          "title_ru": null,
+          "title_kk": "Ә. Нұрпейісов «Қан мен тер» романы; Д. Исабеков «Әпке» драмасы",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "auezov_abai_zholy_kokserek",
+          "title_ru": null,
+          "title_kk": "М. Әуезов «Абай жолы» романы, «Қайтқанда» тарауы, «Көксерек»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "musirepov_and_mustafin",
+          "title_ru": null,
+          "title_kk": "Ғ. Мүсірепов «Қазақ солдаты» романы; Ғ. Мұстафин «Қарағанды», «Шығанақ» романдары (үзінді)",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "aibergenov_makataev_ongarsynova",
+          "title_ru": null,
+          "title_kk": "Т. Айбергенов «Бір тойым бар», М. Мақатаев «Наурыз», «Ертең біз жол жүреміз», «Сағатым қайда, сағатым?», «Тоқта, ботам!» өлеңі; Ф. Оңғарсынова «Оюлар» өлеңі",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "esenberlin_and_nurshaiykov",
+          "title_ru": null,
+          "title_kk": "І. Есенберлин «Көшпенділер»; Ә. Нұршайықов «Аңыз бен ақиқат» (үзінді)",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "mukanov_amanzholov_alimkulov",
+          "title_ru": null,
+          "title_kk": "С. Мұқанов «Саятшы Ораз» әңгімесі; Қ. Аманжолов «Жас дәурен»; Т. Әлімқұлов «Қараой» әңгімесі",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "magauin_and_zhumadilov",
+          "title_ru": null,
+          "title_kk": "М. Мағауин «Бір атаның балалары», Қ. Жұмаділов «Қаздар қайтып барады»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "muratbekov_and_bokei",
+          "title_ru": null,
+          "title_kk": "С. Мұратбеков «Телі өскен ұл» повесі, «Жусан иісі»; О. Бөкей «Апамның астауы» әңгімесі",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "sokpakbaev_and_shakhanov",
+          "title_ru": null,
+          "title_kk": "Б. Соқпақбаев «Он алты жасар чемпион» әңгімесі; М. Шаханов «Өркениеттің адасуы» романынан үзінді, «Компьютер басты жарты адамдар»",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "Қазіргі заман әдебиеті",
+      "topics": [
+        {
+          "id": "uzakov_bopaiuly_zhusip_ashimkhanov",
+          "title_ru": null,
+          "title_kk": "Болат Ұзақов «Жантаза»; Болат Жотақажы Бопайұлы «Қазақы наурызнама» (үзінді); Нұртөре Жүсіп «Қыран қазақ» (деректі әңгіме); Дидахмет Әшімханов «Бес арыс» кітабынан үзінді",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "seitzhan_myrzaliev_yskak_sakhiev_sarseke",
+          "title_ru": null,
+          "title_kk": "Гауһар Сейітжан «Қара алтыны халқымның...»; Қ. Мырзалиев «Аралым» өлеңі; Әкім Ысқақ «Күн ұлымын»; Жүніс Сахиев «Уақыт қайтарымы», Медеу Сәрсеке «Жетінші толқын»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "nurmaganbetov_sultanbekov_otetileuuly",
+          "title_ru": null,
+          "title_kk": "Тынымбай Нұрмағанбетов «Он төрт жасар жігіт»; Талаптан Сұлтанбеков «Ғажайып планета» әңгімесі (үзінді); Ермек Өтетілеуұлы «Ата Заң»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "kydyrbekuly_ramazan_auypbaev_olzhai",
+          "title_ru": null,
+          "title_kk": "Балғабек Қыдырбекұлы «Теміржолшы»; Думан Рамазан «Соңғы дем» әңгімесі; Жанболат Ауыпбаев «Диктор» деректі әңгімесі; Қайнар Олжай «Жер мен аспан арасындағы дастан» кітабы",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "esdaulet_omaruly_abikenuly",
+          "title_ru": null,
+          "title_kk": "Ұлықбек Есдәулет «Қара пима» поэмасы; Бауыржан Омарұлы «Сапардың сырлы сәттері»; Ерболат Әбікенұлы «Пәтер іздеп жүр едік» әңгімесі",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "doszhan_orazbai_seitak",
+          "title_ru": null,
+          "title_kk": "Дүкенбай Досжан «Төрт патшаны көрген кейуана» хикаяты; Сәбит Оразбай «Өмірдің өзі театр» әңгімесі, Айбатыр Сейтақ «Азат елдің ар-намысы – Ата Заң»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "turmanzhanov_doszhan_zhumabaikyzy",
+          "title_ru": null,
+          "title_kk": "Өтебай Тұрманжанов «Қарлығаш, дәуіт, жылан»; Дүкенбай Досжан «Жібек жолы» романы (үзінді); Гүлнар Жұмабайқызы «Ел тірегі - экономика»",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "Шет ел әдебиеті",
+      "topics": [
+        {
+          "id": "aitmatov_works",
+          "title_ru": null,
+          "title_kk": "Шыңғыс Айтматов «Ана – Жер Ана», «Кассандра таңбасы», «Найман ана»",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "defoe_robinson_crusoe",
+          "title_ru": null,
+          "title_kk": "Даниэль Дефо «Робинзон Крузо» романы (үзінді)",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "asimov_i_robot",
+          "title_ru": null,
+          "title_kk": "Айзек Азимов «Мен - роботпын» жинағынан үзінді",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "hart_and_ryan_nonfiction",
+          "title_ru": null,
+          "title_kk": "Майкл Х. Харт «100 ұлы адам» атты кітабынан - «Альберт Эйнштейн», Дениз Райан «Ақпарат және байланыс», «Ауа райы»",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "Көркем шығарма үзіндісімен жұмыс",
+      "topics": [
+        {
+          "id": "text_work",
+          "title_ru": null,
+          "title_kk": "Мәтінмен жұмыс",
+          "grades": [],
+          "share": null
+        }
+      ]
+    }
+  ]
+}

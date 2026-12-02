@@ -1,0 +1,115 @@
+{
+  "subject": "foreign_language_french",
+  "source": "https://testcenter.kz/wp-content/uploads/2025/10/35_Французский-язык_рус.pdf",
+  "source_kk": "https://testcenter.kz/wp-content/uploads/2025/10/34_Француз-тілі_каз.pdf",
+  "edition": "2026",
+  "sections": [
+    {
+      "title_ru": "Лексика, фонетика",
+      "title_kk": "Лексика, фонетика",
+      "topics": [
+        {
+          "id": "synonyms_antonyms_collocations_polysemy",
+          "title_ru": "Синонимы, антонимы. Сочетаемость лексических единиц. Многозначные слова",
+          "title_kk": "Синонимдер, антонимдер, лексикалық бірліктердің үйлесімділігі, көпмағыналы сөздер",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Морфология",
+      "title_kk": "Морфология",
+      "topics": [
+        {
+          "id": "verb",
+          "title_ru": "Глагол",
+          "title_kk": "Етістік",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "adjective",
+          "title_ru": "Прилагательное",
+          "title_kk": "Сын есім",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "noun",
+          "title_ru": "Существительное",
+          "title_kk": "Зат есім",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "function_words",
+          "title_ru": "Служебные части речи",
+          "title_kk": "Қызметтік сөз таптары",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "numerals",
+          "title_ru": "Числительные",
+          "title_kk": "Сан есім",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "pronouns",
+          "title_ru": "Местоимения",
+          "title_kk": "Есімдік",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "adverb",
+          "title_ru": "Наречие",
+          "title_kk": "Үстеу",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Синтаксис",
+      "title_kk": "Синтаксис",
+      "topics": [
+        {
+          "id": "sentences",
+          "title_ru": "Предложения",
+          "title_kk": "Сөйлем",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Синтез и анализ",
+      "title_kk": "Синтез және талдау",
+      "topics": [
+        {
+          "id": "work_with_speech_norms",
+          "title_ru": "Работа с речевыми нормами",
+          "title_kk": "Сөйлеу нормаларымен жұмыс",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Чтение",
+      "title_kk": "Оқылым",
+      "topics": [
+        {
+          "id": "text_work",
+          "title_ru": "Работа с текстом",
+          "title_kk": "Мәтінмен жұмыс",
+          "grades": [],
+          "share": null
+        }
+      ]
+    }
+  ]
+}

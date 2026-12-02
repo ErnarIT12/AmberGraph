@@ -1,0 +1,60 @@
+{
+  "subject": "kazakh_language",
+  "medium": "second",
+  "source": "https://testcenter.kz/wp-content/uploads/2025/10/02_Қазақ-тілі-оқыту-қазақ-тілінде-емес.pdf",
+  "edition": "2026",
+  "sections": [
+    {
+      "title_ru": null,
+      "title_kk": "Сөз таптары-1",
+      "topics": [
+        {
+          "id": "nominal_parts_of_speech",
+          "title_ru": null,
+          "title_kk": "Зат есім, көмекші есім; Сын есім, сын есімнің шырайлары; Сан есім, сан есімнің түрлері; Есімдік, есімдіктің түрлері",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "Сөз таптары-2",
+      "topics": [
+        {
+          "id": "verb_adverb_and_particles",
+          "title_ru": null,
+          "title_kk": "Етістік, етістік категориялары; Үстеу, түрлері; Шылау; Еліктеу сөз; Одағай",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "Сөйлем",
+      "topics": [
+        {
+          "id": "compound_sentence_syntax",
+          "title_ru": null,
+          "title_kk": "Құрмалас сөйлем синтаксисі",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": null,
+      "title_kk": "Оқылым",
+      "topics": [
+        {
+          "id": "text_work",
+          "title_ru": null,
+          "title_kk": "Мәтінмен жұмыс",
+          "grades": [],
+          "share": null
+        }
+      ]
+    }
+  ]
+}

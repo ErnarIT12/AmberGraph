@@ -1,0 +1,124 @@
+{
+  "subject": "reading_literacy",
+  "source": "https://testcenter.kz/wp-content/uploads/2025/10/15_Грамотность-чтения_рус.pdf",
+  "source_kk": "https://testcenter.kz/wp-content/uploads/2025/10/00_Оқу-сауаттылығы_каз.pdf",
+  "edition": "2026",
+  "sections": [
+    {
+      "title_ru": "Человек и его окружение. Природа",
+      "title_kk": "Адам және оның қоршаған ортасы. Табиғат",
+      "topics": [
+        {
+          "id": "family_and_life_values",
+          "title_ru": "Семья и ценности жизни",
+          "title_kk": "Отбасы және демографиялық өзгеріс. Отбасылық өмір құндылықтары",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "friendship_interests_hobbies",
+          "title_ru": "Дружба. Интересы. Увлечения",
+          "title_kk": "Достық. Қызығушылықтар. Хобби",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "profession_and_work",
+          "title_ru": "Профессия. Работа",
+          "title_kk": "Мамандық. Жұмыс",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "sport_healthy_lifestyle_travel_leisure",
+          "title_ru": "Спорт и здоровый образ жизни. Путешествия. Отдых",
+          "title_kk": "Спорт және салауатты өмір салты. Саяхат. Демалыс",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "natural_phenomena_weather_climate",
+          "title_ru": "Природные явления. Погода и климат",
+          "title_kk": "Табиғат құбылыстары. Ауа райы мен климат",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "flora_and_fauna",
+          "title_ru": "Животные, насекомые, птицы, растительный мир",
+          "title_kk": "Жан-жануарлар, жәндіктер, құстар және өсімдіктер әлемі",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Образование и наука. История. Культурное наследие",
+      "title_kk": "Білім және ғылым. Тарих. Мәдени мұра",
+      "topics": [
+        {
+          "id": "education_and_science",
+          "title_ru": "Образование. Наука",
+          "title_kk": "Білім. Ғылым",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "scientists_and_biographies",
+          "title_ru": "Деятели науки. Биография",
+          "title_kk": "Тұлғалар. Атақты адамдар өмірі",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "art",
+          "title_ru": "Искусство",
+          "title_kk": "Өнер",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "technological_progress",
+          "title_ru": "Технический прогресс",
+          "title_kk": "Техникалық прогресс",
+          "grades": [],
+          "share": null
+        }
+      ]
+    },
+    {
+      "title_ru": "Города и государства. Социальные взаимоотношения",
+      "title_kk": "Мемлекеттер мен қалалар. Әлеуметтік қарым-қатынас",
+      "topics": [
+        {
+          "id": "states_geography_economy",
+          "title_ru": "Государства. Географическое положение государств. Экономика",
+          "title_kk": "Мемлекеттер. Географиялық орналасуы. Экономикасы",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "capitals_cities_architecture",
+          "title_ru": "Столицы и города. Архитектура и строительство",
+          "title_kk": "Астаналар мен қалалар. Архитектура мен құрылыс",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "mass_media",
+          "title_ru": "Средства массовой информации",
+          "title_kk": "Бұқаралық ақпарат құралдары туралы",
+          "grades": [],
+          "share": null
+        },
+        {
+          "id": "global_human_problems",
+          "title_ru": "Проблемы человечества",
+          "title_kk": "Адамзаттың жаһандық проблемалары",
+          "grades": [],
+          "share": null
+        }
+      ]
+    }
+  ]
+}
