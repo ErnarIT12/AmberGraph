@@ -61,7 +61,7 @@ const HYPHENATED_HEADS: [&str; 17] = [
     "восточно",
 ];
 /// Words that follow a hyphen of their own (`сол-ақ`, `екен-мыс`).
-const HYPHENATED_TAILS: [&str; 5] = ["нибудь", "либо", "таки", "ақ", "мыс"];
+const HYPHENATED_TAILS: [&str; 6] = ["то", "нибудь", "либо", "таки", "ақ", "ау"];
 
 enum Join {
     /// `спект-` + `р`: one word.
@@ -244,7 +244,7 @@ pub(super) fn drop_running_lines(sections: &mut [String]) {
     }
     let repeated: HashSet<&str> = seen
         .into_iter()
-        .filter(|(k, n)| k.is_empty() || (*n >= MIN_SECTIONS && *n * 3 >= count))
+        .filter(|(_, n)| *n >= MIN_SECTIONS && *n * 3 >= count)
         .map(|(k, _)| k)
         .collect();
     for (section, page) in sections.iter_mut().zip(&pages) {
@@ -309,7 +309,26 @@ mod tests {
             ("кто-\nто", "кто-то"),
             ("северо-\nзапад", "северо-запад"),
             ("сол-\nақ", "сол-ақ"),
-            ("екен-\nмыс", "екен-мыс"),
+            (
+                "сол-
+ау",
+                "сол-ау",
+            ),
+            (
+                "кому-
+то",
+                "кому-то",
+            ),
+            (
+                "тұр-
+мыс",
+                "тұрмыс",
+            ),
+            (
+                "бол-
+мыс",
+                "болмыс",
+            ),
             ("e-\nmail", "e-mail"),
         ] {
             assert_eq!(join_words(text), joined, "{text:?}");
@@ -421,6 +440,24 @@ mod tests {
             .unwrap()
             .chars()
             .all(|c| c.is_ascii_digit())));
+    }
+
+    #[test]
+    fn a_number_at_one_edge_is_not_a_page_number() {
+        let page = |i: usize| format!("Тема {a}\nа\nб\nв\nг{i}\nд{i}\nе{i}", a = "а".repeat(i));
+        let mut pages: Vec<String> = (0..4).map(page).collect();
+        pages[0].push_str("\n(2)");
+        let before = pages.clone();
+        drop_running_lines(&mut pages);
+        assert_eq!(pages, before);
+        // Numbers on most pages are page numbers, the lone one included.
+        for (i, p) in pages.iter_mut().enumerate() {
+            p.push_str(&format!("\n{}", i + 20));
+        }
+        drop_running_lines(&mut pages);
+        for (i, p) in pages.iter().enumerate() {
+            assert!(p.ends_with(&format!("\nе{i}")), "{pages:?}");
+        }
     }
 
     #[test]
