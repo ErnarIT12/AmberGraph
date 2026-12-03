@@ -97,6 +97,46 @@ fn an_item_is_written_as_markdown_with_a_data_block_and_reads_back() {
 }
 
 #[test]
+fn deleting_a_notebook_with_studio_items_requires_force() {
+    let (tmp, nb) = setup();
+    let saved = create(
+        tmp.path(),
+        nb,
+        item(Kind::Plan, "2026-12-01T12:00:00Z"),
+        "Plan",
+    )
+    .unwrap();
+    assert_eq!(
+        notebook::delete(tmp.path(), nb, false),
+        Err(TutorError::HasChats.into())
+    );
+    assert_eq!(load(tmp.path(), nb, &saved.id).unwrap(), saved);
+    notebook::delete(tmp.path(), nb, true).unwrap();
+    assert!(!tmp.path().join("Notebooks/Math").exists());
+}
+
+#[test]
+fn deleting_a_notebook_without_force_cleans_up_an_empty_studio_folder() {
+    let (tmp, nb) = setup();
+    let dir = tmp.path().join("Notebooks/Math");
+    fs::create_dir(dir.join("studio")).unwrap();
+    notebook::delete(tmp.path(), nb, false).unwrap();
+    assert!(!dir.exists());
+}
+
+#[test]
+fn deleting_a_notebook_without_force_preserves_foreign_studio_files() {
+    let (tmp, nb) = setup();
+    let dir = tmp.path().join("Notebooks/Math/studio");
+    fs::create_dir(&dir).unwrap();
+    let foreign = dir.join("handwritten.txt");
+    fs::write(&foreign, "my notes").unwrap();
+    notebook::delete(tmp.path(), nb, false).unwrap();
+    assert!(notebook::load_all(tmp.path()).unwrap().is_empty());
+    assert_eq!(fs::read_to_string(foreign).unwrap(), "my notes");
+}
+
+#[test]
 fn items_are_listed_newest_first_and_deleted() {
     let (tmp, nb) = setup();
     let old = create(

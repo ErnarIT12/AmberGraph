@@ -67,3 +67,26 @@ fn raw_notebook_fields_are_single_line_and_bounded_in_the_prompt() {
         assert!(field.len() <= 1200);
     }
 }
+
+#[tokio::test]
+async fn plan_window_uses_the_supplied_day_including_on_exam_day() {
+    use crate::tutor::{studio::tests_generate::world, NotebookPatch};
+
+    let w = world(|_| panic!("prepare does not call the model"), false).await;
+    let exam = "2004-02-29";
+    notebook::update(
+        &w.vault,
+        w.calc,
+        NotebookPatch {
+            exam_date: Some(Some(exam.to_owned())),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    for today in ["2004-02-28", exam] {
+        let plan = prepare(&w.lib, w.calc, Kind::Plan, None, None, today, None).unwrap();
+        assert_eq!(plan.spec.first_day, calendar::day_number(today).unwrap());
+        assert_eq!(plan.spec.last_day, calendar::day_number(exam).unwrap());
+    }
+}

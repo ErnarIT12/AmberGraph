@@ -237,6 +237,20 @@ fn theory_drops_citations_to_missing_passages_and_is_capped() {
 }
 
 #[test]
+fn theory_preserves_code_and_math_when_cleaning_citations() {
+    let literal =
+        "`a[0]` $x[99]$ \\(a[0]\\) **`b[99]`**\r\n~~~\r\na[99]\r\n~~~\r\n$$\r\nx[0]\r\n$$";
+    let raw = format!("{literal}\r\nSee [01, 99, 2] [0] and [3].");
+    let Some(Data::Theory(theory)) = read(Kind::Theory, 0, &json!({"markdown": raw})) else {
+        panic!("unreadable")
+    };
+    assert_eq!(
+        theory.markdown,
+        format!("{literal}\r\nSee [01, 2]  and [3].")
+    );
+}
+
+#[test]
 fn json_inside_fences_and_chatter_is_found() {
     let answer = "Here you go:\n```json\n{\"cards\": [{\"front\": \"F\", \"back\": \"B\", \"cites\": [1]}]}\n```\nEnjoy.";
     assert!(matches!(

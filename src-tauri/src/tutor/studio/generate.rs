@@ -8,7 +8,8 @@
 use super::data::Data;
 use super::parse::{self, Spec};
 use super::{render, store, Kind, StudioItem};
-use crate::ai::{self, ChatRequest, Engine, Message, Role, StopReason};
+use crate::ai::{self, Engine};
+use crate::concepts::extract::{Model, Stop};
 use crate::library::{hybrid, Library};
 use crate::mdfile::split_frontmatter;
 use crate::tutor::chats::Source;
@@ -314,42 +315,27 @@ fn retry_hint(kind: Kind) -> &'static str {
 pub async fn run(engine: &Arc<Engine>, prepared: &Prepared, request_id: &str) -> Result<Data> {
     let selection = engine.default_model().ok_or(ai::Error::NoModel)?;
     let topic = prepared.topic.as_deref().unwrap_or_default();
-    let mut messages = vec![Message {
-        role: Role::User,
-        content: prepared.message.clone(),
-    }];
-    for attempt in 1..=2 {
-        let request = ChatRequest {
-            provider: Some(selection.provider.clone()),
-            model: Some(selection.model.clone()),
-            system: Some(system(prepared.kind).to_owned()),
-            messages: messages.clone(),
-        };
-        let done = engine.complete(request, request_id).await?;
-        match done.stop_reason {
-            StopReason::Cancelled => return Err(TutorError::Cancelled.into()),
-            StopReason::Refused => return Err(TutorError::Refused.into()),
-            StopReason::MaxTokens => (),
-            _ => {
-                if let Some(data) = parse::parse(&done.text, &prepared.spec, topic) {
-                    return Ok(data);
-                }
-            }
-        }
-        if attempt == 1 {
-            if !done.text.trim().is_empty() {
-                messages.push(Message {
-                    role: Role::Assistant,
-                    content: done.text,
-                });
-            }
-            messages.push(Message {
-                role: Role::User,
-                content: retry_hint(prepared.kind).to_owned(),
-            });
-        }
-    }
-    Err(TutorError::UnreadableAnswer.into())
+    let cancel = tokio::sync::Notify::new();
+    let asker = Model {
+        engine,
+        provider: &selection.provider,
+        model: &selection.model,
+        system: system(prepared.kind),
+        request_id,
+        cancel: &cancel,
+    };
+    asker
+        .ask_with_hint(
+            prepared.message.clone(),
+            &mut Some(super::schema::format(prepared.kind)),
+            retry_hint(prepared.kind),
+            |answer| parse::parse(answer, &prepared.spec, topic),
+        )
+        .await
+        .map_err(|stop| match stop {
+            Stop::Cancelled => TutorError::Cancelled.into(),
+            Stop::Failed(error) => error.into(),
+        })
 }
 
 /// Saves the item. Call inside `blocking`.
@@ -388,13 +374,13 @@ pub async fn studio_generate(
     topic: Option<String>,
     count: Option<u32>,
     source_ids: Option<Vec<Uuid>>,
+    today: String,
     request_id: String,
 ) -> Result<StudioItem> {
     if request_id.is_empty() || request_id.len() > 128 {
         return invalid();
     }
     let prepared = crate::library::blocking(app.clone(), move |lib| {
-        let today = calendar::today();
         Ok(prepare(
             lib,
             notebook_id,

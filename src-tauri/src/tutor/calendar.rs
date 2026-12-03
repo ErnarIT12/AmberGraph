@@ -86,7 +86,9 @@ pub fn date_of_day(day: u64) -> String {
 
 /// The date part of a timestamp.
 pub fn date_of(timestamp: &str) -> &str {
-    timestamp.get(..10).unwrap_or(timestamp)
+    timestamp
+        .split_once('T')
+        .map_or(timestamp, |(date, _)| date)
 }
 
 #[cfg(test)]
@@ -127,6 +129,10 @@ mod tests {
 
     #[test]
     fn timestamps_match_known_instants() {
+        assert_eq!(
+            date_of_day(day_number("9999-12-31").unwrap() + 1),
+            "10000-01-01"
+        );
         assert_eq!(timestamp(0), "1970-01-01T00:00:00Z");
         assert_eq!(timestamp(951_782_400), "2000-02-29T00:00:00Z");
         assert_eq!(timestamp(1_795_697_999), "2026-11-26T12:59:59Z");

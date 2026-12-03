@@ -191,6 +191,44 @@ describe('long lines', () => {
     }
   });
 
+  it('keeps spans across the former chunk boundary and across multiple chunks', () => {
+    for (const prefix of ['a'.repeat(1022), 'word '.repeat(204)]) {
+      const formula = 'x + '.repeat(600) + '1';
+      expect(parseInline(prefix + '$' + formula + '$ **bold phrase**')).toEqual([
+        t(prefix),
+        m(formula),
+        t(' '),
+        { type: 'strong', children: [t('bold phrase')] },
+      ]);
+      expect(parseInline(prefix + '**bold phrase**')).toEqual([
+        t(prefix),
+        { type: 'strong', children: [t('bold phrase')] },
+      ]);
+    }
+    const word = 'ә'.repeat(100_000);
+    expect(parseInline(word)).toEqual([t(word)]);
+  });
+
+  it('reads long rows of prices and headings with interior hashes in a single pass', () => {
+    const prices = '$5 '.repeat(20_000).trimEnd();
+    const heading = '#'.repeat(50_000) + ' heading';
+    const start = performance.now();
+    const blocks = parseMarkdown(
+      '# ' + heading + ' ### \nItem | Prices\n---|---\nBook | ' + prices,
+    );
+    expect(performance.now() - start).toBeLessThan(1500);
+    expect(blocks[0]).toEqual({ type: 'heading', children: [t(heading)] });
+    expect(blocks[1]).toMatchObject({ rows: [[[t('Book')], [t(prices)]]] });
+  });
+
+  it('trims only the last run of heading hashes and keeps empty headings', () => {
+    expect(parseMarkdown('# Text # ##  \n# ### \n# a\u2028b')).toEqual([
+      { type: 'heading', children: [t('Text #')] },
+      { type: 'heading', children: [] },
+      { type: 'paragraph', children: [t('# a\u2028b')] },
+    ]);
+  });
+
   it('still reads formatting inside a long paragraph', () => {
     const nodes = parseInline(`${'word '.repeat(600)}**bold** and $x$`);
     expect(nodes.some((n) => n.type === 'strong')).toBe(true);

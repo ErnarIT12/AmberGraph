@@ -225,6 +225,14 @@ async fn a_quiz_is_generated_from_the_sources_saved_and_reloaded() {
         .starts_with("A derivative is the slope"));
     assert!(item.progress.is_none());
 
+    let body: Value = serde_json::from_str(&w.server.seen.lock().unwrap()[0].body).unwrap();
+    let format = &body["response_format"];
+    assert_eq!(format["type"], "json_schema");
+    assert_eq!(
+        format["json_schema"]["schema"]["required"],
+        json!(["questions"])
+    );
+
     // What the model was sent.
     let request = w.request(0);
     assert!(request[0].1.starts_with("You write practice quizzes"));
@@ -330,7 +338,8 @@ async fn every_kind_generates_persists_and_reloads() {
         (
             Kind::Mindmap,
             json!({"root": {"title": "Calculus", "children": [
-                {"title": "Derivative", "children": [{"title": "Tangent", "children": []}]},
+                {"title": "Derivative", "children": [
+                    {"title": "Tangent", "children": [{"title": "Slope"}]}]},
                 {"title": "Integral", "children": []}]}}),
         ),
         (
@@ -347,6 +356,13 @@ async fn every_kind_generates_persists_and_reloads() {
         ),
     ];
     for (kind, answer) in answers {
+        let crate::ai::ResponseFormat::JsonSchema { schema } = super::schema::format(kind) else {
+            panic!("expected a schema for {kind:?}");
+        };
+        assert!(
+            super::schema::accepts(&schema, &answer),
+            "{kind:?}: {answer}"
+        );
         let reply = answer_json(&answer);
         let w = world(move |_| reply.clone(), true).await;
         let topic = (kind == Kind::Theory).then_some("derivative");
@@ -383,7 +399,9 @@ async fn every_kind_generates_persists_and_reloads() {
             Kind::Mindmap => {
                 assert_eq!(item.title, "Calculus");
                 assert!(
-                    text.contains("- Calculus\n  - Derivative\n    - Tangent\n  - Integral\n"),
+                    text.contains(
+                        "- Calculus\n  - Derivative\n    - Tangent\n      - Slope\n  - Integral\n"
+                    ),
                     "{text}"
                 );
             }
@@ -502,6 +520,36 @@ async fn a_plan_spans_from_today_to_the_exam_date_or_fourteen_days() {
 }
 
 #[tokio::test]
+async fn studio_saves_after_the_provider_rejects_the_schema() {
+    let w = world(
+        |request| {
+            let body: Value = serde_json::from_str(&request.body).unwrap();
+            match body["response_format"]["type"].as_str() {
+                Some("json_schema") => Reply::Json(400, "{}".into()),
+                Some("json_object") => answer_json(&quiz_answer()),
+                format => panic!("unexpected response format {format:?}"),
+            }
+        },
+        true,
+    )
+    .await;
+    let item = w.generate(w.calc, Kind::Quiz, None, None).await.unwrap();
+    let formats: Vec<Value> = w
+        .server
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|request| {
+            let body: Value = serde_json::from_str(&request.body).unwrap();
+            body["response_format"]["type"].clone()
+        })
+        .collect();
+    assert_eq!(formats, [json!("json_schema"), json!("json_object")]);
+    assert_eq!(store::load(&w.vault, w.calc, &item.id).unwrap(), item);
+}
+
+#[tokio::test]
 async fn an_unreadable_answer_is_retried_once() {
     let calls = Arc::new(AtomicUsize::new(0));
     let count = calls.clone();
@@ -527,6 +575,24 @@ async fn an_unreadable_answer_is_retried_once() {
     assert_eq!(roles, ["system", "user", "assistant", "user"]);
     assert_eq!(retry[2].1, uncited_quiz().to_string());
     assert!(retry[3].1.contains("cites") && retry[3].1.contains("[n]"));
+}
+
+#[tokio::test]
+async fn a_truncated_quiz_requests_a_shorter_complete_answer_even_if_json_parses() {
+    let calls = AtomicUsize::new(0);
+    let w = world(move |_| {
+        if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            sse(&(openai_chunk(&quiz_answer().to_string()) +
+                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n"))
+        } else {
+            answer_json(&quiz_answer())
+        }
+    }, true).await;
+    w.generate(w.calc, Kind::Quiz, None, None).await.unwrap();
+    assert_eq!(w.requests(), 2);
+    let retry = w.request(1);
+    let hint = &retry.last().unwrap().1;
+    assert!(hint.contains("shorter") && hint.contains("cites"), "{hint}");
 }
 
 #[tokio::test]
@@ -556,6 +622,12 @@ async fn an_answer_that_stays_unreadable_saves_nothing() {
 async fn bad_input_is_refused_before_anything_is_sent() {
     let w = world(|_| answer_json(&quiz_answer()), true).await;
     let invalid = Error::Tutor(TutorError::InvalidInput);
+    for bad in ["2026-02-29", "2026-12-01T00:15:00+05:00", "today"] {
+        assert_eq!(
+            prepare(&w.lib, w.calc, Kind::Plan, None, None, bad, None).err(),
+            Some(invalid)
+        );
+    }
     let theory = |topic: Option<&'static str>| w.generate(w.calc, Kind::Theory, topic, None);
     assert_eq!(theory(None).await.unwrap_err(), invalid);
     assert_eq!(theory(Some("  \n ")).await.unwrap_err(), invalid);
