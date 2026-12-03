@@ -9,11 +9,21 @@ import { formatClock, timeLeft, warningCrossed } from './exam';
 /** How often the core is asked again if the time looks out and the test is still open. */
 const ASK_AGAIN_MS = 1000;
 
+interface CountdownProps {
+  id: string;
+  session: EntSessionView;
+}
+
 /**
  * The time left, to the deadline Rust set. It is not read out as it runs: only the 15 and 5
  * minute marks are announced. When it reaches zero the core is asked, which submits the test.
  */
-export function Countdown({ id, session }: { id: string; session: EntSessionView }) {
+export function Countdown(props: CountdownProps) {
+  // A pause moves the deadline: a new clock, so that no reading from before it is shown.
+  return <Clockface key={props.session.deadline ?? 'paused'} {...props} />;
+}
+
+function Clockface({ id, session }: CountdownProps) {
   const { t } = useTranslation();
   const [now, setNow] = useState(Date.now);
   const [warning, setWarning] = useState<5 | 15 | null>(null);

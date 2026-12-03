@@ -123,8 +123,9 @@ export function formatClock(ms: number): string {
 /** Minutes left at which the countdown is announced. */
 const WARNINGS = [5, 15] as const;
 
-/** The warning passed between two readings of the time left, if any. */
+/** The warning passed between two readings of the time left, if any, while there is time left. */
 export function warningCrossed(before: number, now: number): 5 | 15 | null {
+  if (now <= 0) return null;
   return WARNINGS.find((minutes) => before > minutes * 60_000 && now <= minutes * 60_000) ?? null;
 }
 

@@ -7,14 +7,19 @@ import {
   type EntLang,
   type EntMedium,
   type EntRequest,
+  type EntSubject,
 } from '@/lib/api/ent';
 import { useAppStore } from '@/store/app';
 import { useEntJobs } from '@/store/entJobs';
+import { focusNext, focusStartActions } from './focusNext';
+import type { Settings } from './setup';
 import { useLoaded } from './useLoaded';
 
 /** What composing costs and what leaves the device, shown before anything is generated. */
 export function ComposeOffer({
   id,
+  subject,
+  mode,
   request,
   lang,
   medium,
@@ -22,6 +27,8 @@ export function ComposeOffer({
   onDone,
 }: {
   id: string;
+  subject: EntSubject;
+  mode: Settings['mode'];
   request: EntRequest;
   lang: EntLang;
   medium: EntMedium;
@@ -35,7 +42,9 @@ export function ComposeOffer({
   const cost = estimate.fresh ? estimate.data : null;
   return (
     <Card className="flex shrink-0 flex-col gap-2 p-4">
-      <h3 className="text-headline text-fg">{t('ent.compose.title')}</h3>
+      <h3 data-ent-offer tabIndex={-1} className="text-headline text-fg outline-none">
+        {t('ent.compose.title')}
+      </h3>
       {!estimate.fresh && (
         <p role="status" className="text-callout text-fg-muted">
           {t('ent.compose.estimating')}
@@ -77,15 +86,22 @@ export function ComposeOffer({
           onClick={() => {
             if (!cost) return;
             const { provider, model } = cost;
-            void useEntJobs
-              .getState()
-              .start({ notebookId: id, request, lang, medium, verify, provider, model });
+            const args = { notebookId: id, request, lang, medium, verify, provider, model };
+            void useEntJobs.getState().start(args, { subject, mode });
             onDone();
+            focusNext('[data-ent-action="cancel"]', '#ent-title');
           }}
         >
           {t('ent.compose.generate')}
         </Button>
-        <Button onClick={onDone}>{t('ent.compose.notNow')}</Button>
+        <Button
+          onClick={() => {
+            onDone();
+            focusStartActions();
+          }}
+        >
+          {t('ent.compose.notNow')}
+        </Button>
       </div>
     </Card>
   );

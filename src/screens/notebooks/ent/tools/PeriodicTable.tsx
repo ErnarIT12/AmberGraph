@@ -1,12 +1,16 @@
 import { useTranslation } from 'react-i18next';
 import { ELEMENTS, elementAt, GROUPS, PERIODS, SERIES, type Element } from './elements';
+import { decimalMark } from './tools';
 
 function Cell({ element }: { element: Element }) {
+  const { i18n } = useTranslation();
   return (
     <td className="h-11 min-w-10 rounded-thumb border-[0.5px] border-border px-0.5 text-center align-middle">
       <span className="block text-caption tabular-nums text-fg-muted">{element.number}</span>
       <span className="block text-callout font-semibold text-fg">{element.symbol}</span>
-      <span className="block text-caption tabular-nums text-fg-muted">{element.mass}</span>
+      <span className="block text-caption tabular-nums text-fg-muted">
+        {element.mass.replace('.', decimalMark(i18n.language))}
+      </span>
     </td>
   );
 }
@@ -18,7 +22,33 @@ const range = (from: number, length: number) => Array.from({ length }, (_, i) =>
 export function PeriodicTable() {
   const { t } = useTranslation();
   return (
-    <table className="mx-auto border-separate border-spacing-0.5">
+    <div className="flex w-max min-w-full flex-col items-center gap-2">
+      <MainBlock />
+      {/* A table of its own: these rows belong to no group, so no group may head them. */}
+      <table className="border-separate border-spacing-0.5">
+        <caption className="sr-only">{t('ent.tools.table.series')}</caption>
+        <tbody>
+          {SERIES.map((series) => (
+            <tr key={series.first}>
+              <th scope="row" className="pr-1 text-right text-caption font-medium text-fg-muted">
+                {span(series)}
+              </th>
+              {ELEMENTS.slice(series.first - 1, series.last).map((element) => (
+                <Cell key={element.number} element={element} />
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Periods and groups, with a mark where the two series belong. */
+function MainBlock() {
+  const { t } = useTranslation();
+  return (
+    <table className="border-separate border-spacing-0.5">
       <caption className="sr-only">{t('ent.tools.periodic')}</caption>
       <thead>
         <tr>
@@ -49,21 +79,6 @@ export function PeriodicTable() {
                 </td>
               );
             })}
-          </tr>
-        ))}
-        {SERIES.map((series, i) => (
-          <tr key={series.first}>
-            <th
-              scope="row"
-              colSpan={3}
-              className={`pr-1 text-right text-caption font-medium text-fg-muted ${i === 0 ? 'pt-2' : ''}`}
-            >
-              {span(series)}
-            </th>
-            {ELEMENTS.slice(series.first - 1, series.last).map((element) => (
-              <Cell key={element.number} element={element} />
-            ))}
-            <td />
           </tr>
         ))}
       </tbody>

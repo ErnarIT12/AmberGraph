@@ -3,20 +3,26 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/cn';
 import { calculatorKey, CLEARED, press, type CalculatorKey } from './calculator';
+import { decimalMark } from './tools';
 
 // prettier-ignore
 const KEYS: CalculatorKey[] = [
-  'C', '√', '⌫', '÷',
+  '√', 'x²', '1/x', '%',
+  'C', '⌫', '÷',
   '7', '8', '9', '×',
   '4', '5', '6', '−',
   '1', '2', '3', '+',
-  '0', '.', '=',
+  '±', '0', '.', '=',
 ];
 
 /** Keys whose sign does not read well aloud. */
 const NAMES: Partial<Record<CalculatorKey, string>> = {
   C: 'clear',
   '√': 'root',
+  'x²': 'square',
+  '1/x': 'reciprocal',
+  '%': 'percent',
+  '±': 'sign',
   '⌫': 'erase',
   '÷': 'divide',
   '×': 'multiply',
@@ -30,8 +36,7 @@ const NAMES: Partial<Record<CalculatorKey, string>> = {
 export function CalculatorPad() {
   const { t, i18n } = useTranslation();
   const [state, setState] = useState(CLEARED);
-  // Not from Intl: Chromium has no Kazakh number data and would show a point.
-  const mark = i18n.language === 'en' ? '.' : ',';
+  const mark = decimalMark(i18n.language);
   const tap = (key: CalculatorKey) => setState((s) => press(s, key));
   return (
     <div
@@ -40,7 +45,7 @@ export function CalculatorPad() {
         if (event.ctrlKey || event.metaKey || event.altKey) return;
         // Enter on a button presses that button.
         if (event.key === 'Enter' && event.target instanceof HTMLButtonElement) return;
-        const key = calculatorKey(event.key);
+        const key = calculatorKey(event);
         if (!key) return;
         event.preventDefault();
         tap(key);
@@ -65,7 +70,7 @@ export function CalculatorPad() {
               size="lg"
               variant={key === '=' ? 'prominent' : 'bordered'}
               aria-label={name ? t(`ent.tools.calc.${name}`) : undefined}
-              className={cn('px-0 tabular-nums', key === '=' && 'col-span-2')}
+              className={cn('px-0 tabular-nums', key === 'C' && 'col-span-2')}
               onClick={() => tap(key)}
             >
               {key === '.' ? mark : key}

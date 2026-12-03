@@ -34,11 +34,12 @@ function Question({
   return (
     // Working in a question makes it the current one, so F and the digits go to it.
     <li
+      data-task-body
       onFocus={() => useEntStore.getState().goTo(id, task.id)}
       onPointerDown={() => useEntStore.getState().goTo(id, task.id)}
       className={cn(
         'flex flex-col gap-2 border-l-2 pl-3',
-        current ? 'border-accent' : 'border-transparent',
+        current ? 'border-accent-ring' : 'border-transparent',
       )}
     >
       <div className="flex items-start gap-2">

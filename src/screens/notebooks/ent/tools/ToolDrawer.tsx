@@ -46,6 +46,8 @@ export function ToolDrawer({ tool, onClose }: { tool: Tool; onClose: () => void 
       </div>
       {/* The tables scroll, so the keyboard has to be able to get in. */}
       <div
+        // Each tool starts at its top, whatever the one before it was scrolled to.
+        key={tool}
         {...(tool === 'calculator' ? {} : { tabIndex: 0, 'data-tool-focus': true })}
         aria-labelledby={title}
         role="group"

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { useEntJobs, type EntJob } from '@/store/entJobs';
+import { focusStartActions } from './focusNext';
 
 /** A composing job: its progress by batch, or what became of it. */
 export function ComposeJob({ id, job, onAgain }: { id: string; job: EntJob; onAgain: () => void }) {
@@ -64,7 +65,7 @@ export function ComposeJob({ id, job, onAgain }: { id: string; job: EntJob; onAg
       )}
       <div className="flex flex-wrap gap-2">
         {running ? (
-          <Button disabled={job.stopping} onClick={() => jobs.cancel(id)}>
+          <Button data-ent-action="cancel" disabled={job.stopping} onClick={() => jobs.cancel(id)}>
             {t('ent.compose.cancel')}
           </Button>
         ) : (
@@ -79,7 +80,13 @@ export function ComposeJob({ id, job, onAgain }: { id: string; job: EntJob; onAg
                 {t('notebooks.studio.retry')}
               </Button>
             )}
-            <Button variant="plain" onClick={() => jobs.dismiss(id)}>
+            <Button
+              variant="plain"
+              onClick={() => {
+                jobs.dismiss(id);
+                focusStartActions();
+              }}
+            >
               {t('notebooks.studio.dismiss')}
             </Button>
           </>

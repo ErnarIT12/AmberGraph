@@ -4,12 +4,27 @@ import {
   entErrorKey,
   entGenerate,
   type EntGenerateArgs,
+  type EntLang,
+  type EntMedium,
+  type EntSubject,
   type EntTopicRef,
 } from '@/lib/api/ent';
+import type { Settings } from '@/screens/notebooks/ent/setup';
+
+/** What a composition was asked for. What it found missing says nothing about anything else. */
+export interface EntJobScope {
+  subject: EntSubject;
+  lang: EntLang;
+  medium: EntMedium;
+  mode: Settings['mode'];
+}
 
 /** Composing a notebook's tasks. It runs on its own: leaving the screen does not stop it. */
 export interface EntJob {
   requestId: string;
+  notebookId: string;
+  scope: EntJobScope;
+  startedAt: number;
   status: 'running' | 'done' | 'failed';
   /** Cancel was pressed; the job has not ended yet. */
   stopping: boolean;
@@ -29,7 +44,10 @@ export interface EntJob {
 interface JobsState {
   /** By notebook id: the core runs one job per notebook. */
   jobs: Record<string, EntJob>;
-  start: (args: Omit<EntGenerateArgs, 'requestId'>) => Promise<void>;
+  start: (
+    args: Omit<EntGenerateArgs, 'requestId'>,
+    asked: Pick<EntJobScope, 'subject' | 'mode'>,
+  ) => Promise<void>;
   cancel: (notebookId: string) => void;
   dismiss: (notebookId: string) => void;
 }
@@ -48,12 +66,15 @@ export const useEntJobs = create<JobsState>((set, get) => {
   return {
     jobs: {},
 
-    start: async (args) => {
-      const { notebookId } = args;
+    start: async (args, asked) => {
+      const { notebookId, lang, medium = 'native' } = args;
       if (get().jobs[notebookId]?.status === 'running') return;
       const requestId = newRequestId();
       const job: EntJob = {
         requestId,
+        notebookId,
+        scope: { ...asked, lang, medium },
+        startedAt: Date.now(),
         status: 'running',
         stopping: false,
         batch: 0,

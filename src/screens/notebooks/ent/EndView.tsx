@@ -47,7 +47,12 @@ export function EndView({ id }: { id: string }) {
           <p role="alert" className="text-callout text-danger">
             {t(error)}
           </p>
-          <Button onClick={() => void useEntStore.getState().loadResult(id)}>
+          <Button
+            onClick={() => {
+              document.getElementById('ent-title')?.focus();
+              void useEntStore.getState().loadResult(id);
+            }}
+          >
             {t('notebooks.studio.retry')}
           </Button>
         </div>

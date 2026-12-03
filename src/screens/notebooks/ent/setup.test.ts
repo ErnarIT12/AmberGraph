@@ -6,18 +6,34 @@ const ALL: EntItemType[] = ['single', 'context', 'matching', 'multiple'];
 const drill = defaultSettings('ru');
 const practice = { ...drill, mode: 'practice' as const };
 
-const preview = (items: number, missing: Partial<Record<EntItemType, number>>): EntPreview => ({
-  subject: 'mathematics',
-  items,
-  tasks: items,
-  maximum: items,
-  unverified: 0,
-  limit_ms: null,
-  full: false,
-  types: ALL.map((kind) => ({ kind, items: 0, tasks: 0, missing: missing[kind] ?? 0 })),
-  missing_topics: [],
-  missing_ids: [],
-});
+/** Items of each type in the mathematics blueprint: 36 items, 40 tasks. */
+const BLUEPRINT: Record<EntItemType, number> = { single: 25, context: 1, matching: 5, multiple: 5 };
+
+/** The preview of a mathematics drill from a bank that lacks `missing` items. */
+const preview = (missing: Partial<Record<EntItemType, number>>): EntPreview => {
+  const types = ALL.map((kind) => {
+    const items = BLUEPRINT[kind] - (missing[kind] ?? 0);
+    return {
+      kind,
+      items,
+      tasks: kind === 'context' ? items * 5 : items,
+      missing: missing[kind] ?? 0,
+    };
+  });
+  const tasks = types.reduce((sum, type) => sum + type.tasks, 0);
+  return {
+    subject: 'mathematics',
+    items: types.reduce((sum, type) => sum + type.items, 0),
+    tasks,
+    maximum: tasks,
+    unverified: 0,
+    limit_ms: null,
+    full: tasks === 40,
+    types,
+    missing_topics: [],
+    missing_ids: [],
+  };
+};
 
 describe('settings', () => {
   it('starts in Kazakh for a Kazakh interface, else in Russian', () => {
@@ -60,36 +76,57 @@ describe('settings', () => {
 });
 
 describe('composing', () => {
+  const asked = (types: EntItemType[], count: number) => ({ mode: 'practice', types, count });
+
   it('is needed only when the bank misses something', () => {
-    expect(isShort(preview(5, {}))).toBe(false);
-    expect(isShort(preview(5, { single: 1 }))).toBe(true);
+    expect(isShort(preview({}))).toBe(false);
+    expect(isShort(preview({ single: 1 }))).toBe(true);
   });
 
-  it('asks for the whole blueprint of a drill from an empty or widely short bank', () => {
-    expect(composeRequest(drill, preview(0, { single: 25 }), ALL)).toEqual({ mode: 'full' });
-    expect(composeRequest(drill, preview(9, { single: 2, matching: 1 }), ALL)).toEqual({
+  it('asks a drill with 39 of 40 tasks for the one item it lacks', () => {
+    const short = preview({ multiple: 1 });
+    expect(short.tasks).toBe(39);
+    expect(composeRequest(drill, short, ALL)).toEqual(asked(['multiple'], 1));
+  });
+
+  it('asks a drill with 34 of 40 tasks for as many of each missing type as the worst one', () => {
+    const short = preview({ single: 3, matching: 2, multiple: 1 });
+    expect(short.tasks).toBe(34);
+    expect(composeRequest(drill, short, ALL)).toEqual(asked(['single', 'matching', 'multiple'], 9));
+  });
+
+  it('asks for a missing context block too', () => {
+    const short = preview({ context: 1 });
+    expect(short.tasks).toBe(35);
+    expect(composeRequest(drill, short, ALL)).toEqual(asked(['context'], 1));
+    expect(composeRequest(drill, preview({ context: 1, single: 1 }), ALL)).toEqual(
+      asked(['single', 'context'], 2),
+    );
+  });
+
+  it('asks for the whole blueprint when that is no more: an empty bank, a widely short one', () => {
+    expect(composeRequest(drill, preview(BLUEPRINT), ALL)).toEqual({ mode: 'full' });
+    expect(composeRequest(drill, preview({ single: 18, matching: 1 }), ALL)).toEqual({
       mode: 'full',
     });
-    expect(composeRequest(drill, preview(9, { context: 5 }), ALL)).toEqual({ mode: 'full' });
   });
 
-  it('asks only for the missing items when a drill lacks one type', () => {
-    expect(composeRequest(drill, preview(30, { matching: 3 }), ALL)).toEqual({
-      mode: 'practice',
-      types: ['matching'],
-      count: 3,
-    });
+  it('asks for the blueprint of reading literacy, whose context blocks differ in size', () => {
+    const short: EntPreview = {
+      ...preview({}),
+      subject: 'reading_literacy',
+      types: [{ kind: 'context', items: 2, tasks: 5, missing: 1 }],
+    };
+    expect(composeRequest(drill, short, ['context'])).toEqual({ mode: 'full' });
   });
 
   it('asks a practice for its missing types in turn, within the limit of a request', () => {
-    expect(composeRequest(practice, preview(4, { single: 4, multiple: 2 }), ALL)).toEqual({
-      mode: 'practice',
-      types: ['single', 'multiple'],
-      count: 8,
-    });
+    expect(composeRequest(practice, preview({ single: 4, multiple: 2 }), ALL)).toEqual(
+      asked(['single', 'multiple'], 8),
+    );
     const many = composeRequest(
       { ...practice, count: 30, topics: ['1'] },
-      preview(0, { single: 30, context: 30, matching: 30 }),
+      preview({ single: 25, context: 1, matching: 5 }),
       ALL,
     );
     expect(many).toMatchObject({ count: 60, topics: ['1'] });

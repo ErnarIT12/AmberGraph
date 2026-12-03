@@ -273,10 +273,15 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
       return { state: 'finished', attempt: stored.attempts.length };
     }
 
+    const worth = (key: Answer) => (key.kind === 'single' ? 1 : 2);
+
     function chosen(stored: Stored, request: Args) {
       const test = request.test as { mode: string; types?: Kind[]; count?: number };
       const lang = request.lang as 'ru' | 'kk';
-      const usable = bank(lang).filter((item) => stored.bank.includes(item.id));
+      // With the second check on, the core takes only the items that passed it.
+      const usable = bank(lang).filter(
+        (item) => stored.bank.includes(item.id) && (request.unverified === true || item.verified),
+      );
       return test.mode === 'subject_drill'
         ? usable
         : usable.filter((item) => test.types?.includes(item.kind)).slice(0, test.count);
@@ -303,7 +308,9 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
         subject,
         items: items.length,
         tasks,
-        maximum: items.length ? 7 : 0,
+        maximum: items
+          .flatMap((item) => Object.values(item.keys))
+          .reduce((n, k) => n + worth(k), 0),
         unverified: items.filter((item) => !item.verified).length,
         limit_ms: request.timed ? (opts.limitMs ?? tasks * 120_000) : null,
         full: false,
@@ -429,7 +436,7 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
           for (const itemId of session.items) {
             for (const [taskId, key] of Object.entries(keyed(session.lang, itemId).keys)) {
               score += points(session.tasks.find((t) => t.id === taskId)?.answer ?? null, key);
-              maximum += key.kind === 'single' ? 1 : 2;
+              maximum += worth(key);
             }
           }
           return {

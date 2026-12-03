@@ -20,7 +20,12 @@ export function EntView({ notebook }: { notebook: Notebook }) {
   }, [phase]);
 
   return (
-    <section aria-labelledby="ent-title" className="@container flex h-full min-w-0 flex-col">
+    // Focusable, so that a click on its text leaves the focus in the test and the keys working.
+    <section
+      aria-labelledby="ent-title"
+      tabIndex={-1}
+      className="@container flex h-full min-w-0 flex-col outline-none"
+    >
       {phase === 'open' && session ? (
         <ExamView key={session.id} id={notebook.id} session={session} />
       ) : (
@@ -41,7 +46,12 @@ export function EntView({ notebook }: { notebook: Notebook }) {
                   <p role="alert" className="text-body text-danger">
                     {t('ent.failed', { reason: t(error ?? 'notebooks.error.unknown') })}
                   </p>
-                  <Button onClick={() => void useEntStore.getState().load(notebook.id)}>
+                  <Button
+                    onClick={() => {
+                      document.getElementById('ent-title')?.focus();
+                      void useEntStore.getState().load(notebook.id);
+                    }}
+                  >
                     {t('notebooks.studio.retry')}
                   </Button>
                 </div>

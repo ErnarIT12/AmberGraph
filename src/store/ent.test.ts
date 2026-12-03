@@ -45,15 +45,16 @@ function backend(mode: EntMode = 'subject_drill') {
   const open = () => ({ state: 'open', session: structuredClone(session) });
   const outcome = () => (finished ? { state: 'finished', attempt: 1 } : open());
   const task = (id: unknown) => session!.items.flatMap((i) => i.tasks).find((t) => t.id === id)!;
+  const save = (args: Args) => {
+    if (!finished) task(args.taskId).answer = args.answer as EntAnswer;
+    return outcome();
+  };
   mockIPC((cmd, raw) => {
     const args = (raw ?? {}) as Args;
     calls.push([cmd, args]);
     if (hooks[cmd]) return hooks[cmd](args);
     if (cmd === 'ent_session') return session ? outcome() : { state: 'none' };
-    if (cmd === 'ent_answer') {
-      if (!finished) task(args.taskId).answer = args.answer as EntAnswer;
-      return outcome();
-    }
+    if (cmd === 'ent_answer') return save(args);
     if (cmd === 'ent_flag') {
       task(args.taskId).flagged = args.flagged as boolean;
       return outcome();
@@ -78,8 +79,20 @@ function backend(mode: EntMode = 'subject_drill') {
     expire: () => (finished = true),
     gone: () => (session = null),
     task,
+    /** Holds every answer until the test lets it through or refuses it. */
+    hold: () => {
+      const held: { pass: () => void; fail: (error: string) => void }[] = [];
+      hooks.ent_answer = (args) =>
+        new Promise((resolve, reject) =>
+          held.push({ pass: () => resolve(save(args)), fail: reject }),
+        );
+      return held;
+    },
   };
 }
+
+const reaches = <T>(list: T[], length: number) =>
+  vi.waitFor(() => expect(list).toHaveLength(length));
 
 const pick = (selected: number): EntAnswer => ({ kind: 'single', selected });
 const exam = () => useEntStore.getState().exams.nb ?? NO_EXAM;
@@ -135,6 +148,81 @@ describe('exam store', () => {
       ['t1', pick(2)],
       ['t2', pick(3)],
     ]);
+  });
+
+  it('keeps a newer choice while the answer before it is late', async () => {
+    const core = backend();
+    await store().load('nb');
+    const held = core.hold();
+    const first = store().answer('nb', 't1', pick(0));
+    await reaches(held, 1);
+    const second = store().answer('nb', 't1', pick(1));
+    held[0].pass();
+    await first;
+    expect(exam().session?.items[0].tasks[0].answer).toEqual(pick(0));
+    expect(exam().drafts.t1).toMatchObject({ answer: pick(1), state: 'saving' });
+    await reaches(held, 2);
+    held[1].pass();
+    await second;
+    expect(exam().drafts).toEqual({});
+    expect(core.task('t1').answer).toEqual(pick(1));
+  });
+
+  it('does not mark a choice failed for the failure of the one it replaced', async () => {
+    const core = backend();
+    await store().load('nb');
+    const held = core.hold();
+    const first = store().answer('nb', 't1', pick(0));
+    await reaches(held, 1);
+    const second = store().answer('nb', 't1', pick(1));
+    const other = store().answer('nb', 't2', pick(2));
+    held[0].fail('io');
+    await first;
+    expect(exam().drafts.t1).toMatchObject({ answer: pick(1), state: 'saving' });
+    await reaches(held, 2);
+    held[1].pass();
+    await reaches(held, 3);
+    held[2].fail('io');
+    await Promise.all([second, other]);
+    expect(Object.keys(exam().drafts)).toEqual(['t2']);
+    expect(exam().drafts.t2.state).toBe('failed');
+  });
+
+  it('finishes only after an answer on its way, sending it again if it failed', async () => {
+    const core = backend();
+    await store().load('nb');
+    const held = core.hold();
+    void store().answer('nb', 't1', pick(2));
+    await reaches(held, 1);
+    const finish = store().finish('nb');
+    held[0].fail('io');
+    await reaches(held, 2);
+    expect(core.sent('ent_submit')).toEqual([]);
+    held[1].pass();
+    expect(await finish).toBe(true);
+    expect(core.task('t1').answer).toEqual(pick(2));
+    expect(exam()).toMatchObject({ phase: 'finished', end: { unsaved: 0 } });
+  });
+
+  it('ends the end screen when it is left by any way', async () => {
+    backend();
+    await store().load('nb');
+    store().show('nb');
+    await store().finish('nb');
+    expect(exam().phase).toBe('finished');
+    store().hide('nb');
+    expect(exam()).toMatchObject({ phase: 'setup', visible: false, end: null });
+  });
+
+  it.each(['none', 'damaged'])('keeps nothing of a session once it reads as %s', async (state) => {
+    const core = backend('topic_practice');
+    await store().load('nb');
+    store().goTo('nb', 't2');
+    await store().answer('nb', 't2', pick(1));
+    void store().flag('nb', 't1', true);
+    core.hooks.ent_session = () => ({ state });
+    await store().load('nb');
+    expect(exam()).toMatchObject({ session: null, at: null, drafts: {}, flags: {}, error: null });
   });
 
   it('keeps a choice that could not be saved, and saves it on retry', async () => {
@@ -210,6 +298,23 @@ describe('exam store', () => {
       { taskId: 't1', elapsedMs: 2500 },
       { taskId: 't2', elapsedMs: 2500 },
     ]);
+  });
+
+  it('does not count the time the computer slept', async () => {
+    vi.useFakeTimers();
+    const core = backend();
+    await store().load('nb');
+    store().watch('nb', ['t1']);
+    await vi.advanceTimersByTimeAsync(10_000);
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(core.sent('ent_record_time')).toEqual([]);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(core.sent('ent_record_time')).toMatchObject([{ elapsedMs: 30_000 }]);
+    // A late timer is not sleep: up to two intervals still count.
+    vi.setSystemTime(Date.now() + 25_000);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(core.sent('ent_record_time').at(-1)).toMatchObject({ elapsedMs: 55_000 });
   });
 
   it('adds time that did not get through to the next report', async () => {

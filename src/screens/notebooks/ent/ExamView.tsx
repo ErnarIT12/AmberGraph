@@ -42,6 +42,7 @@ export function ExamView({ id, session }: { id: string; session: EntSessionView 
   useTimeOnScreen(
     id,
     onScreen.map((task) => task.id),
+    root,
   );
 
   useEffect(() => {
@@ -71,15 +72,20 @@ export function ExamView({ id, session }: { id: string; session: EntSessionView 
   useExamKeys(root, {
     escape: tool ? closeTool : null,
     shortcut: (shortcut) => {
-      if (session.paused || !current) return;
+      // From the store, not from this render: keys can come faster than the screen redraws.
       const store = useEntStore.getState();
-      if (shortcut.type === 'step') go(neighbour(tasks, current.id, shortcut.delta));
+      const now = store.exams[id];
+      if (!now?.session || now.session.paused) return;
+      const all = listTasks(now.session.items);
+      const task = all.find((other) => other.id === now.at) ?? all[0];
+      if (!task) return;
+      if (shortcut.type === 'step') go(neighbour(all, task.id, shortcut.delta));
       else if (shortcut.type === 'flag') {
-        void store.flag(id, current.id, !(flags[current.id] ?? current.view.flagged));
-      } else if (!current.view.reveal && shortcut.index < optionCount(current.kind)) {
-        const answer = shownAnswer(current, drafts[current.id]);
+        void store.flag(id, task.id, !(now.flags[task.id] ?? task.view.flagged));
+      } else if (!task.view.reveal && shortcut.index < optionCount(task.kind)) {
+        const answer = shownAnswer(task, now.drafts[task.id]);
         const row = answer.kind === 'matching' ? matchingRow(answer.selected) : 0;
-        void store.answer(id, current.id, choose(answer, shortcut.index, row));
+        void store.answer(id, task.id, choose(answer, shortcut.index, row));
       }
     },
   });

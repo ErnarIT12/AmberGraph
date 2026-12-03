@@ -2,9 +2,8 @@ import { Loader2, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/cn';
-import { useAppStore } from '@/store/app';
 import { useNotebooksStore } from '@/store/notebooks';
-import { runningJobs, useStudioJobs, type StudioJob } from '@/store/studioJobs';
+import { useBackgroundJobs, type BackgroundJob } from './backgroundJobs';
 
 /** `m:ss`. */
 export function formatElapsed(ms: number): string {
@@ -12,13 +11,11 @@ export function formatElapsed(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
-function JobRow({ job, now, onOpen }: { job: StudioJob; now: number; onOpen: () => void }) {
+function JobRow({ job, now, onOpen }: { job: BackgroundJob; now: number; onOpen: () => void }) {
   const { t } = useTranslation();
   const title = useNotebooksStore((s) => s.notebooks.find((n) => n.id === job.notebookId)?.title);
-  const failed = job.status === 'failed';
-  const task = failed
-    ? t(`notebooks.studio.failedKind.${job.kind}`)
-    : t(`notebooks.studio.creating.${job.kind}`);
+  const { failed } = job;
+  const task = t(job.task);
   return (
     <li>
       <button
@@ -57,15 +54,14 @@ function JobRow({ job, now, onOpen }: { job: StudioJob; now: number; onOpen: () 
 }
 
 /**
- * "N running" in the top bar while a Studio generation runs, "N failed" (until dismissed in the
+ * "N running" in the top bar while something is generated, "N failed" (until dismissed in the
  * notebook) after one fails; opens the list of them.
  */
 export function JobsIndicator() {
   const { t } = useTranslation();
-  const jobs = useStudioJobs((s) => s.jobs);
-  const running = runningJobs(jobs);
-  const failed = Object.values(jobs).filter((j) => j.status === 'failed');
-  const all = [...running, ...failed];
+  const all = useBackgroundJobs();
+  const running = all.filter((job) => !job.failed);
+  const failed = all.filter((job) => job.failed);
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(Date.now);
   const root = useRef<HTMLDivElement>(null);
@@ -159,8 +155,7 @@ export function JobsIndicator() {
                 now={now}
                 onOpen={() => {
                   setOpen(false);
-                  useAppStore.getState().navigate('notebooks');
-                  void useNotebooksStore.getState().open(job.notebookId);
+                  job.open();
                 }}
               />
             ))}

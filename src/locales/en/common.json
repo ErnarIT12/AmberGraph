@@ -911,7 +911,7 @@
       "mode": "Kind of test",
       "drill": "Subject drill",
       "practice": "Topic practice",
-      "tasks": "Tasks in the bank",
+      "tasks": "Tasks ready",
       "tasksHint": "Out of the full test of this subject",
       "of": "{{have}} of {{total}}",
       "timer": "Timer",
@@ -931,7 +931,7 @@
       "allTopics": "All topics",
       "selectAll": "Select all",
       "selectNone": "Select none",
-      "inBank": "In the bank",
+      "ready": "Tasks ready",
       "unverified_one": "{{count}} of these tasks has not had the second check.",
       "unverified_other": "{{count}} of these tasks have not had the second check.",
       "nothingChosen": "Choose at least one task type and one topic.",
@@ -939,7 +939,9 @@
       "start": "Start the test",
       "startShort_one": "Start with {{count}} task",
       "startShort_other": "Start with {{count}} tasks",
-      "compose": "Compose the test"
+      "compose": "Compose the test",
+      "readyHint": "Tasks in them: {{tasks}}. A context block counts as one above but holds several.",
+      "subjectLocked": "Cannot be changed while tasks are being composed"
     },
     "missing": {
       "sources": "Topics your sources do not cover",
@@ -964,7 +966,7 @@
       "running": "Composing the test…",
       "stopping": "Stopping…",
       "preparing": "Preparing the passages…",
-      "batch": "Batch {{done}} of {{total}}",
+      "batch": "Part {{done}} of {{total}}",
       "ready_one": "{{count}} task ready",
       "ready_other": "{{count}} tasks ready",
       "done_one": "Done: {{count}} new task",
@@ -1038,7 +1040,7 @@
       "note": "Answers cannot be changed after finishing.",
       "back": "Return to the test",
       "confirm": "Finish",
-      "force": "Finish without them"
+      "force": "Finish without saving"
     },
     "end": {
       "title": "Test finished",
@@ -1055,18 +1057,23 @@
       "body": "Its file is damaged. Discard it to start a new test.",
       "discard": "Discard the test",
       "confirmTitle": "Discard the test?",
-      "confirmBody": "The unfinished test and its answers are deleted. The question bank stays."
+      "confirmBody": "The unfinished test and its answers are deleted. The composed tasks are kept."
     },
     "tools": {
       "calculator": "Calculator",
       "periodic": "Periodic table",
       "solubility": "Solubility table",
+      "activity": "Activity series of metals",
       "close": "Close the tool",
       "calc": {
         "display": "Result",
         "error": "Error",
         "clear": "Clear",
         "root": "Square root",
+        "square": "Square",
+        "reciprocal": "Reciprocal",
+        "sign": "Change sign",
+        "percent": "Percent",
         "erase": "Delete last digit",
         "divide": "Divide",
         "multiply": "Multiply",
@@ -1077,7 +1084,8 @@
       },
       "table": {
         "period": "Period",
-        "group": "Group"
+        "group": "Group",
+        "series": "Lanthanides and actinides"
       },
       "solubilityCode": {
         "soluble": "S",
@@ -1089,13 +1097,14 @@
         "soluble": "soluble",
         "slightly": "slightly soluble",
         "insoluble": "insoluble",
-        "none": "decomposes in water or does not exist"
+        "none": "decomposes in water or does not exist",
+        "water": "water"
       },
-      "solubilityNote": "At room temperature. Textbooks differ on some borderline salts."
+      "solubilityNote": "As in the trial ENT. Textbooks differ on some salts."
     },
     "error": {
       "session_open": "This notebook already has a test in progress. Finish or discard it first.",
-      "no_items": "The question bank has nothing that fits this test. Generate more questions first."
+      "no_items": "There are no ready tasks for this test. Compose some first."
     }
   },
   "shell": {
@@ -1107,6 +1116,10 @@
     "running_one": "{{count}} running",
     "running_other": "{{count}} running",
     "failed_one": "{{count}} failed",
-    "failed_other": "{{count}} failed"
+    "failed_other": "{{count}} failed",
+    "ent": {
+      "running": "Composing ENT tasks",
+      "failed": "ENT tasks were not composed"
+    }
   }
 }

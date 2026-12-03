@@ -104,6 +104,8 @@ interface EntState {
 
 /** How often screen time is reported, so a crash loses little of it. */
 const REPORT_MS = 30_000;
+/** A longer gap than this between reports is the computer asleep, not time on screen. */
+const ASLEEP_MS = 2 * REPORT_MS;
 
 // Calls of one notebook run one after another, so the core sees them in the order they were made.
 const queues = new Map<string, Promise<unknown>>();
@@ -165,9 +167,11 @@ export const useEntStore = create<EntState>((set, get) => {
   function apply(id: string, outcome: EntSession | null) {
     const before = exam(id);
     if (outcome?.state === 'finished') return conclude(id, outcome.attempt);
-    if (outcome?.state === 'damaged') return patch(id, { phase: 'damaged', session: null });
+    // Nothing of a session outlives it.
+    const gone = { session: null, at: null, drafts: {}, flags: {}, error: null };
+    if (outcome?.state === 'damaged') return patch(id, { phase: 'damaged', ...gone });
     if (!outcome || outcome.state === 'none') {
-      if (before.phase !== 'finished') patch(id, { phase: 'setup', session: null });
+      if (before.phase !== 'finished') patch(id, { phase: 'setup', ...gone });
       return;
     }
     const { session } = outcome;
@@ -242,7 +246,9 @@ export const useEntStore = create<EntState>((set, get) => {
       if (exam(id).phase !== 'finished') void get().load(id);
     },
 
-    hide: (id) => patch(id, { visible: false }),
+    // Leaving the end screen by any way ends it, so that the tile then offers a new test.
+    hide: (id) =>
+      exam(id).phase === 'finished' ? get().leaveEnd(id) : patch(id, { visible: false }),
 
     load: (id) =>
       inOrder(id, async () => {
@@ -355,9 +361,10 @@ export const useEntStore = create<EntState>((set, get) => {
       patch(id, { busy: true, error: null });
       get().reportTime();
       const unsaved = () => Object.entries(exam(id).drafts).filter(([, d]) => d.state === 'failed');
-      await Promise.all(unsaved().map(([taskId]) => get().commit(id, taskId)));
-      // Choices still on their way are ahead of this in the queue.
+      // Choices still on their way are ahead of this in the queue: only then is it known which
+      // ones failed, and have to be sent again.
       await inOrder(id, () => Promise.resolve());
+      await Promise.all(unsaved().map(([taskId]) => get().commit(id, taskId)));
       const blocked = !force && unsaved().length > 0;
       if (!blocked) await onSession(id, () => entSubmit(id));
       patch(id, { busy: false });
@@ -408,6 +415,7 @@ export const useEntStore = create<EntState>((set, get) => {
       if (!sessionId) return;
       const now = Date.now();
       onScreen.since = now;
+      if (now - since > ASLEEP_MS) return;
       const times = owed.get(sessionId) ?? new Map<string, number>();
       owed.set(sessionId, times);
       for (const [taskId, ms] of splitTime(taskIds, now - since)) {

@@ -8,6 +8,7 @@ import { useEntJobs } from '@/store/entJobs';
 import { noneSelected } from '../selection';
 import { ComposeJob } from './ComposeJob';
 import { ComposeOffer } from './ComposeOffer';
+import { focusNext } from './focusNext';
 import { MissingTopics } from './MissingTopics';
 import { canAsk, composeRequest, isShort, mediumOf, type Settings } from './setup';
 
@@ -41,10 +42,26 @@ export function StartActions({
         : null;
   const ready = preview !== null && preview.tasks > 0;
   const offering = offered && short && !running && !blocked;
+  // The button pressed for the offer goes, so focus moves into it.
+  const offer = () => {
+    setOffered(true);
+    focusNext('[data-ent-offer]', '#ent-title');
+  };
 
   return (
     <>
-      <MissingTopics preview={preview} job={job} />
+      <MissingTopics
+        preview={preview}
+        job={job}
+        asked={
+          subject && {
+            subject,
+            lang: settings.lang,
+            medium: mediumOf(settings, subject),
+            mode: settings.mode,
+          }
+        }
+      />
       {preview && preview.unverified > 0 && (
         <p className="text-callout text-fg-muted">
           {t('ent.start.unverified', { count: preview.unverified })}
@@ -53,10 +70,12 @@ export function StartActions({
       {available.length > 0 && !canAsk(settings, available) && (
         <p className="text-callout text-fg-muted">{t('ent.start.nothingChosen')}</p>
       )}
-      {job && <ComposeJob id={id} job={job} onAgain={() => setOffered(true)} />}
+      {job && <ComposeJob id={id} job={job} onAgain={offer} />}
       {offering && subject && (
         <ComposeOffer
           id={id}
+          subject={subject}
+          mode={settings.mode}
           request={composeRequest(settings, preview, available)}
           lang={settings.lang}
           medium={mediumOf(settings, subject)}
@@ -77,12 +96,18 @@ export function StartActions({
           </Button>
         )}
         {short && !running && !offering && (
-          <Button variant="prominent" disabled={blocked !== null} onClick={() => setOffered(true)}>
+          <Button
+            data-ent-action="compose"
+            variant="prominent"
+            disabled={blocked !== null}
+            onClick={offer}
+          >
             {t('ent.start.compose')}
           </Button>
         )}
         {(ready || !short) && (
           <Button
+            data-ent-action="start"
             variant={short ? 'bordered' : 'prominent'}
             disabled={!ready || busy}
             onClick={() => request && void useEntStore.getState().start(id, request)}

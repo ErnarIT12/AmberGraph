@@ -48,10 +48,12 @@ export function StartView({ notebook }: { notebook: Notebook }) {
   const available = info.fresh ? (info.data?.types.map((type) => type.kind) ?? []) : [];
   const askable = available.length > 0 && canAsk(settings, available);
   const request = subject && askable ? testRequest(settings, subject, available) : null;
-  // What a finished batch adds to the bank shows up in the preview.
+  // A finished batch adds ready tasks, and a source taken out takes its tasks along.
   const job = useEntJobs((s) => s.jobs[id]);
+  const composing = job?.status === 'running';
+  const sources = [notebook.sources, notebook.excluded_sources];
   const preview = useLoaded(
-    request ? JSON.stringify([id, subject, request, job?.accepted, job?.status]) : null,
+    request ? JSON.stringify([id, subject, request, sources, job?.accepted, job?.status]) : null,
     () => entPreviewTest(id, request as NonNullable<typeof request>),
   );
   const failed = info.error ?? preview.error;
@@ -66,12 +68,16 @@ export function StartView({ notebook }: { notebook: Notebook }) {
     <>
       {!isTauri() && <p className="text-callout text-fg-muted">{t('notebooks.unavailable')}</p>}
       <Group className="shrink-0">
-        <SettingRow label={t('ent.start.subject')} hint={t('ent.start.subjectHint')}>
+        <SettingRow
+          label={t('ent.start.subject')}
+          hint={t(composing ? 'ent.start.subjectLocked' : 'ent.start.subjectHint')}
+        >
           {(ids) => (
             <Select
               {...ids}
               className="max-w-[60%]"
               value={subject ?? ''}
+              disabled={composing}
               onChange={(event) => void saveSubject(event.target.value as EntSubject)}
             >
               {!subject && (
@@ -155,6 +161,7 @@ export function StartView({ notebook }: { notebook: Notebook }) {
               <Button
                 size="sm"
                 onClick={() => {
+                  document.getElementById('ent-title')?.focus();
                   info.reload();
                   preview.reload();
                 }}

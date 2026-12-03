@@ -20,9 +20,10 @@ export function Reveal({
   const maximum = task.kind === 'matching' || task.kind === 'multiple' ? 2 : 1;
   const full = reveal.points === maximum;
   const Icon = full ? Check : reveal.points === 0 ? X : CircleDot;
-  // Check has just gone, and the disabled choices cannot hold focus: it comes here.
+  // Check or Retry has just gone, and the disabled choices cannot hold focus: it comes here.
   useEffect(() => {
-    if (document.activeElement === document.body) box.current?.focus();
+    const held = document.activeElement;
+    if (held === document.body || held?.matches(':disabled')) box.current?.focus();
   }, []);
   return (
     <div ref={box} tabIndex={-1} role="status" className="flex flex-col gap-2 outline-none">

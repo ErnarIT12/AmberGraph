@@ -1,24 +1,30 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { EntPreview } from '@/lib/api/ent';
-import type { EntJob } from '@/store/entJobs';
+import type { EntJob, EntJobScope } from '@/store/entJobs';
+
+const sameScope = (a: EntJobScope, b: EntJobScope) =>
+  a.subject === b.subject && a.lang === b.lang && a.medium === b.medium && a.mode === b.mode;
 
 /**
- * Official topics there is nothing on. After composing, the ones the sources turned out not to
- * cover; before that, the ones the bank has no task on.
+ * Official topics there is nothing on. After composing what is asked for now, the ones the sources
+ * turned out not to cover; else the ones with no ready task.
  */
 export function MissingTopics({
   preview,
   job,
+  asked,
 }: {
   preview: EntPreview | null;
   job: EntJob | undefined;
+  /** What the screen is set to; null without a subject. */
+  asked: EntJobScope | null | undefined;
 }) {
   const { t } = useTranslation();
   const heading = useId();
-  const uncovered = job?.missing ?? [];
+  const uncovered = job && asked && sameScope(job.scope, asked) ? job.missing : [];
   const fromSources = uncovered.length > 0;
-  // An empty bank has nothing on any topic: listing them all would say nothing.
+  // With nothing ready at all, no topic has a task: listing them all would say nothing.
   const topics = fromSources ? uncovered : preview?.items ? preview.missing_topics : [];
   if (topics.length === 0) return null;
   return (

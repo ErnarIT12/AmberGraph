@@ -27,6 +27,9 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
   const reviewOpen = useSessionStore((s) => s.scope !== null);
   const studioItem = useStudioStore((s) => s.item !== null) || notesOpen;
   const entOpen = useEntStore((s) => s.exams[notebook.id]?.visible ?? false);
+  // A running test, paused too, takes the whole width: the panels beside it would invite looking
+  // things up, and it needs the room. They are only hidden, so they come back as they were.
+  const testing = useEntStore((s) => s.exams[notebook.id]?.phase === 'open') && entOpen;
   const itemOpen = studioItem || reviewOpen || entOpen;
   const sheetOpen = useStudioStore((s) => s.sheet !== null);
   const [sourcesOpen, setSourcesOpen] = useState(true);
@@ -35,7 +38,7 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
   const [pane, setPane] = useState<'chat' | 'studio'>('chat');
   const studioMain = pane === 'studio';
   // An item that opens (a new one is generated, or one is picked) shows in the chat's place.
-  const shown = entOpen ? 'ent' : itemOpen ? 'item' : 'chat';
+  const shown = testing ? 'test' : entOpen ? 'ent' : itemOpen ? 'item' : 'chat';
   const [wasShown, setWasShown] = useState(shown);
   if (shown !== wasShown) {
     setWasShown(shown);
@@ -65,7 +68,7 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
     <div className="flex h-full flex-col">
       <NotebookHeader notebook={notebook} />
       <div className="@container flex min-h-0 flex-1 flex-col gap-(--shell-gap) px-(--shell-gap) pb-(--shell-gap)">
-        <div className="flex shrink-0 justify-center @min-[1040px]:hidden">
+        <div className={testing ? 'hidden' : 'flex shrink-0 justify-center @min-[1040px]:hidden'}>
           <SegmentedControl
             label={t('notebooks.panes')}
             value={pane}
@@ -80,7 +83,7 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
           />
         </div>
         <div className="flex min-h-0 flex-1 gap-(--shell-gap)">
-          <Panel className={cn('shrink-0', sourcesOpen ? 'w-75' : 'w-12')}>
+          <Panel className={testing ? 'hidden' : cn('shrink-0', sourcesOpen ? 'w-75' : 'w-12')}>
             {sourcesOpen ? (
               <SourcesPane
                 notebook={notebook}
@@ -103,7 +106,13 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
               </Rail>
             )}
           </Panel>
-          <Panel className={cn('flex-1 @min-[1040px]:block', studioMain && 'hidden')}>
+          <Panel
+            className={cn(
+              'flex-1',
+              !testing && '@min-[1040px]:block',
+              !testing && studioMain && 'hidden',
+            )}
+          >
             {entOpen ? (
               // Over anything that opens by itself meanwhile: a test is never pushed aside.
               <EntView key={notebook.id} notebook={notebook} />
@@ -120,11 +129,15 @@ export function NotebookView({ notebook }: { notebook: Notebook }) {
             </div>
           </Panel>
           <Panel
-            className={cn(
-              '@min-[1040px]:block @min-[1040px]:flex-none',
-              studioOpen ? '@min-[1040px]:w-80' : '@min-[1040px]:w-12',
-              studioMain ? 'block flex-1' : 'hidden',
-            )}
+            className={
+              testing
+                ? 'hidden'
+                : cn(
+                    '@min-[1040px]:block @min-[1040px]:flex-none',
+                    studioOpen ? '@min-[1040px]:w-80' : '@min-[1040px]:w-12',
+                    studioMain ? 'block flex-1' : 'hidden',
+                  )
+            }
           >
             {studioOpen ? (
               <StudioPane

@@ -6,6 +6,12 @@ import { useEntStore, type Draft } from '@/store/ent';
 import { blankAnswer, isBlank, type ExamTask } from './exam';
 import { Reveal } from './Reveal';
 
+/** The button is about to go: focus returns to the choices it acted on. */
+function toChoices(button: Element) {
+  const task = button.closest('[data-task-body]');
+  (task?.querySelector<HTMLElement>('input:checked') ?? task?.querySelector('input'))?.focus();
+}
+
 /** Under a task's choices: a failed save, Check or Clear, and in practice the key. */
 export function TaskStatus({
   id,
@@ -35,7 +41,13 @@ export function TaskStatus({
           <span>
             {t('ent.exam.saveFailed', { reason: t(draft.error ?? 'notebooks.error.unknown') })}
           </span>
-          <Button size="sm" onClick={() => void store.commit(id, task.id)}>
+          <Button
+            size="sm"
+            onClick={(event) => {
+              toChoices(event.currentTarget);
+              void store.commit(id, task.id);
+            }}
+          >
             {t('notebooks.studio.retry')}
           </Button>
         </div>
@@ -54,7 +66,10 @@ export function TaskStatus({
           <Button
             size="sm"
             variant="plain"
-            onClick={() => void store.answer(id, task.id, blankAnswer(task.kind))}
+            onClick={(event) => {
+              toChoices(event.currentTarget);
+              void store.answer(id, task.id, blankAnswer(task.kind));
+            }}
           >
             {t('ent.exam.clear')}
           </Button>

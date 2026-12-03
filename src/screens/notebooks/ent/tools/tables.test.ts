@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ELEMENTS, elementAt, GROUPS, PERIODS, placeOf } from './elements';
-import { CATIONS, SOLUBILITY } from './solubility';
+import { ACTIVITY_SERIES, CATIONS, SOLUBILITY } from './solubility';
 
 const SYMBOLS =
   'H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se ' +
@@ -16,12 +16,25 @@ describe('periodic table', () => {
     for (const { mass } of ELEMENTS) expect(mass).toMatch(/^(\d+\.\d+|\[\d+\])$/);
   });
 
+  it('has the masses of the trial exam up to molybdenum, and its mass numbers', () => {
+    const exam =
+      'H 1.008, He 4.00, Li 6.94, Be 9.01, B 10.81, C 12.01, N 14.01, O 16.00, F 19.00, ' +
+      'Ne 20.18, Na 22.99, Mg 24.31, Al 26.98, Si 28.09, P 30.97, S 32.06, Cl 35.45, Ar 39.95, ' +
+      'K 39.10, Ca 40.08, Sc 44.96, Ti 47.87, V 50.94, Cr 52.00, Mn 54.94, Fe 55.85, Co 58.93, ' +
+      'Ni 58.69, Cu 63.55, Zn 65.38, Ga 69.72, Ge 72.63, As 74.92, Se 78.97, Br 79.90, ' +
+      'Kr 83.80, Rb 85.47, Sr 87.62, Y 88.91, Zr 91.22, Nb 92.91, Mo 95.95';
+    const shown = ELEMENTS.map((e) => `${e.symbol} ${e.mass}`);
+    expect(shown.slice(0, 42)).toEqual(exam.split(', '));
+    const numbers = 'Tc [98], Sg [271], Hs [277], Mt [276], Rg [280], Nh [284], Fl [289], Mc [288]';
+    for (const element of numbers.split(', ')) expect(shown).toContain(element);
+  });
+
   it('keeps masses rising, apart from the known reversals', () => {
     const value = (mass: string) => Number(mass.replace(/[[\]]/g, ''));
     const falls = ELEMENTS.filter(
       (e, i) => i > 0 && value(e.mass) < value(ELEMENTS[i - 1].mass),
     ).map((e) => e.symbol);
-    expect(falls).toEqual(['K', 'Ni', 'I', 'Pa', 'Np', 'Am', 'Hs']);
+    expect(falls).toEqual(['K', 'Ni', 'I', 'Pa', 'Np', 'Am', 'Bh', 'Mt', 'Rg', 'Nh', 'Mc']);
   });
 
   it('gives every element its own cell', () => {
@@ -49,27 +62,51 @@ describe('periodic table', () => {
 });
 
 describe('solubility table', () => {
-  const cell = (anion: string, cation: (typeof CATIONS)[number]) =>
-    SOLUBILITY.find((row) => row.anion === anion)?.cells[CATIONS.indexOf(cation)];
+  // The trial exam's table, in its order. R soluble, M slightly, N insoluble, - decomposes or does
+  // not exist, . blank (water).
+  const EXAM = `
+H⁺ Li⁺ NH₄⁺ K⁺ Na⁺ Ag⁺ Ba²⁺ Ca²⁺ Mg²⁺ Zn²⁺ Mn²⁺ Cu²⁺ Hg²⁺ Pb²⁺ Fe²⁺ Fe³⁺ Al³⁺ Cr³⁺ Sn²⁺ Sr²⁺
+OH⁻      . R R R R - R M N N N N - N N N N N N M
+NO₃⁻     R R R R R R R R R R R R R R R R R R - R
+F⁻       R M R R R R M N N M M R - N M M M N R M
+Cl⁻      R R R R R N R R R R R R R M R R R R R R
+Br⁻      R R R R R N R R R R R R M M R R R R R R
+I⁻       R R R R R N R R R R R - N N R - R - M R
+S²⁻      R R R R R N R - - N N N N N N - - - N R
+SO₃²⁻    R R R R R N N N M M N - N N M - - - - N
+SO₄²⁻    R R R R R M N M R R R R R N R R R R R N
+CO₃²⁻    R R R R R N N N N N N - N N N - - - - N
+SiO₃²⁻   N R - R R N N N - N N N - N N - N - - N
+PO₄³⁻    R N R R R N N N N N N N N N N M N N N N
+CrO₄²⁻   R R R R R N N M R N N N - N - - - - - M
+CH₃COO⁻  R R R R R R R R R R R R R R R R M R R R`;
+  const LETTERS: Record<string, string> = {
+    R: 'soluble',
+    M: 'slightly',
+    N: 'insoluble',
+    '-': 'none',
+    '.': 'water',
+  };
 
-  it('has a value for every pair', () => {
-    for (const row of SOLUBILITY) {
-      expect(row.cells).toHaveLength(CATIONS.length);
-      expect(row.cells.every(Boolean)).toBe(true);
+  it('is the exam table, whole and in its order', () => {
+    const [head, ...rows] = EXAM.trim()
+      .split('\n')
+      .map((line) => line.trim().split(/\s+/));
+    expect([...CATIONS]).toEqual(head);
+    expect(CATIONS).toHaveLength(20);
+    expect(SOLUBILITY.map((row) => row.anion)).toEqual(rows.map(([anion]) => anion));
+    expect(SOLUBILITY).toHaveLength(14);
+    for (const [i, [anion, ...letters]] of rows.entries()) {
+      expect(letters).toHaveLength(head.length);
+      letters.forEach((letter, j) => {
+        expect(SOLUBILITY[i].cells[j], `${anion} ${head[j]}`).toBe(LETTERS[letter]);
+      });
     }
-    expect(new Set(SOLUBILITY.map((row) => row.anion)).size).toBe(SOLUBILITY.length);
   });
 
-  it('agrees with the cases every student learns', () => {
-    expect(cell('OH⁻', 'H⁺')).toBe('water');
-    expect(cell('OH⁻', 'Na⁺')).toBe('soluble');
-    expect(cell('OH⁻', 'Cu²⁺')).toBe('insoluble');
-    expect(cell('Cl⁻', 'Ag⁺')).toBe('insoluble');
-    expect(cell('Cl⁻', 'Pb²⁺')).toBe('slightly');
-    expect(cell('SO₄²⁻', 'Ba²⁺')).toBe('insoluble');
-    expect(cell('SO₄²⁻', 'Ca²⁺')).toBe('slightly');
-    expect(cell('CO₃²⁻', 'Ca²⁺')).toBe('insoluble');
-    expect(cell('CO₃²⁻', 'Al³⁺')).toBe('none');
-    for (const cation of CATIONS) expect(cell('NO₃⁻', cation)).toBe('soluble');
+  it('has the activity series of metals as the exam has it', () => {
+    expect(ACTIVITY_SERIES.join(' ')).toBe(
+      'Li K Ba Ca Na Mg Al Mn Zn Cr Fe Co Sn Pb H₂ Cu Hg Ag Au',
+    );
   });
 });

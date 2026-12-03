@@ -3,6 +3,9 @@ import type { EntSubject } from '@/lib/api/ent';
 
 export type Tool = 'calculator' | 'periodic' | 'solubility';
 
+/** Not from Intl: Chromium has no Kazakh number data and would show a point. */
+export const decimalMark = (language: string) => (language === 'en' ? '.' : ',');
+
 export const TOOL_ICONS: Record<Tool, LucideIcon> = {
   calculator: Calculator,
   periodic: Grid3x3,

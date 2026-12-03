@@ -72,7 +72,15 @@ export function PracticeOptions({
         />
       </GroupRow>
       <VerifyRow verify={settings.verify} onChange={(verify) => change({ verify })} />
-      <SettingRow label={t('ent.start.inBank')}>
+      <SettingRow
+        label={t('ent.start.ready')}
+        // The count above is of items, and a context block is one item with several tasks.
+        hint={
+          preview && preview.tasks > preview.items
+            ? t('ent.start.readyHint', { tasks: preview.tasks })
+            : undefined
+        }
+      >
         {(ids) => (
           <output {...ids} className="shrink-0 text-body tabular-nums text-fg-muted">
             {preview ? t('ent.start.of', { have: preview.items, total: settings.count }) : '…'}

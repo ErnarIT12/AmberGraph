@@ -111,9 +111,9 @@ export function testRequest(
 export const isShort = (preview: EntPreview) => preview.types.some((type) => type.missing > 0);
 
 /**
- * What to generate when the bank is short. A drill asks for its blueprint, except when only
- * single, matching or multiple items of one type are missing from a bank that has the rest; a
- * practice asks for the missing types, which a request takes in turn.
+ * What to generate when the bank is short. A request takes its types in turn, so asking for the
+ * missing ones means as many of each as the worst-off one lacks. A drill asks for that while it
+ * is fewer items than the whole blueprint, else for the blueprint.
  */
 export function composeRequest(
   settings: Settings,
@@ -121,19 +121,18 @@ export function composeRequest(
   available: EntItemType[],
 ): EntRequest {
   const missing = preview.types.filter((type) => type.missing > 0);
-  const most = Math.max(0, ...missing.map((type) => type.missing));
+  const types = missing.map((type) => type.kind);
+  const count = Math.max(0, ...missing.map((type) => type.missing)) * missing.length;
   if (settings.mode === 'drill') {
-    const [only] = missing;
-    return preview.items > 0 && missing.length === 1 && only.kind !== 'context'
-      ? { mode: 'practice', types: [only.kind], count: only.missing }
+    const blueprint = preview.types.reduce((sum, type) => sum + type.items + type.missing, 0);
+    // The context blocks of reading literacy have 2, 3 and 5 questions, and a practice request
+    // cannot say which one it wants.
+    const unsized = preview.subject === 'reading_literacy' && types.includes('context');
+    return count > 0 && count < blueprint && !unsized
+      ? { mode: 'practice', types, count }
       : { mode: 'full' };
   }
   const asked = practice(settings, available);
-  if (missing.length === 0) return { mode: 'practice', ...asked };
-  return {
-    mode: 'practice',
-    ...asked,
-    types: missing.map((type) => type.kind),
-    count: Math.min(MAX_PRACTICE, most * missing.length),
-  };
+  if (count === 0) return { mode: 'practice', ...asked };
+  return { mode: 'practice', ...asked, types, count: Math.min(MAX_PRACTICE, count) };
 }

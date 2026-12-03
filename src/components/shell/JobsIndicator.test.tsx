@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import '@/i18n';
+import { useEntStore } from '@/store/ent';
+import { useEntJobs, type EntJob } from '@/store/entJobs';
 import { useStudioJobs } from '@/store/studioJobs';
 import { formatElapsed, JobsIndicator } from './JobsIndicator';
 
@@ -15,7 +17,10 @@ const job = (requestId: string, startedAt: number) => ({
   status: 'running' as const,
 });
 
-afterEach(() => useStudioJobs.setState({ jobs: {} }));
+afterEach(() => {
+  useStudioJobs.setState({ jobs: {} });
+  useEntJobs.setState({ jobs: {} });
+});
 
 describe('JobsIndicator', () => {
   it('formats elapsed time', () => {
@@ -37,6 +42,28 @@ describe('JobsIndicator', () => {
     fireEvent.keyDown(document.activeElement ?? pill, { key: 'Escape' });
     expect(screen.queryByRole('group', { name: 'Background tasks' })).toBeNull();
     expect(document.activeElement).toBe(pill);
+  });
+
+  it('lists ENT tasks being composed beside Studio jobs, and leads to the test', () => {
+    const composing = { requestId: 'e', notebookId: 'nb', startedAt: Date.now() };
+    render(<JobsIndicator />);
+    act(() => {
+      useStudioJobs.setState({ jobs: { a: job('a', Date.now()) } });
+      useEntJobs.setState({ jobs: { nb: { ...composing, status: 'running' } as EntJob } });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Background tasks' }));
+    expect(screen.getAllByText('2 running').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /Composing ENT tasks/ }));
+    expect(useEntStore.getState().exams.nb.visible).toBe(true);
+    // A Studio job leads to Studio, which the ENT view would cover.
+    fireEvent.click(screen.getByRole('button', { name: 'Background tasks' }));
+    fireEvent.click(screen.getByRole('button', { name: /Creating quiz/ }));
+    expect(useEntStore.getState().exams.nb.visible).toBe(false);
+    act(() => {
+      useStudioJobs.setState({ jobs: {} });
+      useEntJobs.setState({ jobs: { nb: { ...composing, status: 'done' } as EntJob } });
+    });
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('stays as a failure marker until the failed job is dismissed, and closes with the last job', () => {

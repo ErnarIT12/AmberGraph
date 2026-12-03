@@ -8,7 +8,8 @@ interface ExamKeys {
 }
 
 /**
- * The exam's keyboard shortcuts, while `root` is on screen. Never while a dialog is open or the
+ * The exam's keyboard shortcuts, while `root` is on screen and the focus is in the test (the
+ * parent of `root`, header included) or on the page body. Never while a dialog is open or the
  * focus is in a text field or a tool, which have keys of their own.
  */
 export function useExamKeys(root: RefObject<HTMLElement | null>, keys: ExamKeys) {
@@ -20,11 +21,12 @@ export function useExamKeys(root: RefObject<HTMLElement | null>, keys: ExamKeys)
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !root.current?.getClientRects().length) return;
       if (document.querySelector('[role="dialog"]')) return;
+      const target = event.target as HTMLElement | null;
+      if (target !== document.body && !root.current.parentElement?.contains(target)) return;
       if (event.key === 'Escape') {
         latest.current.escape?.();
         return;
       }
-      const target = event.target as HTMLElement | null;
       if (takesText(target) || target?.closest?.('[data-tool]')) return;
       const shortcut = shortcutOf(event);
       if (!shortcut) return;

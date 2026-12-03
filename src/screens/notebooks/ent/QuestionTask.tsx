@@ -36,7 +36,7 @@ export function QuestionTask({
   }[content.kind];
 
   return (
-    <div className="flex flex-col gap-3">
+    <div data-task-body className="flex flex-col gap-3">
       <div id={stem} lang={lang} className="*:max-w-none *:text-reading *:font-semibold">
         <Markdown text={content.stem} sources={[]} />
       </div>
