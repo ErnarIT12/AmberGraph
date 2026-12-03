@@ -320,6 +320,28 @@ mod tests {
     }
 
     #[test]
+    fn a_passage_found_by_meaning_only_carries_its_pages() {
+        let book = format!(
+            "---\nid: {}\ntitle: Optics\nsource_sha256: abc\nimported_at: 0\nkind: pdf\n---\n\
+             <!-- page 44 -->\nLight is a wave.\n<!-- page 45 -->\nIt travels fast.",
+            uuid::Uuid::from_u128(7)
+        );
+        let (_t, lib, mut db) = indexed(&[("optics.md", &book)]);
+        embed_all(&mut db);
+        let mut target = Fake
+            .embed(&[BookText::from_note(&book).text()], Kind::Query)
+            .unwrap()
+            .remove(0);
+        normalize(&mut target);
+        let hits = hybrid(&lib, Some(&Fixed(target)), "zzzz", None, 3).unwrap();
+        assert!(search::find(&db, "zzzz", 5).unwrap().is_empty());
+        assert_eq!(
+            (hits[0].hit.page, hits[0].hit.page_end),
+            (Some(44), Some(45))
+        );
+    }
+
+    #[test]
     fn results_are_restricted_to_the_given_documents() {
         let (_t, lib, mut db) = indexed(&NOTES);
         embed_all(&mut db);

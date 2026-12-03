@@ -734,6 +734,28 @@ mod tests {
     }
 
     #[test]
+    fn a_pdf_page_keeps_a_first_line_that_looks_like_an_empty_list_item() {
+        for first in ["1.", "-", ">"] {
+            let pages: Vec<Vec<(i64, Vec<u8>)>> = (1..=4)
+                .map(|sheet| {
+                    let top = (sheet == 3).then(|| (720, first.as_bytes().to_vec()));
+                    let body = format!("Sheet {sheet} of the book").into_bytes();
+                    top.into_iter().chain([(700, body)]).collect()
+                })
+                .collect();
+            let borrowed: Vec<Vec<(i64, &[u8])>> = pages
+                .iter()
+                .map(|p| p.iter().map(|(y, t)| (*y, t.as_slice())).collect())
+                .collect();
+            let text = pdf_text(pdf_of(&borrowed)).unwrap();
+            assert!(
+                text.contains(&format!("<!-- page 3 -->\n{first}\nSheet 3")),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
     fn a_pdf_whose_numbers_contradict_each_other_gets_no_markers() {
         let bytes = numbered_pdf(8, |sheet| Some(((sheet - 1) % 4 + 1).to_string()));
         let text = pdf_text(bytes).unwrap();

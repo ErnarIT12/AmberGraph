@@ -162,8 +162,9 @@ describe('segmentNote', () => {
 });
 
 describe('page markers', () => {
-  const book = (body: string, kind = 'pdf') =>
-    `---\nid: abc\ntitle: Физика\nsource_sha256: x\nimported_at: 0\nkind: ${kind}\n---\n${body}`;
+  const ID = '00000000-0000-4000-8000-000000000007';
+  const book = (body: string, kind = 'pdf', id = ID) =>
+    `---\nid: ${id}\ntitle: Физика\nsource_sha256: x\nimported_at: 0\nkind: ${kind}\n---\n${body}`;
   const shown = (text: string, citation: TextRange | null = null, marks: NoteMark[] = []) =>
     segmentNote(prepareNote(text, citation), marks).map((s) =>
       'page' in s ? s.page : s.citation ? `[${s.text}]` : s.markId ? `{${s.text}}` : s.text,
@@ -221,9 +222,12 @@ describe('page markers', () => {
       `---\nkind: pdf\n---\n${comment}`,
       book(comment, 'web'),
       book(comment, 'md'),
+      book(comment, 'pdf', 'abc'),
+      book(comment).replace('title: Физика\n', ''),
     ]) {
       expect(shown(text).join('')).toBe(prepareNote(text, null).body);
     }
+    expect(shown(book(comment, 'pdf', `'${ID.replaceAll('-', '')}'`))).toEqual(['text\n', 3]);
     // A line that only mentions a marker, or that the import set off, stays text.
     const mentions = ['see <!-- page 3 -->', '\\<!-- page 4 -->', '<!-- page break here -->'].join(
       '\n',

@@ -10,10 +10,10 @@ use std::collections::{HashMap, HashSet};
 pub(super) const MARK: char = '\u{fdd0}';
 /// The largest number a marker may carry.
 const MAX_PAGE: u32 = 999_999;
-/// Fewer pages that agree on how they are numbered say nothing.
+/// Fewer numbered pages in a row that agree on how they are numbered say nothing.
 const MIN_AGREE: usize = 3;
-/// This many numbered pages in a row that agree on another numbering contradict the rest.
-const MIN_RIVAL_RUN: usize = 5;
+/// A stretch of pages numbered one way goes on past this many pages with other numbers.
+const MAX_BRIDGED: usize = 2;
 
 const SOFT_HYPHEN: char = '\u{ad}';
 /// Lines this short (in characters) can be a running header or footer.
@@ -150,6 +150,12 @@ pub(super) fn join_words(text: &str) -> String {
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
         let after = &rest[c.len_utf8()..];
+        // Only a hyphen looks ahead: a long run of blanks is walked once.
+        if c != SOFT_HYPHEN && !is_hyphen(c) {
+            out.push(c);
+            rest = after;
+            continue;
+        }
         let (gap, tail) = split_blanks(after);
         let one_line = gap.matches('\n').count() <= 1;
         if c == SOFT_HYPHEN {
@@ -163,7 +169,7 @@ pub(super) fn join_words(text: &str) -> String {
             } else {
                 after
             };
-        } else if is_hyphen(c) && gap.contains(char::is_whitespace) && one_line {
+        } else if gap.contains(char::is_whitespace) && one_line {
             let kept = out.trim_end_matches([' ', '\t']);
             // ` -` + newline is a split word; ` - ` inside a line is a dash.
             let join = if kept.len() < out.len() && !gap.contains('\n') {
@@ -193,12 +199,32 @@ pub(super) fn join_words(text: &str) -> String {
     out
 }
 
-/// A short bare number alone on its line, the way page numbers are printed.
-fn bare_number(line: &str) -> Option<u32> {
-    let bare = line.trim_matches(|c: char| is_blank(c) || "-\u{2013}\u{2014}.[]()".contains(c));
-    (bare.len() <= MAX_PAGE_NUMBER_DIGITS && bare.chars().all(|c| c.is_ascii_digit()))
-        .then(|| bare.parse().ok())
+/// The digits `s` consists of, if they are few enough for a page number.
+fn short_number(s: &str) -> Option<u32> {
+    (s.len() <= MAX_PAGE_NUMBER_DIGITS && s.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| s.parse().ok())
         .flatten()
+}
+
+/// A short bare number alone on its line, whatever punctuation is around it: at the edge of
+/// several pages such lines are noise.
+fn bare_number(line: &str) -> Option<u32> {
+    short_number(line.trim_matches(|c: char| is_blank(c) || "-\u{2013}\u{2014}.[]()".contains(c)))
+}
+
+/// A page number as pages print it: digits alone on the line, or between two equal marks
+/// (`31`, `- 31 -`, `[31]`). `5.`, `(1)` and `-5` are exercises, answers and temperatures.
+pub(super) fn edge_number(line: &str) -> Option<u32> {
+    let line = line.trim_matches(is_blank);
+    let mut chars = line.chars();
+    let inner = match (chars.next(), chars.next_back()) {
+        (Some('['), Some(']')) => chars.as_str(),
+        (Some(a), Some(b)) if a == b && "-\u{2013}\u{2014}.|\u{b7}\u{2022}*~".contains(a) => {
+            chars.as_str()
+        }
+        _ => line,
+    };
+    short_number(inner.trim_matches(is_blank)).filter(|&n| n > 0)
 }
 
 /// The line as a candidate for a running header, footer or page number: its text with spaces
@@ -353,8 +379,8 @@ pub(super) fn escape_markers(text: &str) -> Cow<'_, str> {
         .into()
 }
 
-/// The short bare numbers at the edges of a page: its printed number is among them, if the
-/// text has it. Take them before the running lines go.
+/// The page numbers at the edges of a page: its printed one is among them, if the text has
+/// it. Take them before the running lines go.
 pub(super) fn edge_numbers(section: &str) -> Vec<u32> {
     if section.len() > MAX_PAGE_BYTES {
         return Vec::new();
@@ -364,73 +390,142 @@ pub(super) fn edge_numbers(section: &str) -> Vec<u32> {
         .iter()
         .enumerate()
         .filter(|(at, _)| *at < EDGE_LINES || at + EDGE_LINES >= lines.len())
-        .filter_map(|(_, (_, line))| bare_number(line))
-        .filter(|&n| n > 0)
+        .filter_map(|(_, (_, line))| edge_number(line))
         .collect()
 }
 
-/// The printed number of each physical page, from the numbers at the pages' edges: the offset
-/// between the two that most numbered pages agree on, applied to every page, so a page before
-/// number 1 has none. With too few agreeing pages the physical numbers stand. `None` when the
-/// evidence contradicts itself (numbering that starts over): then no page is known.
+/// A page with numbers at its edges: its place in the file, and the offsets those numbers
+/// would mean between the printed number of a page and the file's own.
+type Numbered = (usize, HashSet<i64>);
+
+/// What is known of the offset of one page.
+#[derive(Clone, Copy, PartialEq)]
+enum Claim {
+    Open,
+    Offset(i64),
+    Disputed,
+}
+
+/// The stretches of pages numbered one way, as first page, last page and offset. A stretch has
+/// `MIN_AGREE` numbered pages that follow each other and share an offset; pages without a number
+/// and up to `MAX_BRIDGED` pages with other ones do not end it.
+fn stretches(numbered: &[Numbered]) -> Vec<(usize, usize, i64)> {
+    // Per offset: the numbered pages that have it, by their place among the numbered.
+    let mut seen: HashMap<i64, Vec<usize>> = HashMap::new();
+    for (at, (_, offsets)) in numbered.iter().enumerate() {
+        for &offset in offsets {
+            seen.entry(offset).or_default().push(at);
+        }
+    }
+    let mut found = Vec::new();
+    for (offset, places) in seen {
+        for run in places.chunk_by(|a, b| b - a <= MAX_BRIDGED + 1) {
+            if run
+                .windows(MIN_AGREE)
+                .any(|w| w[MIN_AGREE - 1] - w[0] == MIN_AGREE - 1)
+            {
+                found.push((numbered[run[0]].0, numbered[run[run.len() - 1]].0, offset));
+            }
+        }
+    }
+    found
+}
+
+/// The offset of each of `length` pages by the stretches `found` (at least one). Pages two
+/// stretches claim are disputed. Pages between stretches take the offset both sides have, and
+/// are disputed when the sides differ; before the first and after the last it goes on.
+fn claims(found: &[(usize, usize, i64)], length: usize) -> Vec<Claim> {
+    let mut claims = vec![Claim::Open; length];
+    for &(first, last, offset) in found {
+        for claim in &mut claims[first..=last] {
+            *claim = match *claim {
+                Claim::Open => Claim::Offset(offset),
+                same if same == Claim::Offset(offset) => same,
+                _ => Claim::Disputed,
+            };
+        }
+    }
+    let mut at = 0;
+    while at < length {
+        if claims[at] != Claim::Open {
+            at += 1;
+            continue;
+        }
+        let open = claims[at..].iter().position(|&c| c != Claim::Open);
+        let end = open.map_or(length, |n| at + n);
+        let filled = match (at.checked_sub(1).map(|i| claims[i]), claims.get(end)) {
+            (Some(before), Some(&after)) if before == after => before,
+            (Some(only), None) => only,
+            (None, Some(&only)) => only,
+            _ => Claim::Disputed,
+        };
+        claims[at..end].fill(filled);
+        at = end;
+    }
+    claims
+}
+
+/// Whether the numbers of a book without a stretch say that its pages are not numbered as the
+/// file's are: an offset on two pages and a fifth of the numbered ones, or numbers that mostly
+/// rise from one numbered page to the next other than as the file counts.
+fn speaks_against(edges: &[Vec<u32>], numbered: &[Numbered]) -> bool {
+    let mut others: HashMap<i64, usize> = HashMap::new();
+    for &offset in numbered.iter().flat_map(|(_, offsets)| offsets) {
+        if offset != 0 {
+            *others.entry(offset).or_default() += 1;
+        }
+    }
+    let rising = numbered.windows(2).filter(|pair| {
+        let own = pair.iter().all(|(_, offsets)| offsets.contains(&0));
+        !own && edges[pair[0].0].iter().min() < edges[pair[1].0].iter().min()
+    });
+    others.values().any(|&n| n >= 2 && 5 * n >= numbered.len())
+        || 2 * rising.count() > numbered.len().saturating_sub(1)
+}
+
+/// The printed number of each page of a file, from the numbers at the pages' edges (`edges`,
+/// one list per page). Each stretch of pages numbered one way says the numbers of its pages; a
+/// book without one keeps the file's own numbers unless something speaks against them. A page
+/// has none where the evidence is disputed or its number would be below 1. `None` when no page
+/// can be known: the numbers speak against the file's, or run backwards.
 pub(super) fn printed_pages(edges: &[Vec<u32>]) -> Option<Vec<Option<u32>>> {
-    // For each page that has numbers: the offsets they would mean.
-    let offsets: Vec<HashSet<i64>> = edges
+    let numbered: Vec<Numbered> = edges
         .iter()
-        .zip(1i64..)
-        .filter(|(numbers, _)| !numbers.is_empty())
-        .map(|(numbers, page)| numbers.iter().map(|&n| i64::from(n) - page).collect())
+        .enumerate()
+        .filter(|(_, numbers)| !numbers.is_empty())
+        .map(|(at, numbers)| {
+            let own = at as i64 + 1;
+            (at, numbers.iter().map(|&n| i64::from(n) - own).collect())
+        })
         .collect();
-    let mut votes: HashMap<i64, usize> = HashMap::new();
-    for &offset in offsets.iter().flatten() {
-        *votes.entry(offset).or_default() += 1;
-    }
-    let mut most: Vec<(i64, usize)> = votes
-        .into_iter()
-        .filter(|&(_, n)| n >= MIN_AGREE && 2 * n > offsets.len())
-        .collect();
-    most.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
-    // Two numberings that pages follow equally.
-    if most.len() > 1 && most[0].1 == most[1].1 {
+    let found = stretches(&numbered);
+    let claims = if !found.is_empty() {
+        claims(&found, edges.len())
+    } else if speaks_against(edges, &numbered) {
         return None;
-    }
-    let agreed = most.first().map(|&(offset, _)| offset);
-    let contradicted = match agreed {
-        // A stretch that is numbered another way, and never the agreed way.
-        Some(agreed) => {
-            // Per other offset: the last numbered page that had it, and how many in a row.
-            let mut runs: HashMap<i64, (usize, usize)> = HashMap::new();
-            offsets
-                .iter()
-                .enumerate()
-                .filter(|(_, page)| !page.contains(&agreed))
-                .any(|(at, page)| {
-                    page.iter().any(|&other| {
-                        let run = runs.entry(other).or_insert((at, 0));
-                        *run = (at, if run.0 + 1 == at { run.1 + 1 } else { 1 });
-                        run.1 >= MIN_RIVAL_RUN
-                    })
-                })
-        }
-        // Numbers that mostly run on from page to page, yet in no one way.
-        None => {
-            let running = offsets.windows(2).filter(|w| !w[0].is_disjoint(&w[1]));
-            2 * running.count() > offsets.len()
-        }
+    } else {
+        vec![Claim::Offset(0); edges.len()]
     };
-    if contradicted {
-        return None;
-    }
-    let offset = agreed.unwrap_or(0);
-    Some(
-        (1..=edges.len() as i64)
-            .map(|page| {
-                u32::try_from(page + offset)
-                    .ok()
-                    .filter(|n| (1..=MAX_PAGE).contains(n))
-            })
-            .collect(),
-    )
+    let mut last = 0;
+    claims
+        .into_iter()
+        .zip(1i64..)
+        .map(|(claim, own)| {
+            let Claim::Offset(offset) = claim else {
+                return Some(None);
+            };
+            let page = u32::try_from(own + offset)
+                .ok()
+                .filter(|n| (1..=MAX_PAGE).contains(n));
+            if let Some(n) = page {
+                if n <= last {
+                    return None;
+                }
+                last = n;
+            }
+            Some(page)
+        })
+        .collect()
 }
 
 /// The pages to write for the page breaks of a book, in reading order. A number repeated at
@@ -487,7 +582,8 @@ pub(super) fn place_marks(text: &str, pages: &[Option<u32>]) -> String {
             continue;
         }
         let bare = line.replace(MARK, "");
-        after_marks = is_block_prefix(&bare);
+        // Only a line without text goes: `1.` or `-` alone is text of the book.
+        after_marks = bare.trim().is_empty();
         if after_marks {
             for page in marks(line).filter_map(|_| pages.next().flatten()) {
                 push_line(&mut out, &marker(page));
@@ -759,7 +855,7 @@ mod tests {
     }
 
     #[test]
-    fn the_offset_most_numbered_pages_agree_on_numbers_every_page() {
+    fn a_stretch_of_agreeing_pages_numbers_its_pages_and_those_around_it() {
         // Two covers, then numbers from 1; pages 4 and 7 show none, page 6 an exercise number
         // beside its own, and a year stands at an edge of page 8.
         let found = edges(10, |p| match p {
@@ -771,40 +867,201 @@ mod tests {
         // A part of a book numbered from 120.
         let found = edges(4, |p| vec![p as u32 + 119]);
         assert_eq!(printed(&found), [120, 121, 122, 123]);
-        assert_eq!(edge_numbers("1991\nа\nб\nв\n§ 4\n12\n- 31 -"), [12, 31]);
-        assert_eq!(edge_numbers("а\nб\n5\nв\nг"), Vec::<u32>::new());
-        assert_eq!(edge_numbers("0\n7."), [7]);
+        // Odd pages only; up to two pages with other numbers do not end a stretch.
+        let odd = edges(9, |p| if p % 2 == 1 { vec![p as u32] } else { vec![] });
+        assert_eq!(printed(&odd), (1..=9).collect::<Vec<_>>());
+        let inset = edges(30, |p| {
+            vec![if (10..13).contains(&p) { 1 } else { p as u32 }]
+        });
+        assert_eq!(printed(&inset), (1..=30).collect::<Vec<_>>());
     }
 
     #[test]
-    fn with_too_few_agreeing_pages_the_physical_numbers_stand() {
+    fn plates_and_missing_pages_move_the_numbers_from_there_on() {
+        // Twenty numbered pages, two plates without numbers, then 21 to 24.
+        let plates = edges(26, |p| match p {
+            1..=20 => vec![p as u32],
+            21 | 22 => vec![],
+            _ => vec![p as u32 - 2],
+        });
+        let mut expected: Vec<u32> = (1..=20).collect();
+        expected.extend([0, 0, 21, 22, 23, 24]);
+        assert_eq!(printed(&plates), expected);
+        // Pages missing from the scan: the numbers jump and go on.
+        let jump = edges(12, |p| vec![if p > 6 { p as u32 + 40 } else { p as u32 }]);
+        assert_eq!(printed(&jump), [1, 2, 3, 4, 5, 6, 47, 48, 49, 50, 51, 52]);
+        // Two stretches that claim the same pages leave those without a number.
+        let both = edges(10, |p| match p {
+            1..=3 => vec![p as u32],
+            4..=6 => vec![p as u32, p as u32 + 100],
+            _ => vec![p as u32 + 100],
+        });
+        assert_eq!(printed(&both), [1, 2, 3, 0, 0, 0, 107, 108, 109, 110]);
+        // No number below 1 is written before the first stretch.
+        let late = edges(6, |p| if p > 3 { vec![p as u32 - 3] } else { vec![] });
+        assert_eq!(printed(&late), [0, 0, 0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn without_a_stretch_the_files_numbers_stand_unless_the_pages_say_otherwise() {
         for found in [
             edges(5, |_| vec![]),
-            edges(5, |p| if p > 3 { vec![p as u32 + 7] } else { vec![] }),
-            // Exercise numbers and a number printed on every page agree on nothing.
-            edges(8, |p| vec![[3, 11, 4, 29, 8, 41, 2, 90][p - 1]]),
+            edges(2, |p| vec![p as u32]),
+            // Exercise numbers and a number printed on every page say nothing.
+            edges(8, |p| vec![[90, 11, 41, 4, 29, 3, 8, 2][p - 1]]),
             edges(8, |_| vec![5]),
         ] {
             let all: Vec<u32> = (1..=found.len() as u32).collect();
             assert_eq!(printed(&found), all, "{found:?}");
         }
+        let numbers = |list: &[u32]| edges(list.len(), |p| vec![list[p - 1]]);
+        for found in [
+            vec![vec![45], vec![46]],
+            vec![vec![], vec![], vec![], vec![11], vec![12]],
+            numbers(&[120, 9, 122, 9, 124, 9]),
+            // Two pages on a scanned sheet.
+            numbers(&[2, 4, 6, 8]),
+        ] {
+            assert_eq!(printed_pages(&found), None, "{found:?}");
+        }
     }
 
     #[test]
-    fn numbering_that_contradicts_itself_gives_no_pages() {
-        // Two halves of equal weight, and numbering that starts over in each chapter.
-        let halves = edges(12, |p| vec![if p > 6 { p as u32 + 40 } else { p as u32 }]);
-        assert_eq!(printed_pages(&halves), None);
+    fn numbers_that_run_backwards_give_no_pages() {
         let chapters = edges(16, |p| vec![(p as u32 - 1) % 4 + 1]);
         assert_eq!(printed_pages(&chapters), None);
-        // Most pages agree, but a long stretch is numbered another way.
         let appendix = edges(30, |p| vec![if p > 22 { p as u32 - 22 } else { p as u32 }]);
         assert_eq!(printed_pages(&appendix), None);
-        // A short stretch that disagrees does not outweigh the book.
-        let inset = edges(30, |p| {
-            vec![if (10..13).contains(&p) { 1 } else { p as u32 }]
-        });
-        assert_eq!(printed(&inset), (1..=30).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn only_a_number_alone_or_between_equal_marks_is_a_page_number() {
+        for line in [
+            "31",
+            " - 31 - ",
+            "[31]",
+            "\u{2014} 31 \u{2014}",
+            "|31|",
+            "\u{2022}31\u{2022}",
+        ] {
+            assert_eq!(edge_number(line), Some(31), "{line}");
+        }
+        for line in [
+            "5.",
+            "(1)",
+            "-5",
+            "5-",
+            "[5",
+            "- 5 \u{2014}",
+            "1991",
+            "0",
+            "§ 4",
+            "[]",
+            "-",
+        ] {
+            assert_eq!(edge_number(line), None, "{line}");
+        }
+        assert_eq!(edge_numbers("1991\nа\nб\nв\n§ 4\n12\n- 31 -"), [12, 31]);
+        assert_eq!(edge_numbers("а\nб\n5\nв\nг"), Vec::<u32>::new());
+        // A running line may still be dropped on the looser reading.
+        assert_eq!(running_key("5."), Some(String::new()));
+    }
+
+    /// A seeded stream of numbers, so that a failing book can be built again.
+    struct Dice(u64);
+
+    impl Dice {
+        fn below(&mut self, n: u32) -> u32 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % u64::from(n)) as u32
+        }
+    }
+
+    /// A number from an exercise or a table. One that happens to continue the page numbering
+    /// near it cannot be told from a page number, so none is made.
+    fn stray(dice: &mut Dice, near: u32) -> u32 {
+        loop {
+            let n = 1 + dice.below(999);
+            if n.abs_diff(near) > 8 {
+                return n;
+            }
+        }
+    }
+
+    /// What a page of a made-up book shows at its edges, and the number it really has.
+    type Leaf = (Vec<u32>, Option<u32>);
+
+    /// A volume: covers, then pages numbered from `first`, with plates between its parts, maybe
+    /// only odd numbers printed, and exercise numbers at some edges. Each part opens with six
+    /// pages that show nothing but their own numbers.
+    fn volume(dice: &mut Dice, first: u32, book: &mut Vec<Leaf>) {
+        let covers = dice.below(5);
+        for left in (1..=covers).rev() {
+            book.push((vec![], first.checked_sub(left).filter(|&n| n > 0)));
+        }
+        let odd_only = dice.below(3) == 0;
+        let mut number = first;
+        for part in 0..1 + dice.below(3) {
+            if part > 0 {
+                for _ in 0..1 + dice.below(3) {
+                    let exercise = (dice.below(3) == 0).then(|| stray(dice, number));
+                    book.push((exercise.into_iter().collect(), None));
+                }
+            }
+            for at in 0..8 + dice.below(30) {
+                let opening = at < 6;
+                let mut shown = Vec::new();
+                if (!odd_only || number % 2 == 1) && (opening || dice.below(10) < 7) {
+                    shown.push(number);
+                }
+                if !opening && dice.below(4) == 0 {
+                    shown.push(stray(dice, number));
+                }
+                book.push((shown, Some(number)));
+                number += 1;
+            }
+        }
+    }
+
+    #[test]
+    fn a_written_page_number_is_never_wrong() {
+        let (mut written, mut pages) = (0, 0);
+        for seed in 1..=3000u64 {
+            let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            let mut book = Vec::new();
+            // Half of the books are a second volume, numbered on from the first.
+            let first = if dice.below(2) == 0 {
+                1
+            } else {
+                100 + dice.below(200)
+            };
+            volume(&mut dice, first, &mut book);
+            // Some files hold a second volume too, which starts over.
+            let two = dice.below(5) == 0;
+            if two {
+                volume(&mut dice, 1, &mut book);
+            }
+            let edges: Vec<Vec<u32>> = book.iter().map(|leaf| leaf.0.clone()).collect();
+            let found = printed_pages(&edges);
+            let Some(found) = found else {
+                continue;
+            };
+            for (at, (page, leaf)) in found.iter().zip(&book).enumerate() {
+                assert!(
+                    page.is_none() || *page == leaf.1,
+                    "seed {seed}, page {at}: {page:?} for {:?} in {edges:?}",
+                    leaf.1
+                );
+            }
+            if !two {
+                written += found.iter().flatten().count();
+                pages += book.iter().filter(|leaf| leaf.1.is_some()).count();
+            }
+        }
+        // Not by writing nothing: nearly every page of a single volume gets its number.
+        assert!(10 * written > 9 * pages, "{written} of {pages}");
     }
 
     #[test]
@@ -851,6 +1108,17 @@ mod tests {
             place_marks(&text, &[None; 8]),
             "Начало.\n\nСлово дальше и спектр света.\n\n# Глава\n\n- пункт\n\n# Часть вторая\n\nКонец"
         );
+    }
+
+    #[test]
+    fn a_page_that_starts_with_what_looks_like_a_list_keeps_its_line() {
+        for line in ["1.", "-", ">", "###", "12"] {
+            let text = format!("{MARK}{line}\nСлово.");
+            assert_eq!(
+                place_marks(&text, &[Some(3)]),
+                format!("<!-- page 3 -->\n{line}\nСлово."),
+            );
+        }
     }
 
     #[test]

@@ -198,3 +198,36 @@ fn a_cache_without_page_columns_rebuilds_and_carries_unchanged_vectors() {
     assert_eq!(vectors::counts(&db).unwrap(), (2, 1));
     assert_eq!(find(&lib, "вакууме")[0].page, Some(44));
 }
+
+#[test]
+fn an_empty_passage_stays_in_order_and_an_end_inside_a_marker_has_no_place() {
+    let saved = note("pdf", OVER_A_BREAK);
+    let book = BookText::from_note(&saved);
+    let second = book.text().find("равна").unwrap();
+    for at in [0, second, book.text().len()] {
+        let raw = book.raw_bytes(at..at);
+        assert!(raw.start <= raw.end, "{raw:?}");
+    }
+
+    let marker = saved.find("<!-- page 45").unwrap();
+    let inside = saved[..marker].encode_utf16().count() as u32 + 4;
+    assert_eq!(book.clean_units(0..inside), None);
+    assert_eq!(book.clean_units(inside..inside + 40), None);
+    assert!(book.clean_units(0..inside - 4).is_some());
+}
+
+#[test]
+fn a_note_with_a_byte_order_mark_and_markers_is_cited_exactly() {
+    let read = note("pdf", OVER_A_BREAK);
+    let saved = format!("\u{feff}{read}");
+    let (_temp, lib, _) = indexed_vault(&[("book.md", &saved)]);
+    let hit = find(&lib, "вакууме равна").remove(0);
+    assert_eq!((hit.page, hit.page_end), (Some(44), Some(45)));
+    // Bytes point into the file; UTF-16 offsets into the note as it is read, without the mark.
+    let cited = slice(&read, hit.start_utf16, hit.end_utf16);
+    assert!(
+        cited.contains("вакууме\n<!-- page 45 -->\nравна"),
+        "{cited}"
+    );
+    assert_eq!(&saved[hit.start as usize..hit.end as usize], cited);
+}

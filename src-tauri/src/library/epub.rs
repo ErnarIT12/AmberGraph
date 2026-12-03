@@ -60,7 +60,11 @@ pub(super) fn extract(file: File) -> Result<(Option<String>, String)> {
                 }
             }
             "itemref" => spine.extend(tag.attr("idref").map(str::to_owned)),
-            "meta" => in_layout = tag.attr("property") == Some("rendition:layout"),
+            // With `refines` the property speaks of one item, not of the book.
+            "meta" => {
+                in_layout = tag.attr("property") == Some("rendition:layout")
+                    && tag.attr("refines").is_none();
+            }
             "title" => in_title = title.is_empty(),
             _ => (),
         },
@@ -739,6 +743,36 @@ mod tests {
         );
         assert!(body.starts_with("Лист один."), "{body}");
         assert_eq!(body.matches("<!-- page").count(), 4, "{body}");
+    }
+
+    #[test]
+    fn a_page_of_a_fixed_layout_book_keeps_its_first_line() {
+        for first in ["1.", "-", "&gt;"] {
+            // Sheets without printed numbers, which running-line removal would take along.
+            let mut sheets: Vec<String> = sheets()
+                .iter()
+                .map(|sheet| sheet[..sheet.find("<p>г.</p>").unwrap() + "<p>г.</p>".len()].into())
+                .collect();
+            sheets[3] = format!("<p>{first}</p>{}", sheets[3]);
+            let body = body_of(&paged_book(FIXED, None, &sheets));
+            let first = first.replace("&gt;", ">");
+            assert!(
+                body.contains(&format!(
+                    "<!-- page 4 -->
+{first}
+
+Лист четыре."
+                )),
+                "{body}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_layout_given_to_one_item_does_not_number_the_book() {
+        let one = FIXED.replace("<meta ", r##"<meta refines="#c0" "##);
+        let body = body_of(&paged_book(&one, None, &sheets()));
+        assert!(!body.contains("<!--"), "{body}");
     }
 
     #[test]

@@ -12,7 +12,7 @@ export function CitationChip({ source }: { source: Source }) {
   return (
     <Tooltip
       content={
-        <span className="block max-w-72 py-0.5">
+        <span className="block min-w-0 max-w-72 break-words py-0.5">
           <span className="block font-medium">{title}</span>
           <span className="line-clamp-4 text-fg-muted">{source.quote}</span>
         </span>

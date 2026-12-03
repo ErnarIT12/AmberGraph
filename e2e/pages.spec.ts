@@ -50,6 +50,7 @@ test('a search result names its pages and the reader shows where each page start
   await hit.click();
 
   await expect(reader(page).locator('[data-page]')).toHaveText(['p. 44', 'p. 45']);
+  await expect(reader(page).getByRole('separator', { name: 'p. 45' })).toBeVisible();
   await expect(reader(page)).not.toContainText('<!--');
   await expect(reader(page).locator('mark[data-citation]')).toHaveText('vacuum');
   await expect(reader(page).locator('[data-page]').first()).toHaveCSS('user-select', 'none');

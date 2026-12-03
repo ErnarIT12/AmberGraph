@@ -2,7 +2,7 @@
 //! chapter of a book it also notes where printed pages start.
 use super::cleanup::{self, MARK};
 use super::{Error, Result};
-use dom_query::{Document, NodeRef};
+use dom_query::{Document, NodeData, NodeRef};
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -16,10 +16,40 @@ const FLAT: [&str; 29] = [
     "wbr", "param", "p", "li", "dt", "dd", "tr", "td", "th", "thead", "tbody", "tfoot", "option",
     "optgroup", "colgroup", "rt", "rp",
 ];
+/// Elements that HTML knows to be empty.
+const VOID: [&str; 15] = [
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "keygen", "link", "meta", "param",
+    "source", "track", "wbr",
+];
 /// Their content is text, never elements.
 const RAW: [&str; 7] = [
     "script", "style", "textarea", "title", "xmp", "iframe", "noembed",
 ];
+
+/// Where `needle` next stands from `from` on, in any case of its ASCII letters.
+fn find_ignoring_case(bytes: &[u8], from: usize, needle: &str) -> Option<usize> {
+    bytes[from..]
+        .windows(needle.len())
+        .position(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+        .map(|p| from + p)
+}
+
+/// Where the tag whose attributes start at `from` ends: at the first `>` outside quotes.
+fn tag_end(bytes: &[u8], from: usize) -> Option<usize> {
+    let mut quote = None;
+    bytes[from..]
+        .iter()
+        .position(|&c| {
+            match quote {
+                None if c == b'>' => return true,
+                None if matches!(c, b'"' | b'\'') => quote = Some(c),
+                Some(q) if q == c => quote = None,
+                _ => (),
+            }
+            false
+        })
+        .map(|p| from + p)
+}
 
 /// The longest prefix of `html` whose elements nest at most `MAX_DEPTH` deep, found by scanning
 /// the tags the way the parser would open and close them. Stray end tags close nothing.
@@ -27,12 +57,7 @@ fn shallow(html: &str) -> &str {
     let (bytes, mut i) = (html.as_bytes(), 0);
     let mut open: Vec<String> = Vec::new();
     let mut unclosed: Vec<String> = Vec::new();
-    let after = |from: usize, needle: &str| {
-        let hay = &bytes[from..];
-        hay.windows(needle.len())
-            .position(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
-            .map(|p| from + p)
-    };
+    let after = |from, needle: &str| find_ignoring_case(bytes, from, needle);
     while let Some(lt) = html[i..].find('<') {
         let at = i + lt;
         let rest = &bytes[at + 1..];
@@ -54,19 +79,8 @@ fn shallow(html: &str) -> &str {
             continue;
         }
         let name = &html[start..start + len];
-        // Skip the attributes; a `>` inside quotes does not end the tag.
-        let mut quote = None;
-        i = start + len;
-        while i < bytes.len() {
-            match (quote, bytes[i]) {
-                (None, b'>') => break,
-                (None, q @ (b'"' | b'\'')) => quote = Some(q),
-                (Some(q), c) if c == q => quote = None,
-                _ => (),
-            }
-            i += 1;
-        }
-        i = (i + 1).min(bytes.len());
+        // Skip the attributes.
+        i = tag_end(bytes, start + len).map_or(bytes.len(), |end| end + 1);
         let lower = name.to_ascii_lowercase();
         if closing {
             if let Some(from) = open.iter().rposition(|n| *n == lower) {
@@ -98,8 +112,10 @@ fn shallow(html: &str) -> &str {
     html
 }
 
-/// Longest text of a page-break element taken for its number rather than for prose.
+/// Longest text of a page-break element that can be the label of its page.
 const MAX_LABEL_CHARS: usize = 12;
+/// How many nodes and characters of a page-break element are read in search of that label.
+const MAX_LABEL_SCAN: usize = 64;
 
 /// A place in a chapter where a printed page starts.
 pub(super) struct Break {
@@ -152,6 +168,8 @@ struct Out<'a> {
     line: String,
     /// One entry per open list: the next number for `ol`, `None` for `ul`.
     lists: Vec<Option<usize>>,
+    /// The character before the page marks that end the line.
+    before_marks: Option<char>,
     /// Marker of the list item being written; it goes before the item's first line.
     item: String,
     /// The ids of a book chapter that its page list points at, to look for page starts;
@@ -182,6 +200,7 @@ impl<'a> Out<'a> {
             text: String::new(),
             line: String::new(),
             lists: Vec::new(),
+            before_marks: None,
             item: String::new(),
             targets,
             breaks: Vec::new(),
@@ -189,6 +208,9 @@ impl<'a> Out<'a> {
     }
 
     fn mark(&mut self, page: u32, target: Option<&str>) {
+        if !self.line.ends_with(MARK) {
+            self.before_marks = self.line.chars().next_back();
+        }
         self.line.push(MARK);
         self.breaks.push(Break {
             page,
@@ -196,34 +218,45 @@ impl<'a> Out<'a> {
         });
     }
 
-    /// Notes the page that starts at an element of a book. True when the element is a page
-    /// break that holds only its own number, which is not prose.
-    fn page_start(&mut self, node: &NodeRef) -> bool {
-        let Some(targets) = self.targets else {
-            return false;
-        };
-        if let Some(id) = node.attr("id") {
+    /// Notes the page that starts at an element with an id the page list points at.
+    fn listed(&mut self, node: &NodeRef) {
+        if let (Some(targets), Some(id)) = (self.targets, node.attr("id")) {
             if let Some(&page) = targets.get(&*id) {
                 self.mark(page, Some(&id));
             }
         }
+    }
+
+    /// Notes the pages that start at an element of a book. True when the element is a page
+    /// break that holds nothing but the label of its page, which is not prose.
+    fn page_start(&mut self, node: &NodeRef) -> bool {
+        if self.targets.is_none() {
+            return false;
+        }
+        self.listed(node);
         if !has_token(node, "epub:type", "pagebreak") && !has_token(node, "role", "doc-pagebreak") {
             return false;
         }
-        let text = node.text();
-        let short = text.trim().chars().count() <= MAX_LABEL_CHARS;
-        let labels = [node.attr("title"), node.attr("aria-label")]
-            .into_iter()
-            .flatten();
-        let page = labels
-            .map(|label| cleanup::page_number(&label))
-            .chain([short.then(|| cleanup::page_number(&text)).flatten()])
-            .flatten()
-            .next();
+        let names = [node.attr("title"), node.attr("aria-label")];
+        let names: Vec<&str> = names.iter().flatten().map(|name| &**name).collect();
+        let label = label_text(node).filter(|text| is_page_label(text, &names));
+        let page = names
+            .iter()
+            .find_map(|name| cleanup::page_number(name))
+            .or_else(|| {
+                let text = label.as_deref()?;
+                cleanup::page_number(text).or_else(|| cleanup::edge_number(text))
+            });
         if let Some(page) = page {
             self.mark(page, None);
         }
-        short
+        if label.is_some() {
+            // The element is small, and the page list may point inside it.
+            for inner in node.descendants_it() {
+                self.listed(&inner);
+            }
+        }
+        label.is_some()
     }
 
     /// Appends one block unless the budget is spent.
@@ -235,7 +268,11 @@ impl<'a> Out<'a> {
 
     /// The last character of the line, page marks aside.
     fn last(&self) -> Option<char> {
-        self.line.trim_end_matches(MARK).chars().next_back()
+        if self.line.ends_with(MARK) {
+            self.before_marks
+        } else {
+            self.line.chars().next_back()
+        }
     }
 
     fn inline(&mut self, s: &str) {
@@ -258,7 +295,10 @@ impl<'a> Out<'a> {
         let line = line.trim();
         let item = std::mem::take(&mut self.item);
         // Stop building at the budget; the caller then refuses the page as too large.
-        if !line.is_empty() {
+        if line.is_empty() {
+        } else if line.chars().all(|c| c == MARK || c.is_whitespace()) {
+            self.append(&[line, gap]); // page marks alone make no heading, quote or list item
+        } else {
             self.append(&[&item, prefix, line, gap]);
         }
     }
@@ -377,35 +417,118 @@ fn visible_text(node: &NodeRef, depth: usize) -> String {
         .collect()
 }
 
-/// XHTML closes an empty element within its tag; the HTML parser would put all that follows
-/// inside it. Page-break elements are closed properly, so that what they hold is their own.
-fn close_empty_breaks(xhtml: &str) -> Cow<'_, str> {
-    if !xhtml.contains("pagebreak") {
+/// The trimmed text of a page-break element, if it is short enough to be the label of a page.
+/// The element is read no further than its first few nodes and characters.
+fn label_text(node: &NodeRef) -> Option<String> {
+    let (mut text, mut left) = (String::new(), MAX_LABEL_SCAN);
+    for inner in node.descendants_it() {
+        left = left.checked_sub(1)?;
+        let whole = inner.query_or(true, |n| match &n.data {
+            NodeData::Text { contents } => contents.chars().all(|c| {
+                let room = left > 0;
+                if room {
+                    left -= 1;
+                    text.push(c);
+                }
+                room
+            }),
+            _ => true,
+        });
+        if !whole {
+            return None;
+        }
+    }
+    let text = unmarked(text.trim()).into_owned();
+    (text.chars().count() <= MAX_LABEL_CHARS).then_some(text)
+}
+
+/// Whether the text of a page break only names its page: nothing, a number, a Roman numeral,
+/// or the number that `title` or `aria-label` give the page.
+fn is_page_label(text: &str, names: &[&str]) -> bool {
+    text.bytes().all(|b| b.is_ascii_digit())
+        || cleanup::edge_number(text).is_some()
+        || is_roman(text)
+        || names.iter().any(|name| {
+            name.split_whitespace()
+                .any(|word| word == text && word.contains(|c: char| c.is_ascii_digit()))
+        })
+}
+
+/// A Roman numeral below 4000, all in capitals or all in small letters.
+fn is_roman(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    if lower != text && text.to_ascii_uppercase() != text {
+        return false;
+    }
+    let mut rest = lower.as_str();
+    let mut take = |digit: &str| {
+        let found = rest.strip_prefix(digit);
+        rest = found.unwrap_or(rest);
+        found.is_some()
+    };
+    for _ in 0..3 {
+        take("m");
+    }
+    for [nine, four, five, one] in [
+        ["cm", "cd", "d", "c"],
+        ["xc", "xl", "l", "x"],
+        ["ix", "iv", "v", "i"],
+    ] {
+        if !take(nine) && !take(four) {
+            take(five);
+            for _ in 0..3 {
+                take(one);
+            }
+        }
+    }
+    !text.is_empty() && rest.is_empty()
+}
+
+/// XHTML closes any element within its tag. The HTML parser ignores that for all but the
+/// elements it knows to be empty, and would put all that follows inside: each such element gets
+/// a closing tag of its own, in one pass over the tags.
+fn close_empty(xhtml: &str) -> Cow<'_, str> {
+    if !xhtml.contains("/>") {
         return xhtml.into();
     }
-    let (mut out, mut done) = (String::with_capacity(xhtml.len()), 0);
-    for (at, _) in xhtml.match_indices("pagebreak") {
-        if at < done {
+    let bytes = xhtml.as_bytes();
+    let (mut out, mut done, mut i) = (String::with_capacity(xhtml.len()), 0, 0);
+    while let Some(lt) = xhtml[i..].find('<') {
+        i += lt + 1;
+        // Comments and character data hold no tags.
+        let verbatim = [("!--", "-->"), ("![CDATA[", "]]>")]
+            .into_iter()
+            .find(|(open, _)| xhtml[i..].starts_with(open));
+        if let Some((open, close)) = verbatim {
+            let Some(end) = xhtml[i + open.len()..].find(close) else {
+                break;
+            };
+            i += open.len() + end + close.len();
             continue;
         }
-        let Some(open) = xhtml[done..at].rfind('<').map(|i| done + i) else {
+        if !bytes.get(i).is_some_and(u8::is_ascii_alphabetic) {
             continue;
-        };
-        let Some(close) = xhtml[at..].find('>').map(|i| at + i) else {
+        }
+        let len = bytes[i..]
+            .iter()
+            .take_while(|b| !b.is_ascii_whitespace() && !matches!(b, b'/' | b'>'))
+            .count();
+        let name = &xhtml[i..i + len];
+        let Some(end) = tag_end(bytes, i + len) else {
             break;
         };
-        let Some(tag) = xhtml[open..close].strip_suffix('/') else {
-            continue;
-        };
-        let name = tag[1..]
-            .split(|c: char| c.is_whitespace())
-            .next()
-            .unwrap_or("");
-        if tag[..at - open].contains('>') || FLAT.contains(&name) {
-            continue;
+        i = end + 1;
+        if bytes[end - 1] == b'/' {
+            if !VOID.contains(&name) {
+                out.extend([&xhtml[done..end - 1], "></", name, ">"]);
+                done = i;
+            }
+        } else if RAW.contains(&name) {
+            let Some(close) = find_ignoring_case(bytes, i, &format!("</{name}")) else {
+                break;
+            };
+            i = close;
         }
-        out.extend([&xhtml[done..open], tag, "></", name, ">"]);
-        done = close + 1;
     }
     out.push_str(&xhtml[done..]);
     out.into()
@@ -424,7 +547,7 @@ fn to_markdown_within(html: &str, cap: u64) -> Result<(Option<String>, String)> 
 /// Like `to_markdown` for a chapter of a book, noting where pages start: at the elements whose
 /// ids are in `targets` (the page list; an empty id is the chapter itself) and at page breaks.
 pub(super) fn to_paged_markdown(xhtml: &str, targets: &HashMap<String, u32>) -> Result<Paged> {
-    let xhtml = close_empty_breaks(xhtml);
+    let xhtml = close_empty(xhtml);
     convert(&xhtml, super::notes::MAX_BYTES, Some(targets))
 }
 
@@ -664,5 +787,126 @@ mod tests {
             ""
         );
         assert_eq!(to_markdown("").1, "");
+    }
+
+    fn paged(body: &str, targets: &[(&str, u32)]) -> (String, Vec<u32>) {
+        let targets = targets
+            .iter()
+            .map(|&(id, page)| (id.to_owned(), page))
+            .collect();
+        let chapter = to_paged_markdown(&format!("<html><body>{body}</body></html>"), &targets);
+        let chapter = chapter.unwrap();
+        let pages = chapter.breaks.iter().map(|b| b.page).collect();
+        (chapter.text.replace(MARK, "|"), pages)
+    }
+
+    #[test]
+    fn a_page_break_loses_only_the_label_of_its_page() {
+        let (text, pages) = paged(
+            r#"<h2 epub:type="pagebreak" title="12">Глава 1</h2><p>Текст.</p>"#,
+            &[],
+        );
+        assert_eq!(
+            (text.as_str(), pages),
+            (
+                "|
+
+## Глава 1\n\nТекст.",
+                vec![12]
+            )
+        );
+        // Prose stays however short it is; a label goes.
+        for (inner, name) in [
+            ("Да", "3"),
+            ("mild", "3"),
+            ("Iv", "3"),
+            ("A-12", "A-13"),
+            ("A very long line of the book", "3"),
+        ] {
+            let body = format!(r#"<div role="doc-pagebreak" aria-label="{name}">{inner}</div>"#);
+            assert!(paged(&body, &[]).0.contains(inner), "{inner}");
+        }
+        for (inner, name) in [
+            ("", "3"),
+            (" 12 ", "x"),
+            ("- 12 -", "x"),
+            ("xiv", "x"),
+            ("MCMXC", "x"),
+            ("<b>A-12</b>", "page A-12"),
+        ] {
+            let body =
+                format!(r#"<p>a <span epub:type="pagebreak" title="{name}">{inner}</span> b</p>"#);
+            assert_eq!(paged(&body, &[]).0.replace('|', ""), "a b", "{inner}");
+        }
+        assert_eq!(
+            paged(r#"<span epub:type="pagebreak">[7]</span>"#, &[]).1,
+            [7]
+        );
+    }
+
+    #[test]
+    fn ids_inside_a_page_break_are_found() {
+        let (text, pages) = paged(
+            r#"<div epub:type="pagebreak"><span id="p5">5</span></div><p>Text.</p>"#,
+            &[("p5", 5)],
+        );
+        assert_eq!(pages, [5, 5]); // the break by its text, and the id the list points at
+        assert_eq!(text.replace('|', "").trim(), "Text.");
+        // Marks alone make no heading and no quote.
+        let (text, _) = paged(
+            r#"<h1><a id="p1"/></h1><blockquote><a id="p2"/></blockquote><p>x</p>"#,
+            &[("p1", 1), ("p2", 2)],
+        );
+        assert_eq!(text, "|\n\n|\n\nx");
+    }
+
+    #[test]
+    fn self_closed_elements_hold_nothing() {
+        let anchors: String = (1..=300)
+            .map(|n| format!(r#"<a id="p{n}"/><p>{n}</p>"#))
+            .collect();
+        let (text, pages) = paged(&format!("{anchors}<p>The last one.</p>"), &[("p300", 300)]);
+        assert!(text.ends_with("The last one."), "{text}");
+        assert_eq!(pages, [300]);
+        for (xhtml, html) in [
+            (r#"<a title="a > b"/>x"#, r#"<a title="a > b"></a>x"#),
+            ("<br/><img src='/'/>", "<br/><img src='/'/>"),
+            (
+                "<script src=\"x\"/><p>y</p>",
+                "<script src=\"x\"></script><p>y</p>",
+            ),
+            (
+                "<!-- <a/> --><![CDATA[<a/>]]><i/>",
+                "<!-- <a/> --><![CDATA[<a/>]]><i></i>",
+            ),
+            (
+                "<script>'<!--'</script><i/>",
+                "<script>'<!--'</script><i></i>",
+            ),
+        ] {
+            assert_eq!(close_empty(xhtml), html);
+        }
+        // Unterminated tails and text in any script never panic.
+        for xhtml in ["</>", "<é/>", "<a/><b x=\"/>", "<a/><!-- />", "/><", "<a /"] {
+            close_empty(xhtml);
+        }
+        // Web pages are read as HTML.
+        assert_eq!(to_markdown("<div hidden/>gone").1, "");
+    }
+
+    #[test]
+    fn hostile_page_breaks_are_read_at_once() {
+        let start = std::time::Instant::now();
+        let long = "x".repeat(1 << 20);
+        for body in [
+            "pagebreak ".repeat(100_000),
+            "pagebreak/>".repeat(100_000),
+            "<a pagebreak".repeat(100_000),
+            r#"<span epub:type="pagebreak" title="5"/> "#.repeat(25_000),
+            format!("{}{long}", r#"<div epub:type="pagebreak">"#.repeat(190)),
+        ] {
+            paged(&body, &[]);
+        }
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     }
 }

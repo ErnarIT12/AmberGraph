@@ -194,7 +194,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         path: 'Sources/physics.md',
         kind: 'pdf',
         text:
-          '---\nid: physics\ntitle: Physics 10\nsource_sha256: x\nimported_at: 0\nkind: pdf\n---\n' +
+          '---\nid: 00000000-0000-4000-8000-000000000045\ntitle: Physics 10\nsource_sha256: x\nimported_at: 0\nkind: pdf\n---\n' +
           '<!-- page 44 -->\n§ 12. Light\n\nLight is an electromagnetic wave. In a vacuum it travels at\n' +
           '<!-- page 45 -->\nabout three hundred thousand kilometres per second.\n\n' +
           'In water and glass it is slower.\n',

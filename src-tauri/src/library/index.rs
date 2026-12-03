@@ -176,7 +176,8 @@ impl<'a> BookText<'a> {
         let left_out = |cuts: usize| self.cuts[..cuts].last().map_or(0, |cut| cut.bytes);
         let start = self.cuts.partition_point(|cut| cut.byte <= range.start);
         let end = self.cuts.partition_point(|cut| cut.byte < range.end);
-        range.start + left_out(start)..range.end + left_out(end)
+        let from = range.start + left_out(start);
+        from..(range.end + left_out(end)).max(from)
     }
 
     /// Where the passage at UTF-16 offsets `raw` of the saved note is in `text`, in UTF-16
