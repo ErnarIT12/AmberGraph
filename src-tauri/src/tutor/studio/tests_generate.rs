@@ -338,7 +338,8 @@ async fn every_kind_generates_persists_and_reloads() {
         (
             Kind::Mindmap,
             json!({"root": {"title": "Calculus", "children": [
-                {"title": "Derivative", "children": [{"title": "Tangent", "children": []}]},
+                {"title": "Derivative", "children": [
+                    {"title": "Tangent", "children": [{"title": "Slope"}]}]},
                 {"title": "Integral", "children": []}]}}),
         ),
         (
@@ -398,7 +399,9 @@ async fn every_kind_generates_persists_and_reloads() {
             Kind::Mindmap => {
                 assert_eq!(item.title, "Calculus");
                 assert!(
-                    text.contains("- Calculus\n  - Derivative\n    - Tangent\n  - Integral\n"),
+                    text.contains(
+                        "- Calculus\n  - Derivative\n    - Tangent\n      - Slope\n  - Integral\n"
+                    ),
                     "{text}"
                 );
             }

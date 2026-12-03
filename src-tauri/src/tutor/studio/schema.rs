@@ -72,9 +72,12 @@ pub(super) fn accepts(schema: &Value, answer: &Value) -> bool {
             };
             let props = schema["properties"].as_object().unwrap();
             let required = schema["required"].as_array().unwrap();
-            required
-                .iter()
-                .all(|name| fields.contains_key(name.as_str().unwrap()))
+            // Strict mode needs every object closed and every field required.
+            schema["additionalProperties"] == false
+                && required.len() == props.len()
+                && required
+                    .iter()
+                    .all(|name| fields.contains_key(name.as_str().unwrap()))
                 && fields
                     .iter()
                     .all(|(key, value)| props.get(key).is_some_and(|s| accepts(s, value)))

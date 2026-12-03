@@ -124,9 +124,9 @@ fn math_space(tail: &str) -> Option<u8> {
     (matches!(c, b'n' | b'r' | b't') && json_escape(tail, true)).then_some(c)
 }
 
-/// Dollar escaping is judged after JSON decoding. A lone backslash before a dollar
-/// is repaired into a pair, so one or two raw slashes both give one literal slash.
-fn escapes_dollar(raw_slashes: usize) -> bool {
+/// Whether a run of backslashes applies to the next character, judged after JSON decoding.
+/// A lone one is repaired into a pair, so one or two raw slashes both give one literal slash.
+fn escapes_next(raw_slashes: usize) -> bool {
     !raw_slashes.div_ceil(2).is_multiple_of(2)
 }
 
@@ -162,7 +162,7 @@ fn has_dollar_closer(mut rest: &str) -> bool {
                 rest = after;
             }
         }
-        if escapes_dollar(slashes) {
+        if escapes_next(slashes) {
             if let Some(after) = tail.strip_prefix('$') {
                 rest = after;
             }
@@ -207,12 +207,15 @@ pub fn repair_backslashes(text: &str) -> String {
                 out.push('\\');
             }
             take = slashes;
+            // An even decoded run is a LaTeX line break such as `\\[4pt]`, not a delimiter or an escape.
+            let escapes = escapes_next(slashes);
             match tail.as_bytes().first() {
+                Some(b'(' | b'[' | b')' | b']') if !escapes => {}
                 Some(b'(') if close.is_empty() => close = ")",
                 Some(b'[') if close.is_empty() => close = "]",
                 Some(b')') if close == ")" => close = "",
                 Some(b']') if close == "]" => close = "",
-                Some(b'$') if escapes_dollar(slashes) => take += 1,
+                Some(b'$') if escapes => take += 1,
                 Some(b'"') if single => take += 1,
                 _ => {}
             }
@@ -324,6 +327,18 @@ mod tests {
             (r#"{"t":"$x \ne y\\$"}"#, "$x \ne y\\$"),
             (r#"{"t":"$x \ne y\\\\$"}"#, r"$x \ne y\\$"),
             (r#"{"t":"$x\\$ \ne y$"}"#, r"$x\$ \ne y$"),
+        ] {
+            assert_eq!(parsed(raw), expected, "{raw}");
+        }
+    }
+
+    #[test]
+    fn a_latex_line_break_neither_opens_nor_closes_a_formula() {
+        for (raw, expected) in [
+            (r#"{"t":"\\(a\\\\) \ne b\\)"}"#, r"\(a\\) \ne b\)"),
+            (r#"{"t":"\\[a \\\\] \ne b\\]"}"#, r"\[a \\] \ne b\]"),
+            (r#"{"t":"a \\\\[4pt] b\ne = 1"}"#, "a \\\\[4pt] b\ne = 1"),
+            (r#"{"t":"a \\\\(b)\ne = 1"}"#, "a \\\\(b)\ne = 1"),
         ] {
             assert_eq!(parsed(raw), expected, "{raw}");
         }
