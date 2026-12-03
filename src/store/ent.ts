@@ -389,7 +389,8 @@ export const useEntStore = create<EntState>((set, get) => {
         const { score, maximum } = results;
         patch(id, { end: { ...end, result: { score, maximum, timeUp } } });
       } catch (error) {
-        patch(id, { error: entErrorKey(error) });
+        // Too late to matter: the student has left, or finished another test.
+        if (exam(id).end?.attempt === end.attempt) patch(id, { error: entErrorKey(error) });
       }
     },
 

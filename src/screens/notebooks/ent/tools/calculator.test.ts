@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { calculatorKey, CLEARED, press, type Calculator, type CalculatorKey } from './calculator';
+import {
+  calculatorKey,
+  CLEARED,
+  press,
+  shown,
+  type Calculator,
+  type CalculatorKey,
+} from './calculator';
 
 /** One key per character, except the two whose names are longer. */
 const run = (keys: string): Calculator =>
@@ -77,6 +84,19 @@ describe('calculator', () => {
     expect(run('5×±3=').entry).toBe('-15');
     expect(run('9−±4=').entry).toBe('13');
     expect(run('5±⌫').entry).toBe('0');
+  });
+
+  it('forgets a sign that no number follows', () => {
+    for (const keys of ['±', '5×±', '−±']) expect(shown(run(keys)), keys).toBe('-0');
+    expect(shown(run('5×±±'))).toBe('5');
+    expect(shown(run('5×±⌫'))).toBe('5');
+    expect(run('5×±±3=').entry).toBe('15');
+    expect(run('5÷±=').entry).toBe('1');
+    expect(run('5×±+2=').entry).toBe('7');
+    expect(run('9+±√=').entry).toBe('12');
+    for (const keys of ['±=', '±0=', '±=±±', '±0=±±', '±0+']) {
+      expect(shown(run(keys)), keys).toBe('0');
+    }
   });
 
   it('goes on from a result as a pocket calculator does', () => {

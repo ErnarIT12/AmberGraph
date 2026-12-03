@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/cn';
-import { calculatorKey, CLEARED, press, type CalculatorKey } from './calculator';
+import { calculatorKey, CLEARED, press, shown, type CalculatorKey } from './calculator';
 import { decimalMark } from './tools';
 
 // prettier-ignore
@@ -59,7 +59,7 @@ export function CalculatorPad() {
       >
         {state.failed
           ? t('ent.tools.calc.error')
-          : state.entry.replace('.', mark).replace('-', '−')}
+          : shown(state).replace('.', mark).replace('-', '−')}
       </output>
       <div className="grid grid-cols-4 gap-1.5">
         {KEYS.map((key) => {

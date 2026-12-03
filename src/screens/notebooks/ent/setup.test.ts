@@ -106,9 +106,13 @@ describe('composing', () => {
 
   it('asks for the whole blueprint when that is no more: an empty bank, a widely short one', () => {
     expect(composeRequest(drill, preview(BLUEPRINT), ALL)).toEqual({ mode: 'full' });
-    expect(composeRequest(drill, preview({ single: 18, matching: 1 }), ALL)).toEqual({
-      mode: 'full',
-    });
+    // The second one would be 34 items, but 17 of them context blocks of five tasks.
+    for (const missing of [
+      { single: 18, matching: 1 },
+      { single: 17, context: 1 },
+    ]) {
+      expect(composeRequest(drill, preview(missing), ALL)).toEqual({ mode: 'full' });
+    }
   });
 
   it('asks for the blueprint of reading literacy, whose context blocks differ in size', () => {

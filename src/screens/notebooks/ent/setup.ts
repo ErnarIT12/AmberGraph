@@ -107,13 +107,16 @@ export function testRequest(
   };
 }
 
+/** Tasks of one item; only reading literacy has context blocks of other sizes. */
+const tasksOf = (kind: EntItemType) => (kind === 'context' ? 5 : 1);
+
 /** The bank cannot give everything that was asked for. */
 export const isShort = (preview: EntPreview) => preview.types.some((type) => type.missing > 0);
 
 /**
  * What to generate when the bank is short. A request takes its types in turn, so asking for the
  * missing ones means as many of each as the worst-off one lacks. A drill asks for that while it
- * is fewer items than the whole blueprint, else for the blueprint.
+ * is less than the whole blueprint, in items and in tasks, else for the blueprint.
  */
 export function composeRequest(
   settings: Settings,
@@ -124,11 +127,16 @@ export function composeRequest(
   const types = missing.map((type) => type.kind);
   const count = Math.max(0, ...missing.map((type) => type.missing)) * missing.length;
   if (settings.mode === 'drill') {
-    const blueprint = preview.types.reduce((sum, type) => sum + type.items + type.missing, 0);
+    const items = preview.types.reduce((sum, type) => sum + type.items + type.missing, 0);
+    const tasks = preview.types.reduce(
+      (sum, type) => sum + type.tasks + type.missing * tasksOf(type.kind),
+      0,
+    );
+    const asked = (count / missing.length) * types.reduce((sum, kind) => sum + tasksOf(kind), 0);
     // The context blocks of reading literacy have 2, 3 and 5 questions, and a practice request
     // cannot say which one it wants.
     const unsized = preview.subject === 'reading_literacy' && types.includes('context');
-    return count > 0 && count < blueprint && !unsized
+    return count > 0 && count < items && asked < tasks && !unsized
       ? { mode: 'practice', types, count }
       : { mode: 'full' };
   }

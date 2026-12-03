@@ -214,6 +214,23 @@ describe('exam store', () => {
     expect(exam()).toMatchObject({ phase: 'setup', visible: false, end: null });
   });
 
+  it('drops a result that fails to load after the end screen is gone', async () => {
+    const core = backend();
+    let fail = (): void => undefined;
+    core.hooks.ent_get_attempt = () =>
+      new Promise((_, reject) => {
+        fail = () => reject('io');
+      });
+    await store().load('nb');
+    store().show('nb');
+    await store().finish('nb');
+    const late = store().loadResult('nb');
+    store().leaveEnd('nb');
+    fail();
+    await late;
+    expect(exam()).toMatchObject({ phase: 'setup', end: null, error: null });
+  });
+
   it.each(['none', 'damaged'])('keeps nothing of a session once it reads as %s', async (state) => {
     const core = backend('topic_practice');
     await store().load('nb');
