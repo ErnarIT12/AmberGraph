@@ -12,4 +12,4 @@ Please report vulnerabilities privately with GitHub's "Report a vulnerability" b
 
 - API keys live in the OS keychain, never in files, logs or settings.
 - Notes and the index stay on your device, as plain Markdown in your vault.
-- Only the passages needed for a request are sent to the AI provider you chose. With a local model, nothing leaves the device.
+- Requests go only to the AI provider you chose. A chat sends the passages it needs, the conversation, and your goal and progress; finding concepts sends the whole source, after you confirm it. With a local model, all of this stays on the device.

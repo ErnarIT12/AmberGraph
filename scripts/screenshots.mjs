@@ -1,23 +1,23 @@
 // Regenerates the README screenshots in docs/screenshots/ (run: pnpm screenshots).
 // Needs Node 22.18+ (built-in TypeScript stripping, used to load e2e/fakeTauri.ts).
 // Starts Vite on port 1430, drives Chromium through the same fake Tauri runtime the e2e tests use,
-// and saves 1280x800 PNGs at 2x. Playwright's Chromium must already be installed.
-// Environment: SCREENSHOT_PORT, SCREENSHOT_OUT (directory) and SCREENSHOT_SCALE override the defaults;
-// SCREENSHOT_EXTRA=1 also saves the PR-only shots (notebook in three languages, narrow Settings).
+// and saves PNGs: the framed notebook (hero) in both themes and six 1280x800 screens, each in
+// EN, RU and KK. Needs Playwright's Chromium, or an installed browser named in SCREENSHOT_CHANNEL
+// ("chrome", "msedge"). SCREENSHOT_PORT and SCREENSHOT_OUT (directory) override the defaults.
 // Vite is stopped on exit, error and Ctrl+C.
 /* global console, process, setTimeout, fetch, AbortSignal, URL, localStorage */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { installFakeTauri } from '../e2e/fakeTauri.ts';
+import { CONTENT, localize } from './screenshot-content.mjs';
 
 const PORT = Number(process.env.SCREENSHOT_PORT ?? 1430);
 const APP_URL = `http://localhost:${PORT}/`;
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = process.env.SCREENSHOT_OUT ?? path.join(ROOT, 'docs', 'screenshots');
-const SCALE = Number(process.env.SCREENSHOT_SCALE ?? 2);
 const WINDOWS = process.platform === 'win32';
 const locale = (lang) =>
   JSON.parse(readFileSync(path.join(ROOT, 'src', 'locales', lang, 'common.json'), 'utf8'));
@@ -67,217 +67,183 @@ async function startVite() {
   await Promise.race([ready, exited]);
 }
 
-const NOTEBOOKS = {
-  seed: [
-    {
-      title: 'Calculus',
-      goal: 'End-term',
-      examDays: 12,
-      sources: ['calc', 'lec'],
-      preferences: ['short answers'],
-    },
-  ],
-  studio: {},
-};
-
+const LANGS = ['en', 'ru', 'kk'];
 let browser;
 
-/** Opens the app with the fake runtime, in the given language and theme. */
-async function open(lang, theme, options, viewport = { width: 1280, height: 800 }) {
+/** The notebook of the screenshots, with a finished exchange in its chat. */
+function notebook(lang) {
+  const c = CONTENT[lang];
+  return {
+    title: c.notebook,
+    goal: c.goal,
+    examDays: 120,
+    sources: ['calc', 'lec', 'word'],
+    chats: [
+      {
+        title: c.question,
+        turns: [
+          { role: 'user', text: c.question },
+          {
+            role: 'tutor',
+            text: c.answer,
+            sources: c.quotes.map((quote, i) => ({ n: i + 1, document_id: 'calc', quote })),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** Takes one shot of the app in its own browser context. */
+async function shot(name, lang, theme, options, steps, scale = 1) {
   const context = await browser.newContext({
-    viewport,
-    deviceScaleFactor: SCALE,
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: scale,
+    reducedMotion: 'reduce',
   });
-  const page = await context.newPage();
-  await page.addInitScript(
-    ([l, t]) => {
-      localStorage.setItem('amber.language', l);
-      localStorage.setItem('amber.theme', t);
-    },
-    [lang, theme],
-  );
-  await installFakeTauri(page, { seeded: true, ...options });
-  await page.goto(APP_URL);
-  await page.waitForTimeout(600);
-  const t = locale(lang);
-  // Library, Graph and Settings are icon buttons in the top bar (or the notebook header).
-  const nav = (key) =>
-    page.locator('header').getByRole('button', { name: t.nav[key], exact: true });
-  return { context, page, t, nav };
-}
-
-async function snap(page, name) {
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: path.join(OUT, `${name}.png`) });
-  console.log(`saved ${name}.png`);
-}
-
-/** Runs one shot in its own browser context. */
-async function shot(name, lang, theme, options, steps, viewport) {
-  const app = await open(lang, theme, options, viewport);
   try {
-    await steps(app);
-    await snap(app.page, name);
+    const page = await context.newPage();
+    await page.addInitScript(
+      ([l, t]) => {
+        localStorage.setItem('amber.language', l);
+        localStorage.setItem('amber.theme', t);
+        localStorage.setItem('amber.graph.settings', JSON.stringify({ memoryColour: true }));
+      },
+      [lang, theme],
+    );
+    await installFakeTauri(page, { seeded: true, formats: true, ...options });
+    await page.addInitScript(localize, CONTENT[lang]);
+    await page.goto(APP_URL);
+    await page.waitForTimeout(600);
+    await steps(page, locale(lang));
+    // No focus ring and no tooltip of the button clicked last.
+    await page.evaluate(() => globalThis.document.activeElement?.blur());
+    await page.mouse.move(640, 799);
+    await page.waitForTimeout(600);
+    const image = await page.screenshot();
+    if (name) save(`${name}-${lang}`, image);
+    return image;
   } finally {
-    await app.context.close();
+    await context.close();
   }
 }
 
-const STUDIO_OPEN = { notebooks: NOTEBOOKS };
-
-const HOME = {
-  seed: [
-    ...NOTEBOOKS.seed.map((n) => ({
-      ...n,
-      chats: [
-        {
-          title: 'What is a derivative?',
-          turns: [
-            { role: 'user', text: 'What is a derivative?' },
-            { role: 'tutor', text: 'It measures how fast a function changes.' },
-          ],
-        },
-        {
-          title: 'The chain rule',
-          turns: [
-            { role: 'user', text: 'Explain the chain rule' },
-            { role: 'tutor', text: 'Differentiate the outer function, then the inner one.' },
-          ],
-        },
-      ],
-    })),
-    { title: 'Organic chemistry', goal: 'Pass the lab exam', sources: ['calc'] },
-    { title: 'Cell biology', examDays: 30, sources: ['calc', 'lec'] },
-    { title: 'World history', sources: [] },
-  ],
-};
-
-/** Opens the Calculus notebook from the notebooks grid. */
-async function openNotebook({ page }) {
-  await page
-    .getByRole('main')
-    .getByRole('button', { name: /Calculus/ })
-    .click();
-  await page.waitForTimeout(500);
+function save(name, image) {
+  writeFileSync(path.join(OUT, `${name}.png`), image);
+  console.log(`saved ${name}.png`);
 }
 
-/** Generates one Studio kind from its tile (index among the five generators, which come first). */
-async function generate({ page, t }, tile) {
+/** Puts a screenshot on an amber backdrop with rounded corners and a shadow. */
+async function frame(name, theme, image) {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 930 },
+    deviceScaleFactor: 1.25,
+  });
+  try {
+    const page = await context.newPage();
+    const [base, glow, edge, shadow] =
+      theme === 'dark'
+        ? ['#17130a', 'rgb(234 179 8 / 0.34)', 'rgb(255 255 255 / 0.14)', 'rgb(0 0 0 / 0.6)']
+        : ['#fdf3d3', 'rgb(250 204 21 / 0.6)', 'rgb(120 53 15 / 0.14)', 'rgb(120 53 15 / 0.28)'];
+    await page.setContent(`<style>
+      html, body { margin: 0; background: transparent; }
+      main { box-sizing: border-box; height: 930px; padding: 65px 80px; border-radius: 28px;
+        background: radial-gradient(70% 90% at 12% 0%, ${glow}, transparent 70%),
+          radial-gradient(60% 80% at 100% 100%, ${glow}, transparent 70%), ${base}; }
+      img { display: block; width: 1280px; border-radius: 16px;
+        box-shadow: 0 0 0 1px ${edge}, 0 30px 70px -10px ${shadow}; }
+      </style><main><img src="data:image/png;base64,${image.toString('base64')}"></main>`);
+    await page.waitForFunction(() => globalThis.document.images[0].complete);
+    save(name, await page.screenshot({ omitBackground: true }));
+  } finally {
+    await context.close();
+  }
+}
+
+/** Opens the notebook from the notebooks grid. */
+const openNotebook = (lang) => async (page) => {
+  await page
+    .getByRole('main')
+    .getByRole('button', { name: CONTENT[lang].notebook })
+    .first()
+    .click();
+  await page.waitForTimeout(700);
+};
+
+/** Generates one Studio kind from its tile. */
+const studio = (lang, kind) => async (page, t) => {
+  await openNotebook(lang)(page);
   await page
     .getByRole('region', { name: t.notebooks.studio.title })
-    .getByRole('list')
-    .first()
-    .getByRole('button')
-    .nth(tile)
+    .getByRole('button', { name: t.notebooks.studio[kind], exact: true })
     .click();
   await page
     .getByRole('dialog')
     .getByRole('button', { name: t.notebooks.studio.sheet.generate })
     .click();
-  await page.waitForTimeout(900);
-}
-
-/** A notebook whose concepts are due: Studio's Review tile has something to start. */
-const REVIEW_OPEN = {
-  session: {},
-  notebooks: { seed: [{ title: 'Calculus', goal: 'End-term', examDays: 12, sources: ['calc'] }] },
+  await page.waitForTimeout(1200);
 };
 
 async function main() {
   mkdirSync(OUT, { recursive: true });
   await startVite();
-  browser = await chromium.launch();
+  browser = await chromium.launch({ channel: process.env.SCREENSHOT_CHANNEL });
 
-  await shot('home-light-en', 'en', 'light', { notebooks: HOME }, async () => {});
+  for (const lang of LANGS) {
+    // `session` gives the notebook concepts that are due.
+    const options = {
+      session: {},
+      notebooks: { seed: [notebook(lang)], studio: {}, modelReady: true },
+    };
 
-  if (process.env.SCREENSHOT_EXTRA) {
-    await shot('notebook-light-en', 'en', 'light', STUDIO_OPEN, openNotebook);
-    await shot('notebook-dark-ru', 'ru', 'dark', STUDIO_OPEN, openNotebook);
-    await shot('notebook-light-kk', 'kk', 'light', STUDIO_OPEN, openNotebook);
-  }
+    for (const theme of ['light', 'dark']) {
+      const open = openNotebook(lang);
+      const image = await shot(null, lang, theme, options, open, 2);
+      await frame(`hero-${theme}-${lang}`, theme, image);
+    }
 
-  await shot('graph-dark-en', 'en', 'dark', { graph: true }, ({ nav }) => nav('graph').click());
+    await shot('quiz', lang, 'light', options, async (page, t) => {
+      await studio(lang, 'quiz')(page, t);
+      await page.getByRole('radio').nth(1).click();
+      await page.getByRole('button', { name: t.notebooks.item.quiz.check, exact: true }).click();
+    });
+    await shot('mindmap', lang, 'light', options, async (page, t) => {
+      await studio(lang, 'mindmap')(page, t);
+      await page.getByRole('button', { name: t.notebooks.sources.collapse }).click();
+      await page.getByRole('button', { name: t.notebooks.studio.collapse }).click();
+    });
+    await shot('plan', lang, 'light', options, async (page, t) => {
+      await studio(lang, 'plan')(page, t);
+      const plan = page.getByRole('region', { name: CONTENT[lang].notebook }).getByRole('checkbox');
+      for (const task of [0, 1, 2]) {
+        await plan.nth(task).click();
+      }
+    });
 
-  await shot(
-    'concepts-review-light-ru',
-    'ru',
-    'light',
-    { concepts: { saved: true } },
-    async ({ page, nav, t }) => {
-      await nav('library').click();
-      await page
-        .getByRole('main')
-        .getByRole('button', { name: /Фотосинтез/ })
-        .click();
-      await page.getByRole('banner').getByRole('button', { name: t.concepts.find }).click();
-      await page.getByRole('dialog').getByRole('button', { name: t.concepts.find }).click();
-      await page.getByRole('complementary', { name: t.concepts.panel.title }).waitFor();
-      await page.waitForTimeout(800);
-    },
-  );
-
-  await shot('session-retain-dark-en', 'en', 'dark', REVIEW_OPEN, async ({ page, t }) => {
-    await page
-      .getByRole('main')
-      .getByRole('button', { name: /Calculus/ })
-      .click();
-    await page.getByRole('button', { name: /^(Review|Повторение) \(/ }).click();
-    await page.getByRole('button', { name: t.review.session.start }).click();
-    const box = page.getByRole('textbox', { name: t.review.recall.label });
-    await box.fill('The derivative is the slope of the tangent line.');
-    await box.press('Control+Enter');
-    await page.getByRole('button', { name: t.review.reveal.continue }).click();
-    await page
-      .getByRole('region', { name: t.review.title })
-      .locator('ul li button')
-      .first()
-      .click();
-    await page.getByRole('button', { name: t.review.reveal.continue }).click();
-  });
-
-  await shot(
-    'settings-ai-light-en',
-    'en',
-    'light',
-    { ai: { connected: ['anthropic', 'ollama'] } },
-    async ({ page, nav, t }) => {
-      await nav('settings').click();
-      await page.getByRole('button', { name: t.settings.sections.ai }).click();
-    },
-  );
-
-  if (process.env.SCREENSHOT_EXTRA) {
-    await shot(
-      'settings-ai-narrow-light-en',
-      'en',
-      'light',
-      { ai: { connected: ['anthropic'] } },
-      async ({ page, nav, t }) => {
-        await nav('settings').click();
-        await page.getByRole('button', { name: t.settings.sections.ai }).click();
-        await page.getByText('Ollama', { exact: true }).scrollIntoViewIfNeeded();
-      },
-      { width: 900, height: 700 },
+    await shot('graph', lang, 'dark', { graph: true }, (page, t) =>
+      page.locator('header').getByRole('button', { name: t.nav.graph, exact: true }).click(),
     );
+
+    await shot('explain', lang, 'dark', options, async (page, t) => {
+      await openNotebook(lang)(page);
+      const tile = t.notebooks.studio.review.split('{{')[0];
+      await page.getByRole('button', { name: tile }).click();
+      await page.getByRole('button', { name: t.review.session.start }).click();
+      const box = page.getByRole('textbox', { name: t.review.recall.label });
+      await box.fill(CONTENT[lang].explain);
+      await box.press('Control+Enter');
+    });
+
+    const ai = { connected: ['anthropic', 'ollama'] };
+    await shot('models', lang, 'dark', { ai }, async (page, t) => {
+      await page
+        .locator('header')
+        .getByRole('button', { name: t.nav.settings, exact: true })
+        .click();
+      await page.getByRole('button', { name: t.settings.sections.ai }).click();
+      await page.getByText('LM Studio', { exact: true }).scrollIntoViewIfNeeded();
+    });
   }
-
-  await shot('notebook-chat-light-en', 'en', 'light', STUDIO_OPEN, async (app) => {
-    await openNotebook(app);
-    const composer = app.page.getByRole('textbox', { name: app.t.notebooks.chat.placeholder });
-    await composer.fill('What is a derivative? Keep it short.');
-    await composer.press('Enter');
-    await app.page.waitForTimeout(1500);
-  });
-
-  await shot('studio-quiz-dark-ru', 'ru', 'dark', STUDIO_OPEN, async (app) => {
-    await openNotebook(app);
-    await generate(app, 0);
-  });
-
-  await shot('studio-mindmap-light-kk', 'kk', 'light', STUDIO_OPEN, async (app) => {
-    await openNotebook(app);
-    await generate(app, 2);
-  });
 }
 
 try {
