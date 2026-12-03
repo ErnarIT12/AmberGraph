@@ -93,6 +93,7 @@ pub fn run() {
             ent::commands::ent_generate,
             ent::commands::ent_cancel,
             ent::commands::ent_list_bank,
+            ent::commands::ent_subject_info,
             ent::session_commands::ent_preview_test,
             ent::session_commands::ent_start_test,
             ent::session_commands::ent_session,

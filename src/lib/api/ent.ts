@@ -122,6 +122,15 @@ export type EntRequest =
    */
   | { mode: 'practice'; types: EntItemType[]; count: number; topics?: string[] };
 
+export interface EntSubjectInfo {
+  /** The official topics in list order, titled as the generator and the preview title them. */
+  topics: EntTopicRef[];
+  /** Tasks of the full blueprint. */
+  tasks: number;
+  /** The types the blueprint has, in the order of a test. */
+  types: { kind: EntItemType; tasks: number }[];
+}
+
 export interface EntEstimate {
   items: number;
   tasks: number;
@@ -356,6 +365,9 @@ function call<T>(command: string, args: Record<string, unknown>): Promise<T | nu
   return isTauri() ? invoke<T>(command, args) : Promise.resolve(null);
 }
 
+/** The official topics of a subject, titled in `lang`, and the size of its full test. */
+export const entSubjectInfo = (subject: EntSubject, lang: EntLang, medium?: EntMedium) =>
+  call<EntSubjectInfo>('ent_subject_info', { subject, lang, medium });
 /** What `request` would give, without starting it. */
 export const entPreviewTest = (notebookId: string, request: EntTestRequest) =>
   call<EntPreview>('ent_preview_test', { notebookId, request });

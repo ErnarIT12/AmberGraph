@@ -91,7 +91,23 @@ Where Amber differs on purpose: the strip wraps instead of scrolling, is grouped
 - A task grid shows answered, flagged and unanswered tasks; the student moves freely, flags tasks and changes answers until submitting.
 - Keyboard: arrow keys stay inside an option group as usual; J and K (or Alt+arrows) move between tasks, digits pick options, F flags. Reduced motion respected.
 - Time per task is the sum of the intervals it was on screen, without pauses.
-- Reference tools open as light drawers inside the drill: a basic calculator in Mathematics, Mathematical literacy, Physics, Chemistry, Biology, Informatics and Geography; the periodic table and the solubility table in Chemistry. The trial test shows all three in every subject.
+- Reference tools open as light drawers inside a test, beside or below the task: a basic calculator in Mathematics, Mathematical literacy, Physics, Chemistry, Biology, Informatics and Geography; the periodic table and the solubility table in Chemistry. The trial test shows all three in every subject. Amber draws its own tables (`ent/tools/`); the values come from the sources named under "Reference data" below.
+
+As built (#68), in `src/screens/notebooks/ent/` with the stores `src/store/ent.ts` and `entJobs.ts`:
+- The test opens from a Studio tile in place of the chat, one session per notebook. Something that opens by itself meanwhile (a Studio item that finishes generating) waits behind it.
+- While a test is open, paused too, it takes the whole width: Sources, Studio and the Chat | Studio switch are hidden, not unmounted, so they come back as they were. The start and end screens keep them. The back button leaves a running test; opening a Studio job from the top bar does the same.
+- The start screen takes the official topics and the size of the full test from `ent_subject_info`, and what the bank can give from `ent_preview_test`. When the bank is short, composing shows the estimate first; the student can start with fewer tasks instead. The count of ready tasks leaves out unchecked ones while the second check is on.
+- Composing makes only what is missing. A practice request takes its types in turn, so a short drill asks for as many of each missing type as the worst-off one lacks, while that is less than the blueprint, in items and in tasks; else, and for missing context blocks of reading literacy (their sizes differ and a request cannot choose one), it asks for the full test.
+- A running composition shows in the top bar beside Studio jobs. The missing topics it reports are shown only for the subject, language, topic list and kind of test it ran for; the subject cannot be changed while it runs, and a change of the notebook's sources reloads the preview.
+- A drill saves each choice at once; one that fails stays on screen, marked, with a retry. Finishing first waits for the answers on their way, then retries the failed ones, before it offers to go on without them. In topic practice a choice stays on the device until "Check", for every task type.
+- Shortcuts act only while the focus is in the test or on the page body.
+- Screen time counts only while the task is visible; a gap longer than two report intervals is the computer asleep. Time warnings are given only while time is left.
+- The calculator works like a pocket one: left to right; √, x², 1/x and % apply to the number shown, and after + or − a percent is that share of the left side; ± right after an operator starts a negative number. Digits are read by their physical key, so they work on the Kazakh layout.
+- The end screen shows only the score, the maximum and the percent; the review is #69.
+
+Reference data:
+- The periodic table's masses and mass numbers, the solubility table (20 cations, 14 anions) and the activity series of metals are those of the National Testing Centre's trial exam (https://prob-ent.testcenter.kz/, the tools that open inside the test), read on 2026-12-03. Only the values are taken: the tables are Amber's own, and the masses take the decimal mark of the interface language.
+- The calculator has the keys of the exam's calculator.
 
 ## Results and review
 - Score and maximum, pass or fail against the subject's own threshold (a shorter test says that the threshold is for the full one), the pauses, points per task type and per topic, time per task.

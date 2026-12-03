@@ -1,16 +1,18 @@
 //! IPC for generating ENT items and reading the bank.
 use super::{
     bank::{self, BankItem},
+    blueprint::Subject,
     generate::{self, Progress, Report},
     jobs,
     model::Lang,
-    plan::Request,
-    prepare::{self, Estimate, Terms},
-    topics::Medium,
+    plan::{ItemType, Request},
+    prepare::{self, Estimate, Terms, TopicRef},
+    topics::{self, Medium},
 };
 use crate::ai::{self, Engine};
 use crate::library::blocking;
-use crate::tutor::Result;
+use crate::tutor::{Result, TutorError};
+use serde::Serialize;
 use std::sync::{Arc, Mutex};
 use tauri::{ipc::Channel, State};
 use uuid::Uuid;
@@ -106,4 +108,112 @@ pub fn ent_cancel(request_id: String) {
 #[tauri::command]
 pub async fn ent_list_bank(app: tauri::AppHandle, notebook_id: Uuid) -> Result<Vec<BankItem>> {
     blocking(app, move |lib| Ok(bank::list(lib, notebook_id))).await?
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct TypeTasks {
+    pub kind: ItemType,
+    pub tasks: u32,
+}
+
+/// What a test of a subject can be asked for.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct SubjectInfo {
+    /// The official topics in list order, titled as the generator and the preview title them.
+    pub topics: Vec<TopicRef>,
+    /// Tasks of the full blueprint.
+    pub tasks: u32,
+    /// The types the blueprint has, in the order of a test.
+    pub types: Vec<TypeTasks>,
+}
+
+fn subject_info(subject: Subject, lang: Lang, medium: Medium) -> Result<SubjectInfo> {
+    let list = topics::topic_list(subject, medium).ok_or(TutorError::InvalidInput)?;
+    let topics = list
+        .sections
+        .iter()
+        .flat_map(|section| &section.topics)
+        .map(|topic| TopicRef {
+            id: topic.id.clone(),
+            title: topic.title(lang.into()).unwrap_or(&topic.id).to_owned(),
+        })
+        .collect();
+    let blueprint = subject.blueprint();
+    let types = [
+        (ItemType::Single, blueprint.single),
+        (ItemType::Context, blueprint.context_blocks.iter().sum()),
+        (ItemType::Matching, blueprint.matching),
+        (ItemType::Multiple, blueprint.multiple),
+    ]
+    .into_iter()
+    .filter(|&(_, tasks)| tasks > 0)
+    .map(|(kind, tasks)| TypeTasks {
+        kind,
+        tasks: tasks.into(),
+    })
+    .collect();
+    Ok(SubjectInfo {
+        topics,
+        tasks: blueprint.tasks().into(),
+        types,
+    })
+}
+
+/// The official topics of a subject and the size of its full test. Reads nothing of the vault.
+#[tauri::command]
+pub fn ent_subject_info(
+    subject: Subject,
+    lang: Lang,
+    medium: Option<Medium>,
+) -> Result<SubjectInfo> {
+    subject_info(subject, lang, medium.unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_subject_lists_its_topics_in_order_and_the_tasks_of_its_blueprint() {
+        let info = subject_info(Subject::Chemistry, Lang::Kk, Medium::Native).unwrap();
+        assert_eq!(info.topics[0].id, "atomic_structure_and_chemical_bonding");
+        assert!(info.topics[0].title.starts_with("Атом"));
+        assert_eq!(info.tasks, 40);
+        let tasks: Vec<_> = info.types.iter().map(|t| (t.kind, t.tasks)).collect();
+        assert_eq!(
+            tasks,
+            [
+                (ItemType::Single, 25),
+                (ItemType::Context, 5),
+                (ItemType::Matching, 5),
+                (ItemType::Multiple, 5),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_subject_lists_only_the_types_it_has() {
+        let info = subject_info(Subject::ReadingLiteracy, Lang::Ru, Medium::Native).unwrap();
+        assert_eq!(info.tasks, 10);
+        assert_eq!(
+            info.types,
+            [TypeTasks {
+                kind: ItemType::Context,
+                tasks: 10
+            }]
+        );
+    }
+
+    #[test]
+    fn the_medium_picks_the_topic_list() {
+        let ids = |medium| {
+            subject_info(Subject::KazakhLanguage, Lang::Kk, medium)
+                .unwrap()
+                .topics
+                .into_iter()
+                .map(|t| t.id)
+                .collect::<Vec<_>>()
+        };
+        assert_ne!(ids(Medium::Native), ids(Medium::Second));
+    }
 }

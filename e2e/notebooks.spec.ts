@@ -417,12 +417,15 @@ test('Sources and Studio fold into slim rails and come back', async ({ page }) =
   await expect(studio.getByRole('button', { name: 'Quiz' })).toBeVisible();
 });
 
-test('Studio is a two-column tile grid: six generators and Review', async ({ page }) => {
+test('Studio is a two-column tile grid: the ENT test across it, six generators and Review', async ({
+  page,
+}) => {
   await openNotebook(page, { notebooks: { seed: [CALC] } });
   const tiles = page.getByRole('region', { name: 'Studio' }).getByRole('list').first();
-  await expect(tiles.getByRole('button')).toHaveCount(7);
+  await expect(tiles.getByRole('button')).toHaveCount(8);
   const names = await tiles.getByRole('button').allTextContents();
   expect(names).toEqual([
+    'ENT test',
     'Quiz',
     'Flashcards',
     'Mind map',
@@ -431,10 +434,12 @@ test('Studio is a two-column tile grid: six generators and Review', async ({ pag
     'Notes',
     expect.stringMatching(/^Review \(\d+\)$/),
   ]);
-  const first = (await tiles.getByRole('button').nth(0).boundingBox())!;
-  const second = (await tiles.getByRole('button').nth(1).boundingBox())!;
+  const wide = (await tiles.getByRole('button').nth(0).boundingBox())!;
+  const first = (await tiles.getByRole('button').nth(1).boundingBox())!;
+  const second = (await tiles.getByRole('button').nth(2).boundingBox())!;
   expect(second.y).toBeCloseTo(first.y, 0);
   expect(second.x).toBeGreaterThan(first.x + first.width - 1);
+  expect(wide.width).toBeGreaterThan(first.width + second.width);
 });
 
 test('the top-bar search is gone inside a notebook; Graph and Settings are in its header', async ({

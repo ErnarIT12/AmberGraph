@@ -1,0 +1,513 @@
+import type { Page } from '@playwright/test';
+
+export interface FakeEntOptions {
+  /** The question bank is empty until a test is composed. */
+  emptyBank?: boolean;
+  /** The time allowed for a timed drill, instead of 2 minutes per task. */
+  limitMs?: number;
+  /** This many `ent_answer` calls fail with `io` before they work. */
+  failAnswers?: number;
+  /** Composing stops after its first batch until `ent_cancel` arrives. */
+  hold?: boolean;
+  /** The saved session cannot be used until it is discarded. */
+  damaged?: boolean;
+  /** Milliseconds a batch takes (80 by default). */
+  delay?: number;
+}
+
+type Kind = 'single' | 'context' | 'matching' | 'multiple';
+type Args = Record<string, unknown>;
+type Answer = { kind: 'single' | 'matching' | 'multiple'; selected: unknown };
+
+interface Internals {
+  invoke: (cmd: string, args?: Args) => Promise<unknown>;
+  transformCallback: (callback: (message: unknown) => void) => number;
+}
+
+/**
+ * Stands in for the ENT core on top of `installFakeTauri`: a small bank in Russian or Kazakh,
+ * one session per notebook and its attempts, all kept in sessionStorage so a reload resumes.
+ * Keys leave it only as the real core lets them: with an answered practice task.
+ */
+export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
+  await page.addInitScript((opts: FakeEntOptions) => {
+    const w = globalThis as unknown as {
+      __TAURI_INTERNALS__: Internals;
+      __fakeCalls: Array<{ cmd: string; args: unknown }>;
+    };
+    const internals = w.__TAURI_INTERNALS__;
+    const base = internals.invoke;
+    const register = internals.transformCallback;
+    const callbacks = new Map<number, (message: unknown) => void>();
+    internals.transformCallback = (callback) => {
+      const id = register(callback);
+      callbacks.set(id, callback);
+      return id;
+    };
+
+    const TOPICS = {
+      ru: ['Числа и вычисления', 'Уравнения и неравенства', 'Производная', 'Стереометрия'],
+      kk: ['Сандар және есептеулер', 'Теңдеулер мен теңсіздіктер', 'Туынды', 'Стереометрия'],
+    };
+    const topics = (lang: 'ru' | 'kk') =>
+      TOPICS[lang].map((title, i) => ({ id: `${i + 1}`, title }));
+
+    const BLUEPRINT: Array<{ kind: Kind; tasks: number }> = [
+      { kind: 'single', tasks: 25 },
+      { kind: 'context', tasks: 5 },
+      { kind: 'matching', tasks: 5 },
+      { kind: 'multiple', tasks: 5 },
+    ];
+
+    interface BankItem {
+      id: string;
+      topic: number;
+      kind: Kind;
+      verified: boolean;
+      content: Record<string, unknown>;
+      /** By task id. */
+      keys: Record<string, Answer>;
+    }
+    const single = (selected: number): Answer => ({ kind: 'single', selected });
+    function bank(lang: 'ru' | 'kk'): BankItem[] {
+      const kk = lang === 'kk';
+      return [
+        {
+          id: 'i-single',
+          topic: 3,
+          kind: 'single',
+          verified: true,
+          content: {
+            kind: 'single',
+            stem: kk
+              ? '$f(x) = x^3 - 3x$ функциясының туындысын табыңыз.'
+              : 'Найдите производную функции $f(x) = x^3 - 3x$.',
+            options: ['$3x^2 - 3$', '$x^2 - 3$', '$3x^2$', '$3x - 3$'],
+          },
+          keys: { 'i-single': single(0) },
+        },
+        {
+          id: 'i-context',
+          topic: 1,
+          kind: 'context',
+          verified: true,
+          content: {
+            kind: 'context',
+            stimulus: kk
+              ? 'Дүкен үш күнде дәптер сатты. Мәліметтер кестеде берілген.\n\n| Күн | Саны | Бағасы, тг |\n| --- | --- | --- |\n| Дүйсенбі | 40 | 120 |\n| Сейсенбі | 55 | 120 |\n| Сәрсенбі | 25 | 150 |'
+              : 'Магазин три дня продавал тетради. Данные приведены в таблице.\n\n| День | Количество | Цена, тг |\n| --- | --- | --- |\n| Понедельник | 40 | 120 |\n| Вторник | 55 | 120 |\n| Среда | 25 | 150 |',
+            questions: [
+              {
+                id: 'q-total',
+                stem: kk ? 'Барлығы неше дәптер сатылды?' : 'Сколько тетрадей продано всего?',
+                options: ['95', '110', '120', '130'],
+              },
+              {
+                id: 'q-day',
+                stem: kk ? 'Қай күні түсім ең көп болды?' : 'В какой день выручка была наибольшей?',
+                options: kk
+                  ? ['Дүйсенбі', 'Сейсенбі', 'Сәрсенбі', 'Бірдей']
+                  : ['Понедельник', 'Вторник', 'Среда', 'Одинаково'],
+              },
+            ],
+          },
+          keys: { 'q-total': single(2), 'q-day': single(1) },
+        },
+        {
+          id: 'i-matching',
+          topic: 2,
+          kind: 'matching',
+          verified: true,
+          content: {
+            kind: 'matching',
+            stem: kk
+              ? 'Теңдеу мен оның түбірлерін сәйкестендіріңіз.'
+              : 'Установите соответствие между уравнением и его корнями.',
+            left: ['$x^2 - 4 = 0$', '$x^2 - 3x = 0$'],
+            right: ['$\\{0; 3\\}$', '$\\{-2; 2\\}$', '$\\{4\\}$', '$\\{-3; 0\\}$'],
+          },
+          keys: { 'i-matching': { kind: 'matching', selected: [1, 0] } },
+        },
+        {
+          id: 'i-multiple',
+          topic: 1,
+          kind: 'multiple',
+          verified: false,
+          content: {
+            kind: 'multiple',
+            stem: kk ? 'Жай сандарды таңдаңыз.' : 'Выберите простые числа.',
+            options: ['$21$', '$23$', '$27$', '$29$', '$33$', '$39$'],
+          },
+          keys: { 'i-multiple': { kind: 'multiple', selected: [1, 3] } },
+        },
+      ];
+    }
+    const ALL = bank('ru').map((item) => item.id);
+
+    interface Task {
+      id: string;
+      answer: Answer | null;
+      flagged: boolean;
+      elapsed_ms: number;
+    }
+    interface Session {
+      id: string;
+      subject: string;
+      mode: 'subject_drill' | 'topic_practice';
+      lang: 'ru' | 'kk';
+      started: number;
+      limit_ms: number | null;
+      deadline: number | null;
+      remaining_ms: number | null;
+      paused: boolean;
+      pauses: { count: number; total_ms: number };
+      pausedAt: number;
+      items: string[];
+      tasks: Task[];
+    }
+    interface Stored {
+      bank: string[];
+      session: Session | null;
+      attempts: Array<{ session: Session; finished: number }>;
+      damaged: boolean;
+    }
+    const read = (id: string): Stored => {
+      const kept = sessionStorage.getItem(`fake-ent:${id}`);
+      if (kept) return JSON.parse(kept) as Stored;
+      return {
+        bank: opts.emptyBank ? [] : ALL,
+        session: null,
+        attempts: [],
+        damaged: opts.damaged ?? false,
+      };
+    };
+    const write = (id: string, stored: Stored) =>
+      sessionStorage.setItem(`fake-ent:${id}`, JSON.stringify(stored));
+
+    const keyed = (lang: 'ru' | 'kk', itemId: string) =>
+      bank(lang).find((item) => item.id === itemId) as BankItem;
+
+    const blank = (answer: Answer) =>
+      Array.isArray(answer.selected)
+        ? answer.selected.every((s) => s === null)
+        : answer.selected === null;
+
+    function points(answer: Answer | null, key: Answer): number {
+      if (!answer) return 0;
+      if (key.kind === 'matching') {
+        const picked = answer.selected as Array<number | null>;
+        return (key.selected as number[]).filter((s, i) => picked[i] === s).length;
+      }
+      const same = JSON.stringify(answer.selected) === JSON.stringify(key.selected);
+      return same ? (key.kind === 'multiple' ? 2 : 1) : 0;
+    }
+
+    const cites = [
+      {
+        n: 1,
+        document_id: 'calc',
+        title: 'Calculus notes',
+        quote: 'It is the slope of the tangent line.',
+        start_utf16: 0,
+        end_utf16: 10,
+        source_sha256: 'abc',
+      },
+    ];
+
+    function view(session: Session) {
+      const items = session.items.map((itemId) => {
+        const item = keyed(session.lang, itemId);
+        return {
+          id: item.id,
+          topic: `${item.topic}`,
+          topic_title: TOPICS[session.lang][item.topic - 1],
+          verified: item.verified,
+          content: item.content,
+          tasks: Object.entries(item.keys).map(([taskId, key]) => {
+            const task = session.tasks.find((t) => t.id === taskId) as Task;
+            const closed = session.mode === 'topic_practice' && task.answer;
+            return {
+              ...task,
+              ...(closed
+                ? {
+                    reveal: {
+                      key,
+                      points: points(task.answer, key),
+                      explanation:
+                        session.lang === 'kk'
+                          ? 'Туынды жанаманың көлбеулігіне тең [1].'
+                          : 'Производная равна наклону касательной [1].',
+                      cites,
+                    },
+                  }
+                : {}),
+            };
+          }),
+        };
+      });
+      const { id, subject, mode, lang, started, tasks, paused } = session;
+      const { limit_ms, deadline, remaining_ms, pauses } = session;
+      return {
+        id,
+        subject,
+        mode,
+        lang,
+        started,
+        limit_ms,
+        deadline,
+        remaining_ms,
+        paused,
+        pauses,
+        tasks: tasks.length,
+        answered: tasks.filter((t) => t.answer).length,
+        items: paused ? [] : items,
+      };
+    }
+
+    function submit(stored: Stored) {
+      const session = stored.session as Session;
+      const expired = session.deadline !== null && Date.now() >= session.deadline;
+      const finished = expired ? (session.deadline as number) : Date.now();
+      stored.attempts.push({ session, finished });
+      stored.session = null;
+      return { state: 'finished', attempt: stored.attempts.length };
+    }
+
+    const worth = (key: Answer) => (key.kind === 'single' ? 1 : 2);
+
+    function chosen(stored: Stored, request: Args) {
+      const test = request.test as { mode: string; types?: Kind[]; count?: number };
+      const lang = request.lang as 'ru' | 'kk';
+      // With the second check on, the core takes only the items that passed it.
+      const usable = bank(lang).filter(
+        (item) => stored.bank.includes(item.id) && (request.unverified === true || item.verified),
+      );
+      return test.mode === 'subject_drill'
+        ? usable
+        : usable.filter((item) => test.types?.includes(item.kind)).slice(0, test.count);
+    }
+
+    function preview(stored: Stored, subject: string, request: Args) {
+      const test = request.test as { mode: string; types?: Kind[]; count?: number };
+      const items = chosen(stored, request);
+      const wanted =
+        test.mode === 'subject_drill'
+          ? BLUEPRINT
+          : (test.types ?? []).map((kind) => ({
+              kind,
+              tasks: Math.ceil((test.count ?? 0) / (test.types?.length ?? 1)),
+            }));
+      const types = wanted.map(({ kind, tasks }) => {
+        const of = items.filter((item) => item.kind === kind);
+        const have = of.reduce((n, item) => n + Object.keys(item.keys).length, 0);
+        return { kind, items: of.length, tasks: have, missing: Math.max(0, tasks - have) };
+      });
+      const tasks = types.reduce((n, type) => n + type.tasks, 0);
+      const lang = request.lang as 'ru' | 'kk';
+      return {
+        subject,
+        items: items.length,
+        tasks,
+        maximum: items
+          .flatMap((item) => Object.values(item.keys))
+          .reduce((n, k) => n + worth(k), 0),
+        unverified: items.filter((item) => !item.verified).length,
+        limit_ms: request.timed ? (opts.limitMs ?? tasks * 120_000) : null,
+        full: false,
+        types,
+        missing_topics: topics(lang).filter((t) => !items.some((item) => `${item.topic}` === t.id)),
+        missing_ids: [],
+      };
+    }
+
+    let failures = opts.failAnswers ?? 0;
+    const cancelled = new Set<string>();
+
+    async function generate(args: Args, stored: Stored) {
+      const channel = args.onEvent as { id: number };
+      const requestId = args.requestId as string;
+      const id = args.notebookId as string;
+      const batches = [['i-single', 'i-context'], ['i-matching'], ['i-multiple']];
+      const missing = [topics(args.lang as 'ru' | 'kk')[3]];
+      let index = 0;
+      let accepted = 0;
+      for (const [batch, ids] of batches.entries()) {
+        await new Promise((resolve) => setTimeout(resolve, opts.delay ?? 80));
+        while (opts.hold && batch > 0 && !cancelled.has(requestId)) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        if (cancelled.has(requestId)) break;
+        stored.bank = [...new Set([...stored.bank, ...ids])];
+        write(id, stored);
+        accepted += ids.length;
+        const dropped = batch === 0 ? [{ topic: '2', kind: 'single', reason: 'citation' }] : [];
+        callbacks.get(channel.id)?.({
+          message: { batch: batch + 1, batches: batches.length, accepted, dropped, missing: [] },
+          index: index++,
+        });
+      }
+      const stopped = cancelled.has(requestId);
+      return {
+        requested: 36,
+        planned: 36,
+        accepted,
+        dropped: [{ topic: '2', kind: 'single', reason: 'citation' }],
+        missing: stopped ? [] : missing,
+        cancelled: stopped,
+      };
+    }
+
+    async function ent(cmd: string, args: Args): Promise<unknown> {
+      if (cmd === 'ent_cancel') {
+        cancelled.add(args.requestId as string);
+        return null;
+      }
+      if (cmd === 'ent_subject_info') {
+        return {
+          topics: topics(args.lang as 'ru' | 'kk'),
+          tasks: 40,
+          types: BLUEPRINT,
+        };
+      }
+      const id = args.notebookId as string;
+      const list = (await base('list_notebooks')) as Array<{
+        id: string;
+        ent_subject?: string;
+        sources: string[];
+      }>;
+      const notebook = list.find((n) => n.id === id);
+      if (!notebook) throw 'not_found';
+      const stored = read(id);
+      const done = (value: unknown) => {
+        write(id, stored);
+        return value;
+      };
+      const expired = () =>
+        stored.session?.deadline != null && Date.now() >= stored.session.deadline;
+      const open = () => ({ state: 'open', session: view(stored.session as Session) });
+
+      switch (cmd) {
+        case 'ent_preview_test':
+          return preview(stored, notebook.ent_subject ?? '', args.request as Args);
+        case 'ent_start_test': {
+          if (stored.session) throw 'session_open';
+          const request = args.request as Args;
+          const test = request.test as { mode: Session['mode'] };
+          const items = chosen(stored, request);
+          if (!items.length) throw 'no_items';
+          const lang = request.lang as 'ru' | 'kk';
+          const limit = preview(stored, '', request).limit_ms;
+          stored.session = {
+            id: `session-${Date.now()}`,
+            subject: notebook.ent_subject as string,
+            mode: test.mode,
+            lang,
+            started: Date.now(),
+            limit_ms: limit,
+            deadline: limit === null ? null : Date.now() + limit,
+            remaining_ms: null,
+            paused: false,
+            pauses: { count: 0, total_ms: 0 },
+            pausedAt: 0,
+            items: items.map((item) => item.id),
+            tasks: items.flatMap((item) =>
+              Object.keys(item.keys).map((taskId) => ({
+                id: taskId,
+                answer: null,
+                flagged: false,
+                elapsed_ms: 0,
+              })),
+            ),
+          };
+          return done(open());
+        }
+        case 'ent_session':
+          if (stored.damaged) return { state: 'damaged' };
+          if (!stored.session) return { state: 'none' };
+          return expired() ? done(submit(stored)) : open();
+        case 'ent_discard':
+          stored.damaged = false;
+          stored.session = null;
+          return done(null);
+        case 'ent_get_attempt': {
+          const { session, finished } = stored.attempts[(args.attempt as number) - 1];
+          let score = 0;
+          let maximum = 0;
+          for (const itemId of session.items) {
+            for (const [taskId, key] of Object.entries(keyed(session.lang, itemId).keys)) {
+              score += points(session.tasks.find((t) => t.id === taskId)?.answer ?? null, key);
+              maximum += worth(key);
+            }
+          }
+          return {
+            attempt: {
+              started: session.started,
+              finished,
+              limit_ms: session.limit_ms,
+              pauses: session.pauses,
+            },
+            results: { score, maximum },
+          };
+        }
+        case 'ent_estimate': {
+          if (!(await base('get_default_model'))) throw 'no_model';
+          if (!notebook.sources.length) throw 'no_passages';
+          const model = (await base('get_default_model')) as { provider: string; model: string };
+          const local = model.provider === 'ollama';
+          return {
+            items: 36,
+            tasks: 40,
+            min_calls: 44,
+            max_calls: 132,
+            provider: model.provider,
+            provider_name: local ? 'Ollama' : 'Anthropic',
+            model: model.model,
+            leaves_device: !local,
+          };
+        }
+        case 'ent_generate':
+          return generate(args, stored);
+      }
+
+      // The rest act on the open session; past its deadline they only end it.
+      const session = stored.session;
+      if (!session) throw 'not_found';
+      if (cmd === 'ent_record_time') {
+        const task = session.tasks.find((t) => t.id === args.taskId);
+        if (task) task.elapsed_ms += args.elapsedMs as number;
+      }
+      if (expired() || cmd === 'ent_submit') return done(submit(stored));
+      const task = session.tasks.find((t) => t.id === args.taskId) as Task;
+      if (cmd === 'ent_answer') {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        if (failures > 0) {
+          failures -= 1;
+          throw 'io';
+        }
+        const answer = args.answer as Answer;
+        task.answer = blank(answer) ? null : answer;
+      }
+      if (cmd === 'ent_flag') task.flagged = args.flagged as boolean;
+      if (cmd === 'ent_pause' && !session.paused && session.deadline !== null) {
+        session.paused = true;
+        session.pausedAt = Date.now();
+        session.remaining_ms = session.deadline - Date.now();
+        session.deadline = null;
+      }
+      if (cmd === 'ent_resume' && session.paused) {
+        session.paused = false;
+        session.deadline = Date.now() + (session.remaining_ms as number);
+        session.remaining_ms = null;
+        session.pauses.count += 1;
+        session.pauses.total_ms += Date.now() - session.pausedAt;
+      }
+      return done(open());
+    }
+
+    internals.invoke = (cmd, args = {}) => {
+      if (!cmd.startsWith('ent_')) return base(cmd, args);
+      w.__fakeCalls.push({ cmd, args });
+      return ent(cmd, args);
+    };
+  }, options);
+}
