@@ -102,13 +102,11 @@ Amber is an independent project. It is not affiliated with the National Testing 
 
 ```mermaid
 flowchart LR
-  files["Textbooks, notes,<br/>web pages"] --> vault["Markdown files<br/>on your disk"]
-  vault --> words["Search by words<br/>SQLite FTS5"]
-  vault --> meaning["Search by meaning<br/>multilingual e5, on device"]
+  files["Your textbooks, notes and<br/>web pages as Markdown"] --> words["Search by words<br/>SQLite FTS5"]
+  files --> meaning["Search by meaning<br/>e5, on your device"]
   words --> best["Best passages"]
   meaning --> best
-  best --> model["Your model<br/>cloud or local"]
-  model --> answer["Answer with<br/>citations"]
+  best --> answer["Your model answers<br/>and cites them"]
   answer --> review["Concepts and<br/>FSRS reviews"]
   classDef amber fill:#FACC15,stroke:#B45309,color:#18181B
   class best,answer amber
@@ -118,10 +116,10 @@ flowchart LR
 
 | Step | What happens |
 |---|---|
-| **1. Recall** | You try first. "I don't know" costs nothing. |
-| **2. Explain** | You explain it in your own words. The model checks it against your source and hints step by step. |
-| **3. Connect** | You link the concept to its neighbours in the graph. |
-| **4. Retain** | FSRS picks the next review. New topics open once their basics are solid. |
+| **1.&nbsp;Recall** | You try first. "I don't know" costs nothing. |
+| **2.&nbsp;Explain** | You explain it in your own words. The model checks it against your source and hints step by step. |
+| **3.&nbsp;Connect** | You link the concept to its neighbours in the graph. |
+| **4.&nbsp;Retain** | FSRS picks the next review. New topics open once their basics are solid. |
 
 ### Search, measured
 
