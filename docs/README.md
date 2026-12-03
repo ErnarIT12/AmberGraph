@@ -12,6 +12,6 @@
 | [architecture/ent-tests.md](architecture/ent-tests.md) | ENT practice tests: format, item model, generation, exam runner (design, Phase 4). |
 | [architecture/review-journal.md](architecture/review-journal.md) | How review history is stored on disk. |
 | [release.md](release.md) | Cutting a release, unsigned-build warnings, signing later. |
-| [screenshots/](screenshots/) | UI screenshots (themes x languages) used in the README and PRs. Regenerate with `pnpm screenshots` (needs Node 22.18+, built-in TypeScript stripping). |
+| [screenshots/](screenshots/) | README screenshots in EN, RU and KZ. Regenerate with `pnpm screenshots` (needs Node 22.18+, built-in TypeScript stripping; set `SCREENSHOT_CHANNEL=chrome` or `msedge` to use an installed browser). |
 
 Rules for agents and contributors live in [../AGENTS.md](../AGENTS.md).
