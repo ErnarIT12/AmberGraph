@@ -117,26 +117,54 @@ fn json_escape(tail: &str, in_math: bool) -> bool {
     }
 }
 
-/// Check for the other dollar in this JSON string. A lone price must not turn later
-/// newline escapes into LaTeX. Both single and already-doubled escaped dollars are literal.
-fn has_dollar_closer(after: &str) -> bool {
-    let mut rest = after;
-    while let Some(at) = rest.find(['\\', '$', '"']) {
-        let tail = &rest[at..];
-        match tail.as_bytes()[0] {
-            b'"' => return false,
-            b'$' => {
-                let body = &after[..after.len() - tail.len()];
-                return !body.is_empty()
-                    && !body.ends_with(|c: char| c.is_whitespace() || c == '\\')
-                    && !tail[1..].starts_with(|c: char| c.is_ascii_digit());
-            }
-            _ => {
-                let doubled = tail.starts_with(r"\\");
-                rest = &tail[if doubled { 2 } else { 1 }..];
-                if rest.starts_with('$') || (!doubled && rest.starts_with('"')) {
-                    rest = &rest[1..];
+/// A control escape at a possible formula boundary. A whole TeX command such as
+/// \ne, \rho or \theta remains part of the formula being tested.
+fn math_space(tail: &str) -> Option<u8> {
+    let c = *tail.as_bytes().first()?;
+    (matches!(c, b'n' | b'r' | b't') && json_escape(tail, true)).then_some(c)
+}
+
+/// Dollar escaping is judged after JSON decoding. A lone backslash before a dollar
+/// is repaired into a pair, so one or two raw slashes both give one literal slash.
+fn escapes_dollar(raw_slashes: usize) -> bool {
+    !raw_slashes.div_ceil(2).is_multiple_of(2)
+}
+
+fn has_dollar_closer(mut rest: &str) -> bool {
+    let mut after_space = true;
+    while let Some(at) = rest.find(['\\', '$', '"', '\r', '\n']) {
+        if at > 0 {
+            after_space = rest[..at].ends_with(char::is_whitespace);
+        }
+        rest = &rest[at..];
+        if let Some(after) = rest.strip_prefix('$') {
+            return !after_space && !after.starts_with(|c: char| c.is_ascii_digit());
+        }
+        if !rest.starts_with('\\') {
+            return false; // end of the string or line
+        }
+
+        let tail = rest.trim_start_matches('\\');
+        let slashes = rest.len() - tail.len();
+        rest = tail;
+        after_space = false;
+        if !slashes.is_multiple_of(2) {
+            match math_space(tail) {
+                Some(b'n' | b'r') => return false,
+                Some(b't') => {
+                    after_space = true;
+                    rest = &tail[1..];
+                    continue;
                 }
+                _ => {}
+            }
+            if let Some(after) = tail.strip_prefix('"') {
+                rest = after;
+            }
+        }
+        if escapes_dollar(slashes) {
+            if let Some(after) = tail.strip_prefix('$') {
+                rest = after;
             }
         }
     }
@@ -154,34 +182,38 @@ pub fn repair_backslashes(text: &str) -> String {
         if rest.starts_with('"') {
             close = "";
         } else if let Some(after) = rest.strip_prefix('$') {
-            let delim = if after.starts_with('$') { "$$" } else { "$" };
+            let delim = if close != "$" && after.starts_with('$') {
+                "$$"
+            } else {
+                "$"
+            };
             if close == delim {
                 close = "";
             } else if close.is_empty()
                 && (delim == "$$"
                     || (!text[..text.len() - rest.len()].ends_with(|c: char| c.is_ascii_digit())
                         && !after.starts_with(char::is_whitespace)
+                        && after.strip_prefix('\\').and_then(math_space).is_none()
                         && has_dollar_closer(after)))
             {
                 close = delim;
             }
             take = delim.len();
         } else {
-            let doubled = rest.starts_with(r"\\");
-            let slash = if doubled { 2 } else { 1 };
-            let tail = &rest[slash..];
-            if !doubled && !json_escape(tail, !close.is_empty()) {
+            let tail = rest.trim_start_matches('\\');
+            let slashes = rest.len() - tail.len();
+            let single = !slashes.is_multiple_of(2);
+            if single && !json_escape(tail, !close.is_empty()) {
                 out.push('\\');
             }
-            take = slash;
+            take = slashes;
             match tail.as_bytes().first() {
                 Some(b'(') if close.is_empty() => close = ")",
                 Some(b'[') if close.is_empty() => close = "]",
                 Some(b')') if close == ")" => close = "",
                 Some(b']') if close == "]" => close = "",
-                // An escaped dollar is literal, and an escaped JSON quote stays in the string.
-                Some(b'$') => take += 1,
-                Some(b'"') if !doubled => take += 1,
+                Some(b'$') if escapes_dollar(slashes) => take += 1,
+                Some(b'"') if single => take += 1,
                 _ => {}
             }
         }
@@ -250,6 +282,59 @@ mod tests {
             "Cost $5.\ne = mc^2; then $x \\ne y$."
         );
         assert_eq!(parsed(r#"{"t":"\u03b2"}"#), "β");
+    }
+
+    #[test]
+    fn prices_do_not_borrow_a_dollar_from_a_later_formula() {
+        for (raw, expected) in [
+            (
+                r#"{"t":"Cost $5. Then $x \ne y$"}"#,
+                r"Cost $5. Then $x \ne y$",
+            ),
+            (r#"{"t":"Cost $5.\n$x \ne y$"}"#, "Cost $5.\n$x \\ne y$"),
+            (
+                r#"{"t":"Цена $5. Затем $x \ne y$"}"#,
+                r"Цена $5. Затем $x \ne y$",
+            ),
+            (r#"{"t":"Цена $5.\r\n$x \ne y$"}"#, "Цена $5.\r\n$x \\ne y$"),
+            (
+                r#"{"t":"Цена $5.\rсм. $x \ne y$"}"#,
+                "Цена $5.\rсм. $x \\ne y$",
+            ),
+            (r#"{"t":"Cost $5.\t$x \ne y$"}"#, "Cost $5.\t$x \\ne y$"),
+            (r#"{"t":"$x=5$$\ne=1"}"#, "$x=5$$\ne=1"),
+            (r#"{"t":"$\tthen \ne$"}"#, "$\tthen \ne$"),
+            (r#"{"t":"$\nthen \ne$"}"#, "$\nthen \ne$"),
+            (r#"{"t":"$\rthen \ne$"}"#, "$\rthen \ne$"),
+            (r#"{"t":"$x \ne y\t$"}"#, "$x \ne y\t$"),
+            (r#"{"t":"$x \ne y\r$"}"#, "$x \ne y\r$"),
+            (r#"{"t":"$\theta \ne \rho$"}"#, r"$\theta \ne \rho$"),
+        ] {
+            assert_eq!(parsed(raw), expected, "{raw}");
+        }
+    }
+
+    #[test]
+    fn dollars_follow_decoded_backslash_parity_at_either_end() {
+        for (raw, expected) in [
+            (r#"{"t":"C:\$x \ne y$"}"#, "C:\\$x \ne y$"),
+            (r#"{"t":"C:\\$x \ne y$"}"#, "C:\\$x \ne y$"),
+            (r#"{"t":"C:\\\$x \ne y$"}"#, r"C:\\$x \ne y$"),
+            (r#"{"t":"C:\\\\$x \ne y$"}"#, r"C:\\$x \ne y$"),
+            (r#"{"t":"$x \ne y\\$"}"#, "$x \ne y\\$"),
+            (r#"{"t":"$x \ne y\\\\$"}"#, r"$x \ne y\\$"),
+            (r#"{"t":"$x\\$ \ne y$"}"#, r"$x\$ \ne y$"),
+        ] {
+            assert_eq!(parsed(raw), expected, "{raw}");
+        }
+    }
+
+    #[test]
+    fn an_unfinished_formula_cannot_change_the_next_json_string() {
+        for opener in ["$", "$$"] {
+            let raw = format!(r#"{{"formula":"{opener}x","t":"Line\ne = 1"}}"#);
+            assert_eq!(parsed(&raw), "Line\ne = 1");
+        }
     }
 
     #[test]

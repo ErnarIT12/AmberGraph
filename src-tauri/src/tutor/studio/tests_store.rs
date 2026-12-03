@@ -116,6 +116,27 @@ fn deleting_a_notebook_with_studio_items_requires_force() {
 }
 
 #[test]
+fn deleting_a_notebook_without_force_cleans_up_an_empty_studio_folder() {
+    let (tmp, nb) = setup();
+    let dir = tmp.path().join("Notebooks/Math");
+    fs::create_dir(dir.join("studio")).unwrap();
+    notebook::delete(tmp.path(), nb, false).unwrap();
+    assert!(!dir.exists());
+}
+
+#[test]
+fn deleting_a_notebook_without_force_preserves_foreign_studio_files() {
+    let (tmp, nb) = setup();
+    let dir = tmp.path().join("Notebooks/Math/studio");
+    fs::create_dir(&dir).unwrap();
+    let foreign = dir.join("handwritten.txt");
+    fs::write(&foreign, "my notes").unwrap();
+    notebook::delete(tmp.path(), nb, false).unwrap();
+    assert!(notebook::load_all(tmp.path()).unwrap().is_empty());
+    assert_eq!(fs::read_to_string(foreign).unwrap(), "my notes");
+}
+
+#[test]
 fn items_are_listed_newest_first_and_deleted() {
     let (tmp, nb) = setup();
     let old = create(

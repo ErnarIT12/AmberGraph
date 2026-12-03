@@ -91,19 +91,11 @@ export function parseInline(text: string): Inline[] {
   return out;
 }
 
-/** Index of the `$` that closes a formula opened at `open`, for the table row splitter; or -1. */
-function dollarCloser(text: string, open: number): number {
-  for (let j = open + 2; j < text.length; j += 1) {
-    if (text[j] !== '$' || /[\s\\]/.test(text[j - 1] ?? '') || /\d/.test(text[j + 1] ?? ''))
-      continue;
-    return j;
-  }
-  return -1;
-}
-
 /** Splits a table row on `|`, ignoring `\|`, code spans and `$…$` formulas, and the outer pipes. */
 function splitRow(line: string): string[] {
   const text = line.trim();
+  const dollarCloser = nextCloser(/(?<![\s\\])\$(?!\d)/gu);
+  const codeCloser = nextCloser(/`/gu);
   const cells: string[] = [];
   let cell = '';
   for (let i = 0; i < text.length; i += 1) {
@@ -119,8 +111,8 @@ function splitRow(line: string): string[] {
       (ch === '`' && next !== '`' && next !== '') ||
       (ch === '$' && !/[\s$]/.test(next || ' ') && !/\d/.test(text[i - 1] ?? ''))
     ) {
-      const close = ch === '`' ? text.indexOf(ch, i + 1) : dollarCloser(text, i);
-      const end = close === -1 ? i : close;
+      const close = ch === '`' ? codeCloser(text, i + 1) : dollarCloser(text, i + 2);
+      const end = close < text.length ? close : i;
       cell += text.slice(i, end + 1);
       i = end;
     } else if (ch === '|') {
@@ -211,7 +203,19 @@ function readMathBlock(
 }
 
 const FENCE = /^\s{0,3}(```|~~~)\s*([^\s`]*)/;
-const HEADING = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/;
+const HEADING_PREFIX = /^\s{0,3}#{1,6}\s+/;
+
+function headingText(line: string): string | null {
+  const prefix = HEADING_PREFIX.exec(line);
+  if (!prefix) return null;
+  const body = line.slice(prefix[0].length).trimEnd();
+  let end = body.length;
+  while (end > 0 && body[end - 1] === '#') end -= 1;
+  const text = body.slice(0, end).trimEnd();
+  // A heading's text occupies one line, including for Unicode line separators.
+  return /[\u2028\u2029]/u.test(text) ? null : text;
+}
+
 const BULLET = /^\s*[-*+]\s+(.*)$/;
 const NUMBERED = /^\s*\d{1,3}[.)]\s+(.*)$/;
 const QUOTE = /^\s{0,3}>\s?(.*)$/;
@@ -257,13 +261,13 @@ export function parseMarkdown(source: string): Block[] {
       i = table.end;
       continue;
     }
-    const heading = HEADING.exec(line);
+    const heading = headingText(line);
     const bullet = BULLET.exec(line);
     const numbered = NUMBERED.exec(line);
     const quote = QUOTE.exec(line);
-    if (heading) {
+    if (heading !== null) {
       flush();
-      blocks.push({ type: 'heading', children: parseInline(heading[1] ?? '') });
+      blocks.push({ type: 'heading', children: parseInline(heading) });
     } else if (bullet || numbered) {
       flush();
       const ordered = !bullet;

@@ -355,6 +355,13 @@ async fn every_kind_generates_persists_and_reloads() {
         ),
     ];
     for (kind, answer) in answers {
+        let crate::ai::ResponseFormat::JsonSchema { schema } = super::schema::format(kind) else {
+            panic!("expected a schema for {kind:?}");
+        };
+        assert!(
+            super::schema::accepts(&schema, &answer),
+            "{kind:?}: {answer}"
+        );
         let reply = answer_json(&answer);
         let w = world(move |_| reply.clone(), true).await;
         let topic = (kind == Kind::Theory).then_some("derivative");
@@ -507,6 +514,36 @@ async fn a_plan_spans_from_today_to_the_exam_date_or_fourteen_days() {
             "{context}"
         );
     }
+}
+
+#[tokio::test]
+async fn studio_saves_after_the_provider_rejects_the_schema() {
+    let w = world(
+        |request| {
+            let body: Value = serde_json::from_str(&request.body).unwrap();
+            match body["response_format"]["type"].as_str() {
+                Some("json_schema") => Reply::Json(400, "{}".into()),
+                Some("json_object") => answer_json(&quiz_answer()),
+                format => panic!("unexpected response format {format:?}"),
+            }
+        },
+        true,
+    )
+    .await;
+    let item = w.generate(w.calc, Kind::Quiz, None, None).await.unwrap();
+    let formats: Vec<Value> = w
+        .server
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|request| {
+            let body: Value = serde_json::from_str(&request.body).unwrap();
+            body["response_format"]["type"].clone()
+        })
+        .collect();
+    assert_eq!(formats, [json!("json_schema"), json!("json_object")]);
+    assert_eq!(store::load(&w.vault, w.calc, &item.id).unwrap(), item);
 }
 
 #[tokio::test]

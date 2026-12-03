@@ -48,3 +48,37 @@ pub(super) fn format(kind: Kind) -> ResponseFormat {
     };
     ResponseFormat::JsonSchema { schema }
 }
+
+/// Checks the subset of JSON Schema that Studio sends against the generation test fixtures.
+#[cfg(test)]
+pub(super) fn accepts(schema: &Value, answer: &Value) -> bool {
+    if let Some(variants) = schema["anyOf"].as_array() {
+        return variants.iter().any(|s| accepts(s, answer));
+    }
+    match schema["type"].as_str() {
+        Some("string") => {
+            answer.is_string()
+                && schema["enum"]
+                    .as_array()
+                    .is_none_or(|values| values.contains(answer))
+        }
+        Some("integer") => answer.is_i64() || answer.is_u64(),
+        Some("array") => answer
+            .as_array()
+            .is_some_and(|items| items.iter().all(|item| accepts(&schema["items"], item))),
+        Some("object") => {
+            let Some(fields) = answer.as_object() else {
+                return false;
+            };
+            let props = schema["properties"].as_object().unwrap();
+            let required = schema["required"].as_array().unwrap();
+            required
+                .iter()
+                .all(|name| fields.contains_key(name.as_str().unwrap()))
+                && fields
+                    .iter()
+                    .all(|(key, value)| props.get(key).is_some_and(|s| accepts(s, value)))
+        }
+        _ => false,
+    }
+}
