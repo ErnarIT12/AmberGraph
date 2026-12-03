@@ -64,7 +64,8 @@ fn has_kazakh_letters(word: &str) -> bool {
 
 /// The index terms of one folded word, the same for notes and queries. A Cyrillic word
 /// without a Kazakh letter may be Russian or Kazakh, so it gets both readings; the prefixes keep
-/// the Russian stems (r), Kazakh forms (k) and everything else (x) apart.
+/// the Russian stems (r), Kazakh forms (k) and everything else (x) apart. A stem spelt like a
+/// common word is left out: it would match every note with that word (приём → при, қайда → қай).
 fn readings(word: &str, russian: &Stemmer) -> Vec<String> {
     let kazakh = has_kazakh_letters(word);
     if !kazakh && !word.chars().all(|c| matches!(c, 'а'..='я')) {
@@ -73,17 +74,22 @@ fn readings(word: &str, russian: &Stemmer) -> Vec<String> {
     let mut terms = Vec::new();
     if !kazakh {
         let stem = russian.stem(word);
-        // Snowball takes a final -ем for an ending, so «объем» (объём) would miss «объёма».
-        if word.ends_with("ем") && stem != word {
+        let common = stem != word && STOP_WORDS.contains(&stem.as_ref());
+        // The word is also kept whole when its stem is left out, and when it ends in -ем, which
+        // Snowball takes for an ending: «объем» (объём) would miss «объёма».
+        if common || (word.ends_with("ем") && stem != word) {
             terms.push(format!("r{word}"));
         }
-        terms.push(format!("r{stem}"));
+        if !common {
+            terms.push(format!("r{stem}"));
+        }
     }
     // The whole word too: a bare name can look suffixed (Қазақстан ends in -тан).
     terms.push(format!("k{word}"));
     terms.extend(
         kazakh::stems(word)
             .into_iter()
+            .filter(|form| !STOP_WORDS.contains(&form.as_str()))
             .map(|form| format!("k{form}")),
     );
     terms
@@ -225,11 +231,15 @@ pub(super) fn find_in(
     }
     let stemmer = russian();
     let lower = fold(query);
-    // «ЮНЕСКО-ның», «КСР-і», «100-ге»: an ending written apart is not a word to search for.
+    // «ЮНЕСКО-ның», «КСР-і», «100-ге»: an ending hyphened to a word is not searched for. One
+    // written by itself («-лар жалғауы») is what the question is about.
     let typed: Vec<&str> = words(&lower)
         .filter(|word| {
             let before = &lower[..word.as_ptr() as usize - lower.as_ptr() as usize];
-            !(before.ends_with('-') && kazakh::is_ending(word))
+            let hyphened = before
+                .strip_suffix('-')
+                .is_some_and(|stem| stem.ends_with(char::is_alphanumeric));
+            !(hyphened && kazakh::is_ending(word))
         })
         .collect();
     let mut searched: Vec<&str> = typed
@@ -249,8 +259,10 @@ pub(super) fn find_in(
         .map(|word| {
             // A long word also matches as a prefix of the whole word: whatever is typed in
             // library search, and in retrieval Kazakh words, whose endings are not all known
-            // (a Russian one on a Kazakh name: Жәнібек, Жәнібека). Short prefixes are noise.
+            // (a Russian one on a Kazakh name: Жәнібек, Жәнібека). Short prefixes are noise,
+            // and a longer number is another number.
             let prefix = word.chars().count() >= 5
+                && word.contains(char::is_alphabetic)
                 && (matches!(mode, Words::All) || has_kazakh_letters(word));
             let terms: Vec<_> = readings(word, &stemmer)
                 .into_iter()
@@ -440,6 +452,29 @@ mod tests {
     }
 
     #[test]
+    fn a_stem_spelt_like_a_common_word_is_dropped() {
+        for (note, query) in [
+            ("при", "приём"),
+            ("на", "наём"),
+            ("за", "заём"),
+            ("по", "поём"),
+            ("қай", "қайда"),
+            ("мен", "менде"),
+        ] {
+            let (_temp, lib, _) = indexed_vault(&[("note.md", note)]);
+            let db = lib.connection(&lib.vault().unwrap()).unwrap();
+            for mode in [Words::All, Words::Any] {
+                assert!(titles(&db, query, mode).is_empty(), "{query} -> {note}");
+            }
+        }
+        let (_temp, lib, _) = indexed_vault(&[("of.md", "приёма"), ("plain.md", "прием")]);
+        let db = lib.connection(&lib.vault().unwrap()).unwrap();
+        for mode in [Words::All, Words::Any] {
+            assert_eq!(titles(&db, "приём", mode), ["of", "plain"]);
+        }
+    }
+
+    #[test]
     fn library_search_completes_a_long_typed_word_in_any_script() {
         let (_temp, lib, _) = indexed_vault(&[
             ("latin.md", "Photosynthesis"),
@@ -459,6 +494,15 @@ mod tests {
     }
 
     #[test]
+    fn a_number_is_not_completed() {
+        let (_temp, lib, _) = indexed_vault(&[("number.md", "100000")]);
+        let db = lib.connection(&lib.vault().unwrap()).unwrap();
+        for mode in [Words::All, Words::Any] {
+            assert!(titles(&db, "10000", mode).is_empty());
+        }
+    }
+
+    #[test]
     fn an_ending_after_a_hyphen_is_not_searched_for() {
         let (_temp, lib, _) = indexed_vault(&[("unesco.md", "ЮНЕСКО-ның тізімі.")]);
         let db = lib.connection(&lib.vault().unwrap()).unwrap();
@@ -467,6 +511,32 @@ mod tests {
         }
         // Only after a hyphen: on its own it is a word like any other.
         assert!(titles(&db, "ЮНЕСКО ға", Words::All).is_empty());
+    }
+
+    #[test]
+    fn an_ending_asked_about_by_itself_is_searched_for() {
+        let (_temp, lib, _) = indexed_vault(&[
+            ("suffix.md", "Көптік жалғауы: -лар."),
+            ("other.md", "Көптік."),
+        ]);
+        let db = lib.connection(&lib.vault().unwrap()).unwrap();
+        for mode in [Words::All, Words::Any] {
+            assert_eq!(titles(&db, "-лар", mode), ["suffix"]);
+        }
+        assert_eq!(titles(&db, "көптік -лар", Words::All), ["suffix"]);
+    }
+
+    #[test]
+    fn a_library_search_takes_32_words_at_most() {
+        let (_temp, lib, _) = indexed_vault(&[("law.md", "Закон.")]);
+        let db = lib.connection(&lib.vault().unwrap()).unwrap();
+        let words: Vec<_> = (1..=32).map(|n| format!("w{n}")).collect();
+        let query = format!("закон {}", words.join(" "));
+        assert!(matches!(
+            find_in(&db, &query, 10, None, Words::All),
+            Err(Error::InvalidQuery)
+        ));
+        assert_eq!(titles(&db, &query, Words::Any), ["law"]);
     }
 
     #[test]

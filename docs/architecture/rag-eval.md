@@ -55,7 +55,7 @@ AMBER_E5_DIR=/path/to/multilingual-e5-small cargo test --release rag_eval::e5 --
 
 ## Keyword search in mixed notes (issue #37)
 
-**How a word is read.** The language is decided per word, and notes and queries are read the same way. A Cyrillic word with a Kazakh letter (`ә ғ қ ң ө ұ ү һ і`) is Kazakh. A Cyrillic word without one can be either, so it gets both readings: its Russian Snowball stem and its Kazakh forms, kept apart by a prefix so that a Russian stem never matches a Kazakh one. ё is folded into е before anything else, since books print both; because Snowball takes a final «-ем» for an ending, such a word is also kept whole, so «объем» still finds «объёма». In «Қазақстан … законов» the query «законы» meets «законов» through the Russian reading, and «жайлау» meets «жайлауда» through the Kazakh one. Numbers, formulas and Latin words stay literal.
+**How a word is read.** The language is decided per word, and notes and queries are read the same way. A Cyrillic word with a Kazakh letter (`ә ғ қ ң ө ұ ү һ і`) is Kazakh. A Cyrillic word without one can be either, so it gets both readings: its Russian Snowball stem and its Kazakh forms, kept apart by a prefix so that a Russian stem never matches a Kazakh one. ё is folded into е before anything else, since books print both; because Snowball takes a final «-ем» for an ending, such a word is also kept whole, so «объем» still finds «объёма». A stem spelt like a common word is left out, since it would match every note with that word («приём» would give «при», «қайда» «қай»); a Russian word that loses its stem this way is kept whole. In «Қазақстан … законов» the query «законы» meets «законов» through the Russian reading, and «жайлау» meets «жайлауда» through the Kazakh one. Numbers, formulas and Latin words stay literal.
 
 **Kazakh forms.** `library/kazakh.rs` removes at most one ending per layer, from the end of the word inwards (case, possessive, plural, derivation), longest first, and keeps at least three letters. An ending is removed only after a sound it can follow:
 
@@ -67,7 +67,7 @@ That also keeps most Russian words whole («карты» gives «карт», not
 
 **Limits.** It is a light stemmer without a lexicon. Two-letter roots («ел», «су») are never reached from their forms. «алтын» and «алты», «барлық» and «бар», «бірлік» and «бір» share a form; «қаладағылар» and «осьтің» do not reach «қала» and «ось». A word with several readings has several index terms, and BM25 is not evened out for that.
 
-**Prefixes, stop words and hyphens.** A word of five letters or more also matches as a prefix of a whole word: in library search (every word must match) any word, so «photo» finds «photosynthesis»; in retrieval (any word may match) only words with a Kazakh letter, which covers endings the stemmer does not know, such as a Russian one on a Kazakh name («Жәнібек», «Жәнібека»). The reverse, a query with the Russian ending, does not match. In a query, a Kazakh ending written after a hyphen is dropped («ЮНЕСКО-ның», «КСР-і», «100-ге»). Common Russian and Kazakh words are left out of queries too; a library search made only of them still searches for them, which is why they stay in the index.
+**Prefixes, stop words and hyphens.** A word of five letters or more also matches as a prefix of a whole word: in library search (every word must match) any word, so «photo» finds «photosynthesis»; in retrieval (any word may match) only words with a Kazakh letter, which covers endings the stemmer does not know, such as a Russian one on a Kazakh name («Жәнібек», «Жәнібека»). The reverse, a query with the Russian ending, does not match. A number is never completed. In a query, a Kazakh ending hyphened to a word or number is dropped («ЮНЕСКО-ның», «КСР-і», «100-ге»); written by itself, as in «-лар жалғауы», it is searched for. Common Russian and Kazakh words are left out of queries too; a library search made only of them still searches for them, which is why they stay in the index.
 
 **Index.** The schema version is 3. Opening an older index rebuilds it from the vault and keeps the vectors of unchanged chunks (`v2_cache_rebuilds_mixed_terms_and_carries_matching_vectors`, `v1_cache_without_vectors_rebuilds`). The copy takes 0.2 s for a book of 3,000 chunks (32 s when SQLite walked the document's chunks for every vector). A busy or locked database or a full disk fails the rebuild, so the previous index and its vectors are there for the next try.
 
@@ -77,8 +77,8 @@ Release build, e5 revision `614241f6`, Windows 11 on x86-64, 2026-12-03. "Before
 
 | Set | Mode | Before | After |
 |---|---|---|---|
-| main, 50 answerable | FTS | .580 / .780 / .800 / .669 | **.760 / .920 / .940 / .825** |
-| main, 25 Russian | FTS | .560 / .760 / .760 / .650 | .720 / .840 / .880 / .774 |
+| main, 50 answerable | FTS | .580 / .780 / .800 / .669 | **.760 / .920 / .940 / .826** |
+| main, 25 Russian | FTS | .560 / .760 / .760 / .650 | .720 / .840 / .880 / .775 |
 | main, 25 Kazakh | FTS | .600 / .800 / .840 / .688 | .800 / 1.000 / 1.000 / .877 |
 | ru, answer has Kazakh letters (6) | FTS | .500 / .500 / .500 / .500 | .833 / 1.000 / 1.000 / .875 |
 | kk, answer has no Kazakh letters (4) | FTS | .000 / .500 / .500 / .175 | .750 / 1.000 / 1.000 / .833 |
@@ -90,25 +90,25 @@ Release build, e5 revision `614241f6`, Windows 11 on x86-64, 2026-12-03. "Before
 | held-out, 19 | vectors | .947 / 1.000 / 1.000 / .974 | unchanged |
 | held-out, 19 | hybrid | .947 / 1.000 / 1.000 / .974 | unchanged |
 
-All 24 `absent` questions get passages before and after. FTS still misses the top 5 on `ru-02`, `ru-04` and `ru-08` (no query word reaches the answer once «в» is dropped) and on `ru-06`, which was in the top 5 before and is now 10th (cause not tested). Hybrid has every answer in the top 5.
+All 24 `absent` questions get passages before and after. FTS still misses the top 5 on `ru-02`, `ru-04` and `ru-08` (no query word reaches the answer once «в» is dropped) and on `ru-06`, which was in the top 5 before and is now 8th (cause not tested). Hybrid has every answer in the top 5.
 
 What each part is worth, FTS on the main set with one part changed (measured with a temporary switch that is not in the code):
 
 | Variant | R@1 / R@5 / R@10 / MRR@10 |
 |---|---|
-| kept | .760 / .920 / .940 / .825 |
+| kept | .760 / .920 / .940 / .826 |
 | words without a Kazakh letter read as Russian only | .620 / .880 / .900 / .732 |
-| no Kazakh stemmer (whole words and prefixes only) | .660 / .820 / .860 / .723 |
-| only the final stem, no form in between | .760 / .920 / .920 / .825 |
-| voiced endings allowed after voiceless consonants | .740 / .920 / .940 / .815 |
-| no voiced-consonant reading before a possessive | .760 / .920 / .940 / .822 |
-| without the «-лығы», «-дігі», «-тығы» endings | .760 / .920 / .940 / .822 |
-| no stop words | .760 / .880 / .920 / .818 |
+| no Kazakh stemmer (whole words and prefixes only) | .660 / .820 / .880 / .725 |
+| only the final stem, no form in between | .760 / .920 / .940 / .827 |
+| voiced endings allowed after voiceless consonants | .740 / .920 / .940 / .816 |
+| no voiced-consonant reading before a possessive | .760 / .920 / .940 / .823 |
+| without the «-лығы», «-дігі», «-тығы» endings | .760 / .920 / .940 / .823 |
+| no stop words | .760 / .900 / .920 / .820 |
 | stop words removed from the index too | .780 / .920 / .940 / .836 |
-| no prefix in retrieval | .760 / .900 / .940 / .818 |
-| prefix in retrieval for every long word | .760 / .920 / .920 / .823 |
+| no prefix in retrieval | .760 / .900 / .940 / .819 |
+| prefix in retrieval for every long word | .760 / .920 / .940 / .826 |
 
-The numbers did not move when the singular possessives or «-сыз» were removed too, when «-сы» and «-ны» were allowed after consonants or gave one form only, or when ё was kept apart from е: the questions do not exercise them, and unit tests do. Removing stop words from the index would gain one Kazakh question at R@1, at the price of library searches made only of such words.
+The numbers did not move when the singular possessives or «-сыз» were stripped as well, when «-сы» and «-ны» were allowed after consonants or gave one form only, or when ё was kept apart from е: the questions do not exercise them, and unit tests do. Removing stop words from the index would gain one Kazakh question at R@1, at the price of library searches made only of such words.
 
 The fusion settings of #36 were not retuned. On the main set the grid at k = 1 now reads .80 / 1.00 / 1.00 / .866 (keyword weight 0.3), .80 / 1.00 / 1.00 / .878 (0.5, kept), .82 / 1.00 / 1.00 / .893 (0.7) and .74 / 1.00 / 1.00 / .853 (1.0). Better keywords may deserve a larger vote; deciding that needs questions written for it.
 

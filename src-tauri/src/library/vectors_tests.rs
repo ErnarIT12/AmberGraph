@@ -182,7 +182,10 @@ fn a_locked_old_index_fails_the_rebuild_and_keeps_its_vectors() {
     let (_t, lib, mut db) = indexed(&[("a.md", "alpha")]);
     embed_all(&mut db);
     db.execute_batch("BEGIN EXCLUSIVE").unwrap();
-    assert!(lib.rebuild(&lib.vault().unwrap()).is_err());
+    let vault = lib.vault().unwrap();
+    // `Database`, from the copy: on Windows replacing the open file would fail anyway, with `Io`.
+    assert!(matches!(lib.rebuild(&vault), Err(Error::Database)));
     db.execute_batch("ROLLBACK").unwrap();
-    assert_eq!(counts(&db).unwrap(), (1, 1));
+    drop(db);
+    assert_eq!(counts(&lib.connection(&vault).unwrap()).unwrap(), (1, 1));
 }
