@@ -1,9 +1,12 @@
 import type { Page } from '@playwright/test';
+import { installFakeEnt, type FakeEntOptions } from './fakeEnt';
 
 export interface FakeOptions {
   /** Notes already in the library when the app starts. */
   skipped?: Array<{ path: string; error: string }>;
   seeded?: boolean;
+  /** The ENT commands (`fakeEnt.ts`), which come with `notebooks`. */
+  ent?: FakeEntOptions;
   /** A Word and a PowerPoint file can be imported (/Users/demo/Course/lecture.docx and deck.pptx). */
   formats?: boolean;
   /** The AI commands. Omit for a fresh install with nothing connected. */
@@ -72,6 +75,8 @@ export interface FakeOptions {
       sources?: string[];
       preferences?: string[];
       excluded?: string[];
+      /** The ENT subject saved in the notebook. */
+      subject?: string;
       chats?: Array<{ title: string; mode?: 'tutor' | 'reference'; turns: SeedTurn[] }>;
     }>;
     /** The reply stops after its first chunk until `cancel_chat` arrives. */
@@ -679,6 +684,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       path: string;
       created: string;
       updated: string;
+      ent_subject?: string;
     }
     const notebooks: FakeNotebook[] = [];
     const chatsOf: Record<string, FakeChat[]> = {};
@@ -715,6 +721,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         preferences: seed.preferences ?? [],
         notes: '',
         path: `Notebooks/${seed.title}`,
+        ent_subject: seed.subject,
         created: `2026-11-0${index + 1}T09:00:00Z`,
         updated: `2026-11-1${index + 1}T09:00:00Z`,
       });
@@ -1525,6 +1532,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       },
     };
   }, options);
+  if (options.notebooks) await installFakeEnt(page, options.ent);
 }
 
 /** Delivers a native event (for example a drag-drop) to the app's listeners. */

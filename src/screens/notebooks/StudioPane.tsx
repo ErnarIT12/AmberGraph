@@ -1,4 +1,4 @@
-import { Brain, StickyNote } from 'lucide-react';
+import { Brain, GraduationCap, StickyNote } from 'lucide-react';
 import { useEffect, type ComponentType } from 'react';
 import type { LucideProps } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,7 @@ import { isDemo } from '@/lib/demo';
 import { buildQueue, inSources } from '@/lib/session';
 import { useNow } from '@/screens/graph/useNow';
 import { useConceptsStore } from '@/store/concepts';
+import { useEntStore } from '@/store/ent';
 import { useSessionStore } from '@/store/session';
 import { useStudioStore } from '@/store/studio';
 import { CollapseButton } from './Panel';
@@ -26,17 +27,21 @@ function Tile({
   hint,
   disabled,
   onClick,
+  ent,
 }: {
   icon: ComponentType<LucideProps>;
   title: string;
   hint?: string;
   disabled?: boolean;
   onClick: () => void;
+  /** The ENT test's tile: across the grid, and where focus returns when its view closes. */
+  ent?: boolean;
 }) {
   return (
-    <li>
+    <li className={cn(ent && 'col-span-2')}>
       <button
         type="button"
+        data-ent-tile={ent || undefined}
         title={hint}
         disabled={disabled}
         onClick={onClick}
@@ -72,6 +77,7 @@ function ReviewTile({ notebook }: { notebook: Notebook }) {
       hint={t('notebooks.studio.desc.review')}
       disabled={queue.items.length === 0}
       onClick={() => {
+        useEntStore.getState().hide(notebook.id);
         // A session already open for this notebook is on screen: resume it, never restart it.
         if (useSessionStore.getState().scope === null) {
           useSessionStore.getState().open(scoped.map((c) => c.id));
@@ -81,13 +87,36 @@ function ReviewTile({ notebook }: { notebook: Notebook }) {
   );
 }
 
-/** Generators, notes and the review session as a compact grid, then what was made here. */
+/** The ENT test, in place of the chat like an item. While a session is open it goes on. */
+function EntTile({ notebook, onOpen }: { notebook: Notebook; onOpen?: () => void }) {
+  const { t } = useTranslation();
+  const running = useEntStore((s) => s.exams[notebook.id]?.phase === 'open');
+  return (
+    <Tile
+      ent
+      icon={GraduationCap}
+      title={t(running ? 'ent.tile.continue' : 'ent.tile.title')}
+      hint={t('ent.tile.hint')}
+      onClick={() => {
+        useStudioStore.getState().setNotesOpen(false);
+        useStudioStore.getState().close();
+        useSessionStore.getState().close();
+        useEntStore.getState().show(notebook.id);
+        onOpen?.();
+      }}
+    />
+  );
+}
+
+/** The ENT test, generators, notes and the review session as a grid, then what was made here. */
 export function StudioPane({
   notebook,
   onCollapse,
+  onOpenTest,
 }: {
   notebook: Notebook;
   onCollapse: () => void;
+  onOpenTest?: () => void;
 }) {
   const { t } = useTranslation();
   const sheet = useStudioStore((s) => s.sheet);
@@ -115,6 +144,7 @@ export function StudioPane({
         <p className="text-callout text-fg-muted">{t('notebooks.studio.selectSources')}</p>
       )}
       <ul className="grid grid-cols-2 gap-2">
+        <EntTile notebook={notebook} onOpen={onOpenTest} />
         {STUDIO_KINDS.map((kind) => {
           const name = t(`notebooks.studio.${kind}`);
           return (
@@ -132,7 +162,10 @@ export function StudioPane({
           icon={StickyNote}
           title={t('notebooks.notes.title')}
           hint={t('notebooks.notes.desc')}
-          onClick={() => useStudioStore.getState().setNotesOpen(true)}
+          onClick={() => {
+            useEntStore.getState().hide(notebook.id);
+            useStudioStore.getState().setNotesOpen(true);
+          }}
         />
         <ReviewTile notebook={notebook} />
       </ul>

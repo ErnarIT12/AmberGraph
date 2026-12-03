@@ -91,7 +91,13 @@ Where Amber differs on purpose: the strip wraps instead of scrolling, is grouped
 - A task grid shows answered, flagged and unanswered tasks; the student moves freely, flags tasks and changes answers until submitting.
 - Keyboard: arrow keys stay inside an option group as usual; J and K (or Alt+arrows) move between tasks, digits pick options, F flags. Reduced motion respected.
 - Time per task is the sum of the intervals it was on screen, without pauses.
-- Reference tools open as light drawers inside the drill: a basic calculator in Mathematics, Mathematical literacy, Physics, Chemistry, Biology, Informatics and Geography; the periodic table and the solubility table in Chemistry. The trial test shows all three in every subject.
+- Reference tools open as light drawers inside a test, beside or below the task: a basic calculator in Mathematics, Mathematical literacy, Physics, Chemistry, Biology, Informatics and Geography; the periodic table and the solubility table in Chemistry. The trial test shows all three in every subject. The element and solubility data are Amber's own (`ent/tools/`).
+
+As built (#68), in `src/screens/notebooks/ent/` with the stores `src/store/ent.ts` and `entJobs.ts`:
+- The test opens from a Studio tile in place of the chat, one session per notebook. Something that opens by itself meanwhile (a Studio item that finishes generating) waits behind it.
+- The start screen takes the official topics and the size of the full test from `ent_subject_info`, and what the bank can give from `ent_preview_test`. When the bank is short, composing shows the estimate first; the student can start with fewer tasks instead.
+- A drill saves each choice at once; one that fails stays on screen, marked, with a retry, and finishing tries again before it offers to go on without it. In topic practice a choice stays on the device until "Check", for every task type.
+- The end screen shows only the score, the maximum and the percent; the review is #69.
 
 ## Results and review
 - Score and maximum, pass or fail against the subject's own threshold (a shorter test says that the threshold is for the full one), the pauses, points per task type and per topic, time per task.

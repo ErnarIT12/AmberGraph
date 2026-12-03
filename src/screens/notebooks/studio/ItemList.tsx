@@ -2,6 +2,7 @@ import { Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/ui/IconButton';
 import { formatShortDate } from '@/lib/date';
+import { useEntStore } from '@/store/ent';
 import { useStudioStore } from '@/store/studio';
 import { useStudioJobs } from '@/store/studioJobs';
 import { JobRows } from './JobRows';
@@ -35,7 +36,11 @@ export function ItemList() {
                 type="button"
                 data-item-id={item.id}
                 aria-current={openId === item.id ? 'true' : undefined}
-                onClick={() => void useStudioStore.getState().open(item.id)}
+                onClick={() => {
+                  // A picked item replaces the ENT view; one that opens by itself waits behind it.
+                  if (notebookId) useEntStore.getState().hide(notebookId);
+                  void useStudioStore.getState().open(item.id);
+                }}
                 className="focus-ring flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-control px-2 py-1 text-left"
               >
                 <Icon

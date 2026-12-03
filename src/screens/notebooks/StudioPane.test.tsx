@@ -50,6 +50,7 @@ describe('StudioPane Review tile', () => {
     show();
     const tiles = screen.getAllByRole('button').filter((b) => b.closest('ul'));
     expect(tiles.map((b) => b.textContent)).toEqual([
+      'ENT test',
       'Quiz',
       'Flashcards',
       'Mind map',
