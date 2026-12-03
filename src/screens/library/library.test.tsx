@@ -87,7 +87,7 @@ describe('SkippedBanner', () => {
     expect(screen.getByText('notes/a.md')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'The file, page or text is too large (files up to 50 MB, web pages up to 5 MB, pasted text up to 2 MB).',
+        'The file, page or text is too large (PDF and EPUB files up to 300 MB, other files up to 50 MB, web pages up to 5 MB, pasted text up to 2 MB).',
       ),
     ).toBeInTheDocument();
   });

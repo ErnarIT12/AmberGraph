@@ -10,7 +10,7 @@ use std::{
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// Longest silence of a server, while connecting or between two reads.
-const IDLE: Duration = Duration::from_secs(30);
+pub(super) const IDLE: Duration = Duration::from_secs(30);
 const MAX_BYTES: usize = 5 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 5;
 
@@ -126,12 +126,12 @@ fn next_hop(from: &Url, location: &str, public_only: bool) -> Result<Url> {
 
 /// One client per hop, pinned to the addresses that were checked. A system proxy is never used:
 /// it would resolve the host itself and bypass that check.
-fn http_client(host: Option<&str>, addrs: &[SocketAddr]) -> Result<Client> {
+fn http_client(host: Option<&str>, addrs: &[SocketAddr], idle: Duration) -> Result<Client> {
     let mut client = Client::builder()
         .redirect(Policy::none())
         .no_proxy()
-        .connect_timeout(IDLE)
-        .read_timeout(IDLE);
+        .connect_timeout(idle)
+        .read_timeout(idle);
     if let (Some(host), false) = (host, addrs.is_empty()) {
         client = client.resolve_to_addrs(host, addrs);
     }
@@ -174,7 +174,7 @@ pub(super) async fn fetch_with(
         headers.insert(header::ACCEPT_LANGUAGE, value(language)?);
     }
     tokio::time::timeout(TIMEOUT, async {
-        let (url, response) = follow(url, public_only, &|_| true, &headers).await?;
+        let (url, response) = follow(url, public_only, IDLE, &|_| true, &headers).await?;
         if !response.status().is_success() {
             return Err(Error::Fetch); // also too many redirects
         }
@@ -209,17 +209,19 @@ pub(super) async fn fetch_with(
 
 /// GET with `headers`, following at most five redirects, each checked like the first request and
 /// by `allow`. Returns where it ended and that response, whatever its status; a redirect that
-/// cannot be followed is returned as it is. `Fetch` means no response came.
+/// cannot be followed is returned as it is. `Fetch` means no response came; a server may be
+/// silent for `idle` at most, also while the body is read.
 pub(super) async fn follow(
     mut url: Url,
     public_only: bool,
+    idle: Duration,
     allow: &(dyn Fn(&Url) -> bool + Sync),
     headers: &header::HeaderMap,
 ) -> Result<(Url, Response)> {
     let mut hops = 0;
     loop {
         let addrs = resolve(&url, public_only).await?;
-        let client = http_client(url.domain(), &addrs)?;
+        let client = http_client(url.domain(), &addrs, idle)?;
         let response = client
             .get(url.clone())
             .headers(headers.clone())
@@ -505,7 +507,7 @@ pub(super) mod tests {
         for name in ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
             std::env::set_var(name, &proxy_url);
         }
-        let client = http_client(None, &[]).unwrap();
+        let client = http_client(None, &[], IDLE).unwrap();
         for name in ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
             std::env::remove_var(name);
         }

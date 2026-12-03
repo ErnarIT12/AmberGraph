@@ -1,13 +1,13 @@
 //! The official free textbooks of grades 7 to 11: the list in `textbooks.json` and the import of
 //! one of them from its publisher. Only an id comes over IPC, never an address.
-use super::{blocking, model, notes, open, web, Error, Result};
+use super::{blocking, model, notes, open, web, Error, Library, Result};
 use crate::ent::blueprint::Subject;
-use reqwest::{header::HeaderMap, StatusCode, Url};
+use reqwest::{header::HeaderMap, Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
     io::Read,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, LazyLock, Mutex},
     time::Duration,
 };
@@ -92,6 +92,15 @@ pub(super) fn filter(subject: Option<Subject>, language: Option<Language>) -> Ve
         .collect()
 }
 
+/// The listed book `id`.
+pub(super) fn find(id: &str) -> Result<&'static Textbook> {
+    catalogue()
+        .books
+        .iter()
+        .find(|b| b.id == id)
+        .ok_or(Error::NotFound)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Progress {
     /// Bytes received.
@@ -106,12 +115,15 @@ pub(super) struct Rules<'a> {
     /// Public https addresses only; off only in tests, which talk to a local server.
     pub public_only: bool,
     pub cap: u64,
+    /// Longest silence of the server.
+    pub idle: Duration,
     pub total: Duration,
 }
 
 impl Rules<'_> {
-    fn allows(&self, url: &Url) -> bool {
-        (url.scheme() == "https" || !self.public_only)
+    pub(super) fn allows(&self, url: &Url) -> bool {
+        // A default port is not explicit: the parser drops it.
+        (!self.public_only || (url.scheme() == "https" && url.port().is_none()))
             && url
                 .host_str()
                 .is_some_and(|host| self.hosts.iter().any(|h| h == host))
@@ -123,6 +135,47 @@ fn unreachable(error: Error) -> Error {
     match error {
         Error::Fetch => Error::Unreachable,
         other => other,
+    }
+}
+
+/// The successful response for `url`, every redirect held to the rules of the first address.
+pub(super) async fn request(url: Url, rules: &Rules<'_>) -> Result<Response> {
+    let allow = |url: &Url| rules.allows(url);
+    let headers = HeaderMap::new();
+    let (_, response) = web::follow(url, rules.public_only, rules.idle, &allow, &headers)
+        .await
+        .map_err(unreachable)?;
+    match response.status() {
+        status if status.is_success() => Ok(response),
+        StatusCode::NOT_FOUND | StatusCode::GONE => Err(Error::DeadLink),
+        _ => Err(Error::BadStatus),
+    }
+}
+
+/// `dir`, created if missing; a link or junction in its place is refused.
+fn download_dir(dir: &Path) -> Result<PathBuf> {
+    fs::create_dir_all(dir.parent().ok_or(Error::InvalidPath)?)?;
+    crate::mdfile::ensure_checked_dir(dir)
+}
+
+/// Removes partial files nobody has written to for `age`, the longest a download may take: a
+/// younger one may belong to another window or process. One that cannot be removed stays.
+fn remove_stale_partials(dir: &Path, age: Duration) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for path in entries.flatten().map(|entry| entry.path()) {
+        // Asked of the file itself: Windows lists stale times for a file that is still open.
+        let stale = path.extension().is_some_and(|e| e == "part")
+            && fs::symlink_metadata(&path).is_ok_and(|meta| {
+                meta.is_file()
+                    && meta
+                        .modified()
+                        .is_ok_and(|at| at.elapsed().is_ok_and(|old| old > age))
+            });
+        if stale {
+            let _ = fs::remove_file(path);
+        }
     }
 }
 
@@ -138,20 +191,12 @@ async fn download(
     if !rules.allows(&url) {
         return Err(Error::InvalidUrl);
     }
-    fs::create_dir_all(dir)?;
+    let dir = download_dir(dir)?;
     // Left behind only if the app was killed during an earlier download.
-    model::remove_partials(dir)?;
-    let allow = |url: &Url| rules.allows(url);
-    let (_, response) = web::follow(url, rules.public_only, &allow, &HeaderMap::new())
-        .await
-        .map_err(unreachable)?;
-    match response.status() {
-        status if status.is_success() => (),
-        StatusCode::NOT_FOUND | StatusCode::GONE => return Err(Error::DeadLink),
-        _ => return Err(Error::BadStatus),
-    }
+    remove_stale_partials(&dir, rules.total);
+    let response = request(url, rules).await?;
     let total = response.content_length().or(book.size_bytes).unwrap_or(0);
-    let mut file = tempfile::Builder::new().suffix(".part").tempfile_in(dir)?;
+    let mut file = tempfile::Builder::new().suffix(".part").tempfile_in(&dir)?;
     let (mut done, mut sent) = (0, 0);
     progress(Progress { done, total });
     web::save_body(response, &mut file, rules.cap, |chunk| {
@@ -232,6 +277,20 @@ pub(super) fn cancel(slot: &Slot) {
     }
 }
 
+/// Saves the downloaded book into `vault`, the one chosen when its download began, or fails
+/// with `vault_changed`; the caller holds the library lock. The temporary `file` is removed.
+pub(super) fn import(
+    lib: &Library,
+    vault: &Path,
+    book: &Textbook,
+    file: TempPath,
+) -> Result<notes::ImportResult> {
+    if lib.vault()? != vault {
+        return Err(Error::VaultChanged);
+    }
+    lib.import_download(&file, book.format.extension(), &book.title, &book.file_url)
+}
+
 #[tauri::command]
 pub fn list_textbooks(subject: Option<Subject>, language: Option<Language>) -> Vec<Textbook> {
     filter(subject, language)
@@ -246,17 +305,16 @@ pub async fn import_textbook(
     id: String,
     on_progress: Channel<Progress>,
 ) -> Result<Option<notes::ImportResult>> {
-    let book = catalogue()
-        .books
-        .iter()
-        .find(|b| b.id == id)
-        .ok_or(Error::NotFound)?;
+    let book = find(&id)?;
     let claim = Claim::new(&ACTIVE)?;
     let dir = open(&app)?.app_cache.join("textbooks");
+    // The book belongs to the vault open now, not to one chosen while it downloads.
+    let vault = blocking(app.clone(), Library::vault).await?;
     let rules = Rules {
         hosts: &catalogue().hosts,
         public_only: true,
         cap: notes::MAX_FILE_BYTES,
+        idle: web::IDLE,
         total: model::TOTAL_TIMEOUT,
     };
     let fetched = fetch(book, &rules, &dir, &claim.cancel, |p| {
@@ -265,11 +323,9 @@ pub async fn import_textbook(
     .await;
     match fetched {
         Ok(None) => Ok(None),
-        Ok(Some(file)) => blocking(app, move |lib| {
-            lib.import_download(&file, book.format.extension(), &book.title, &book.file_url)
-        })
-        .await
-        .map(Some),
+        Ok(Some(file)) => blocking(app, move |lib| import(lib, &vault, book, file))
+            .await
+            .map(Some),
         Err(error) => Ok(Some(notes::ImportResult {
             path: book.file_url.clone().into(),
             outcome: notes::Outcome::Failed { error },

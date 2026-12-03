@@ -127,7 +127,8 @@ export const listTextbooks = (subject?: EntSubject, language?: TextbookLanguage)
 
 /**
  * Downloads a listed textbook from its publisher and imports it. Failures come back inline, like
- * files; rejects with `busy` while another textbook import runs. Null when cancelled.
+ * files; rejects with `busy` while another textbook import runs, and with `vault_changed` when
+ * another vault was chosen during the download. Null when cancelled.
  */
 export async function importTextbook(
   id: string,

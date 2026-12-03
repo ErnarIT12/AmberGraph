@@ -2,10 +2,18 @@
 use super::notes::{Outcome, MAX_FILE_BYTES, MAX_TITLE_CHARS};
 use super::tests::{setup, write};
 use super::textbooks::*;
-use super::web::tests::{redirect, serve};
+use super::web::{
+    self,
+    tests::{redirect, serve},
+};
 use super::*;
 use crate::ent::blueprint::Subject;
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::HashSet,
+    fs::{self, OpenOptions},
+    path::Path,
+    time::{Duration, SystemTime},
+};
 use tempfile::{TempDir, TempPath};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -47,7 +55,7 @@ fn the_list_is_well_formed() {
             "{id}"
         );
         for raw in [&book.page_url, &book.file_url] {
-            let url = super::web::parse_url(raw, true).unwrap();
+            let url = web::parse_url(raw, true).unwrap();
             assert_eq!(url.scheme(), "https", "{id}");
             assert!(url.port().is_none(), "{id}");
             assert!(
@@ -102,8 +110,17 @@ fn rules(hosts: &[String], cap: u64) -> Rules<'_> {
         hosts,
         public_only: false,
         cap,
+        idle: web::IDLE,
         total: Duration::from_secs(10),
     }
+}
+
+/// A partial file last written an hour ago, far beyond the test rules' overall limit.
+fn old_partial(dir: &Path, name: &str) {
+    let path = write(dir, name, b"half");
+    let file = OpenOptions::new().write(true).open(path).unwrap();
+    file.set_modified(SystemTime::now() - Duration::from_secs(3600))
+        .unwrap();
 }
 
 fn leftovers(dir: &TempDir) -> usize {
@@ -152,7 +169,7 @@ async fn a_download_reports_progress_and_its_file_goes_when_dropped() {
     let base = serve(vec![file("/big.pdf", &body)]).await;
     let dir = tempfile::tempdir().unwrap();
     // Left by an app that was killed mid-download.
-    write(dir.path(), "old.part", b"half");
+    old_partial(dir.path(), "old.part");
     let hosts = hosts();
     let mut seen = Vec::new();
     let downloaded = fetch(
@@ -217,10 +234,10 @@ async fn a_downloaded_book_is_imported_once_under_its_official_title() {
         let dir = tempfile::tempdir().unwrap();
         let (temp, lib) = setup();
         let title = "Физика. Учебник. 8 класс";
+        let vault = lib.vault().unwrap();
+        let listed = book(url.clone(), format);
         let import = |file: TempPath| {
-            let result = lib
-                .import_download(&file, format.extension(), title, &url)
-                .unwrap();
+            let result = import(&lib, &vault, &listed, file).unwrap();
             assert_eq!(result.path.to_str(), Some(url.as_str()));
             result.outcome
         };
@@ -386,7 +403,13 @@ async fn cancel_is_kept_from_the_claim_on_and_dropped_when_nothing_runs() {
     .await;
     assert!(matches!(result, Ok(None)));
     drop(first);
-    assert!(Claim::new(&SLOT).is_ok());
+    // A cancel that nobody heard goes with its claim.
+    let unheard = Claim::new(&SLOT).unwrap();
+    cancel(&SLOT);
+    drop(unheard);
+    let next = Claim::new(&SLOT).unwrap();
+    let idle = tokio::time::timeout(Duration::from_millis(50), next.cancel.notified()).await;
+    assert!(idle.is_err(), "an old cancel must not stop the next import");
 }
 
 #[tokio::test]
@@ -399,9 +422,176 @@ async fn production_rules_refuse_plain_http_local_addresses_and_unlisted_hosts()
         "http://mektep.kz/b.pdf",
         "https://127.0.0.1/b.pdf",
         "https://example.com/b.pdf",
+        "https://mektep.kz:8443/b.pdf",
     ] {
         let book = book(url.into(), Format::Pdf);
         let result = fetch(&book, &rules, dir.path(), &Notify::new(), |_| ()).await;
         assert_eq!(result.err(), Some(Error::InvalidUrl), "{url}");
+    }
+    // The same rule judges every redirect target; the default port is no explicit one.
+    let allows = |url: &str| rules.allows(&url.parse().unwrap());
+    assert!(!allows("https://mektep.kz:8443/b.pdf"));
+    assert!(allows("https://mektep.kz:443/b.pdf"));
+}
+
+#[tokio::test]
+async fn a_redirect_is_followed_under_the_same_public_only_rule() {
+    // The first address skips the first check, so only following it can refuse the next one.
+    // The https target passes `Rules::allows`: it is refused for being a local address.
+    let base = serve(vec![
+        redirect("/local", "https://127.0.0.1/b.pdf"),
+        redirect("/plain", "http://127.0.0.1:1/b.pdf"),
+    ])
+    .await;
+    let hosts = hosts();
+    let mut rules = rules(&hosts, 100);
+    rules.public_only = true;
+    for path in ["/local", "/plain"] {
+        let url = format!("{base}{path}").parse().unwrap();
+        let result = request(url, &rules).await;
+        assert_eq!(result.err(), Some(Error::InvalidUrl), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_server_that_goes_silent_is_unreachable_after_the_idle_limit() {
+    let url = answer(
+        "Content-Length: 100",
+        b"%PDF-".to_vec(),
+        Duration::from_secs(8),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let hosts = hosts();
+    let mut rules = rules(&hosts, 100);
+    rules.idle = Duration::from_millis(200);
+    let book = book(url, Format::Pdf);
+    let cancel = Notify::new();
+    let download = fetch(&book, &rules, dir.path(), &cancel, |_| ());
+    // Well before the server hangs up and before the overall limit.
+    let result = tokio::time::timeout(Duration::from_secs(4), download)
+        .await
+        .expect("the idle limit did not end the download");
+    assert_eq!(result.err(), Some(Error::Unreachable));
+    assert_eq!(leftovers(&dir), 0);
+}
+
+#[tokio::test]
+async fn another_window_keeps_its_fresh_partial_file() {
+    let base = serve(vec![file("/b.pdf", PDF)]).await;
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "theirs.part", b"half");
+    old_partial(dir.path(), "dead.part");
+    old_partial(dir.path(), "old.txt");
+    // Held open, as another process would while writing it.
+    let _open = OpenOptions::new()
+        .append(true)
+        .open(dir.path().join("theirs.part"))
+        .unwrap();
+    // Cannot be removed as a file; the download goes on.
+    fs::create_dir(dir.path().join("folder.part")).unwrap();
+    drop(
+        get(format!("{base}/b.pdf"), Format::Pdf, &dir, MAX_FILE_BYTES)
+            .await
+            .unwrap(),
+    );
+    let mut left: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["folder.part", "old.txt", "theirs.part"]);
+}
+
+#[tokio::test]
+async fn a_linked_download_folder_is_refused_and_its_target_untouched() {
+    let base = serve(vec![file("/b.pdf", PDF)]).await;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let target = root.join("elsewhere");
+    fs::create_dir(&target).unwrap();
+    old_partial(&target, "keep.part");
+    let link = root.join("textbooks");
+    crate::mdfile::link_dir(&target, &link);
+    let hosts = hosts();
+    let result = fetch(
+        &book(format!("{base}/b.pdf"), Format::Pdf),
+        &rules(&hosts, MAX_FILE_BYTES),
+        &link,
+        &Notify::new(),
+        |_| (),
+    )
+    .await;
+    assert_eq!(result.err(), Some(Error::InvalidPath));
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 1);
+    // A missing folder, also under a missing parent, is created.
+    let fresh = root.join("cache").join("textbooks");
+    let downloaded = fetch(
+        &book(format!("{base}/b.pdf"), Format::Pdf),
+        &rules(&hosts, MAX_FILE_BYTES),
+        &fresh,
+        &Notify::new(),
+        |_| (),
+    )
+    .await;
+    assert!(matches!(downloaded, Ok(Some(_))));
+}
+
+fn notes_in(vault: &Path) -> usize {
+    fs::read_dir(vault.join("Sources")).map_or(0, |notes| notes.count())
+}
+
+#[tokio::test]
+async fn a_book_is_not_saved_into_a_vault_chosen_during_the_download() {
+    let base = serve(vec![file("/b.pdf", PDF)]).await;
+    let url = format!("{base}/b.pdf");
+    let dir = tempfile::tempdir().unwrap();
+    let (_temp, lib) = setup();
+    // Creates the config folder, as taking the library lock does in the app.
+    drop(lib.lock().unwrap());
+    let before = lib.vault().unwrap();
+    let downloaded = get(url.clone(), Format::Pdf, &dir, MAX_FILE_BYTES)
+        .await
+        .unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let chosen = lib.set(other.path()).unwrap();
+    let result = import(&lib, &before, &book(url, Format::Pdf), downloaded);
+    assert_eq!(result.err(), Some(Error::VaultChanged));
+    assert_eq!((notes_in(&before), notes_in(&chosen)), (0, 0));
+    assert_eq!(leftovers(&dir), 0);
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_parsed_fails_and_is_removed() {
+    let base = serve(vec![
+        file("/b.pdf", b"%PDF-1.7 nothing else"),
+        file("/b.epub", b"PK\x03\x04 nothing else"),
+    ])
+    .await;
+    let (_temp, lib) = setup();
+    let vault = lib.vault().unwrap();
+    for (path, format) in [("/b.pdf", Format::Pdf), ("/b.epub", Format::Epub)] {
+        let url = format!("{base}{path}");
+        let dir = tempfile::tempdir().unwrap();
+        let downloaded = get(url.clone(), format, &dir, MAX_FILE_BYTES)
+            .await
+            .unwrap();
+        assert_eq!(leftovers(&dir), 1);
+        let result = import(&lib, &vault, &book(url, format), downloaded).unwrap();
+        assert!(
+            matches!(result.outcome, Outcome::Failed { .. }),
+            "{path}: {:?}",
+            result.outcome
+        );
+        assert_eq!((notes_in(&vault), leftovers(&dir)), (0, 0), "{path}");
+    }
+}
+
+#[test]
+fn only_a_listed_id_names_a_book() {
+    let listed = &catalogue().books[0];
+    assert_eq!(find(&listed.id).unwrap().file_url, listed.file_url);
+    for id in ["", "mektep-nothing", "https://mektep.kz/b.epub"] {
+        assert_eq!(find(id).err(), Some(Error::NotFound), "{id}");
     }
 }

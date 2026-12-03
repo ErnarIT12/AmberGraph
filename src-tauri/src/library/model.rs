@@ -74,7 +74,7 @@ async fn download_within(
 }
 
 /// Removes partial downloads of any earlier run, including random temporary names.
-pub(super) fn remove_partials(dir: &Path) -> Result<()> {
+fn remove_partials(dir: &Path) -> Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         if entry.file_name().to_string_lossy().ends_with(".part") && entry.file_type()?.is_file() {
