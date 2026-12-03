@@ -241,6 +241,7 @@ async function main() {
         .getByRole('button', { name: t.nav.settings, exact: true })
         .click();
       await page.getByRole('button', { name: t.settings.sections.ai }).click();
+      await page.getByText('LM Studio', { exact: true }).scrollIntoViewIfNeeded();
     });
   }
 }

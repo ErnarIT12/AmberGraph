@@ -59,7 +59,7 @@ and brings everything back before you forget it. On your computer, in English, R
     <td width="50%" valign="top">
       <img src="docs/screenshots/graph-en.png" alt="The memory graph, coloured by how well each concept is remembered">
       <h3>A map of what you know</h3>
-      Concepts link from the basics to the hard parts. Turn on colour by memory: bright yellow is solid, orange is fading, grey is almost gone.
+      Concepts link from the basics to the hard parts. Turn on colour by memory: bright yellow is solid, dark yellow is fading, grey is almost gone.
     </td>
     <td width="50%" valign="top">
       <img src="docs/screenshots/plan-en.png" alt="A study plan with today's tasks highlighted">
@@ -69,12 +69,12 @@ and brings everything back before you forget it. On your computer, in English, R
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/mindmap-en.png" alt="A mind map of derivatives">
+      <img src="docs/screenshots/mindmap-en.png" alt="A mind map of calculus">
       <h3>Mind maps</h3>
       See how a chapter fits together, fold the branches you know and walk the rest with the arrow keys.
     </td>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/models-en.png" alt="Settings with cloud and local AI providers">
+      <img src="docs/screenshots/models-en.png" alt="Settings: cloud providers with an API key and local models">
       <h3>Your choice of model</h3>
       Six cloud providers with your own key, or a local model. Without a model, review sessions work as a self-check.
     </td>
@@ -83,10 +83,10 @@ and brings everything back before you forget it. On your computer, in English, R
 
 | | |
 |---|---|
-| **Import** | PDF, EPUB, Word, PowerPoint, OpenDocument, RTF, Excel, CSV, HTML, Markdown, TXT, TeX and code files; web pages and YouTube transcripts. Scanned books without a text layer are not supported yet. |
+| **Import** | PDF, EPUB, Word (.docx), PowerPoint (.pptx), OpenDocument (.odt, .odp), RTF, Excel (.xlsx), CSV, HTML, Markdown, TXT, TeX and code files; web pages and YouTube transcripts. Scanned books without a text layer are not supported yet. |
 | **Cloud models** | OpenAI, Anthropic, Google Gemini, xAI Grok, DeepSeek, OpenRouter |
 | **Local models** | Ollama, LM Studio |
-| **Formulas** | LaTeX, tables and code in chat, quizzes and notes |
+| **Formulas** | LaTeX, tables and code in the chat, theory and notebook notes; formulas in quizzes and flashcards |
 | **Languages** | The whole interface in English, Russian and Kazakh, in light and dark themes |
 
 ### Built for the ENT
@@ -116,9 +116,9 @@ flowchart LR
 
 | Step | What happens |
 |---|---|
-| **1.&nbsp;Recall** | You try first. "I don't know" costs nothing. |
+| **1.&nbsp;Recall** | You try first. "I don't know" opens the source, without a penalty. |
 | **2.&nbsp;Explain** | You explain it in your own words. The model checks it against your source and hints step by step. |
-| **3.&nbsp;Connect** | You link the concept to its neighbours in the graph. |
+| **3.&nbsp;Connect** | A quick question from the graph: what does this concept build on, or what builds on it? |
 | **4.&nbsp;Retain** | FSRS picks the next review. New topics open once their basics are solid. |
 
 ### Search, measured
@@ -136,7 +136,7 @@ This is a small set written for Amber (233 short passages), not a public benchma
 
 - Notes, chats and test results are files on your computer. The search index can be rebuilt from your notes at any time.
 - API keys are kept in the system keychain, never in files.
-- Only the passages needed for a request go to the provider you chose, and the chat names that provider. With a local model they stay on your device.
+- A chat sends the provider you chose the passages it needs, the conversation, and your goal and progress. Finding concepts sends the whole source, after you confirm it. The screen names the provider. With a local model all of this stays on your device.
 - Search by meaning runs on your computer. It is off until you download its model (488 MB).
 
 Found a vulnerability? See [SECURITY.md](SECURITY.md).
