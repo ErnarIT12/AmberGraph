@@ -10,7 +10,7 @@ use uuid::Uuid;
 pub(super) const MAX_BYTES: u64 = 50 * 1024 * 1024;
 /// Largest input file. Textbooks are mostly images (55-76 MB seen), so this is far above
 /// `MAX_BYTES`; the text they produce is still held to that. It bounds the memory a read takes.
-const MAX_FILE_BYTES: u64 = 300 * 1024 * 1024;
+pub(super) const MAX_FILE_BYTES: u64 = 300 * 1024 * 1024;
 const MAX_IMPORT_PATHS: usize = 1000;
 /// Note kinds written by an import; other frontmatter is treated as a hand-written note.
 pub(super) const KINDS: [&str; 15] = [
@@ -25,7 +25,7 @@ type Extracted = (Option<String>, String);
 pub(super) struct Metadata {
     pub id: Uuid,
     pub title: String,
-    /// Files only; a web page has `source_url` instead.
+    /// Local files only; a web page or a downloaded textbook has `source_url` instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_path: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -115,33 +115,56 @@ fn import_one(db: &mut Connection, vault: &Path, input: &Path) -> Result<Outcome
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    let note_kind = formats::kind(&kind).ok_or(Error::UnsupportedFormat)?;
-    let cap = input_cap(&kind);
+    import_file(db, vault, path, meta.len(), &kind, None)
+}
+
+/// A downloaded file's own title and place of origin, used instead of what the file says.
+struct Download<'a> {
+    title: &'a str,
+    url: &'a str,
+}
+
+/// The file at `path` (`len` bytes), read as a file with extension `kind`.
+fn import_file(
+    db: &mut Connection,
+    vault: &Path,
+    path: PathBuf,
+    len: u64,
+    kind: &str,
+    download: Option<Download>,
+) -> Result<Outcome> {
+    let note_kind = formats::kind(kind).ok_or(Error::UnsupportedFormat)?;
+    let cap = input_cap(kind);
     let (digest, (title, text)) = if kind == "epub" {
         // A book can be mostly images: hash it as a stream and read only the text parts.
-        let digest = hash_file(&path, meta.len(), cap)?;
+        let digest = hash_file(&path, len, cap)?;
         if let Some(outcome) = existing(db, &format!("{digest:x}"))? {
             return Ok(outcome);
         }
-        (digest, finish(&kind, epub_text(&path)?)?)
+        (digest, finish(kind, epub_text(&path)?)?)
     } else {
-        let bytes = read_limited(&path, meta.len(), cap)?;
+        let bytes = read_limited(&path, len, cap)?;
         let digest = Sha256::digest(&bytes);
         if let Some(outcome) = existing(db, &format!("{digest:x}"))? {
             return Ok(outcome);
         }
-        (digest, convert(&kind, bytes)?)
+        (digest, convert(kind, bytes)?)
     };
     let hash = format!("{digest:x}");
-    let title = match title {
-        Some(title) => title,
-        None => path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .ok_or(Error::InvalidPath)?
-            .to_owned(),
+    let (title, origin) = match download {
+        Some(from) => (from.title.to_owned(), Origin::Url(from.url.to_owned())),
+        None => {
+            let title = match title {
+                Some(title) => title,
+                None => path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .ok_or(Error::InvalidPath)?
+                    .to_owned(),
+            };
+            (title, Origin::File(path))
+        }
     };
-    let origin = Origin::File(path);
     store(
         db,
         vault,
@@ -437,6 +460,27 @@ impl Library {
         self.with_index(&vault, |db| {
             self.import_batch(&vault, db, paths, &|db, path| import_one(db, &vault, path))
         })
+    }
+
+    /// Saves a downloaded file of extension `kind` through the file pipeline, under `title` and
+    /// with `url` as its source: the temporary `file` is not recorded.
+    pub(super) fn import_download(
+        &self,
+        file: &Path,
+        kind: &str,
+        title: &str,
+        url: &str,
+    ) -> Result<ImportResult> {
+        let vault = self.vault()?;
+        let paths = [PathBuf::from(url)];
+        let mut results = self.with_index(&vault, |db| {
+            self.import_batch(&vault, db, &paths, &|db, _| {
+                let len = fs::metadata(file)?.len();
+                let from = Download { title, url };
+                import_file(db, &vault, file.to_owned(), len, kind, Some(from))
+            })
+        })?;
+        results.pop().ok_or(Error::Worker)
     }
 
     /// Saves an already fetched page; `url` is what the user asked for.

@@ -24,6 +24,9 @@ pub mod semantic;
 mod table;
 #[cfg(test)]
 pub(crate) mod tests;
+pub mod textbooks;
+#[cfg(test)]
+mod textbooks_tests;
 mod titles;
 mod vectors;
 #[cfg(test)]
@@ -67,6 +70,14 @@ pub enum Error {
     Model,
     Download,
     Busy,
+    /// No answer from the server, or the connection broke off.
+    Unreachable,
+    /// The server says the file is gone.
+    DeadLink,
+    /// The server answered with another error.
+    BadStatus,
+    /// The downloaded file is not what the list says it is.
+    WrongFormat,
     /// The vault was switched while a search was computing without the library lock.
     VaultChanged,
 }

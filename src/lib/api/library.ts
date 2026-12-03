@@ -1,5 +1,6 @@
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { isTauri } from '../tauri';
+import type { EntSubject } from './ent';
 
 export type LibraryError =
   | 'no_default_vault'
@@ -23,6 +24,11 @@ export type LibraryError =
   | 'database'
   | 'invalid_query'
   | 'worker'
+  | 'busy'
+  | 'unreachable'
+  | 'dead_link'
+  | 'bad_status'
+  | 'wrong_format'
   | 'vault_changed';
 
 export interface LibraryDocument {
@@ -89,3 +95,49 @@ export const rebuildIndex = () => call<SkippedNote[]>('rebuild_index');
 export const listSkipped = () => call<SkippedNote[]>('list_skipped');
 /** Full note text without BOM; slice with `start_utf16`/`end_utf16` from search hits. */
 export const readNote = (id: string) => call<string>('read_note', { documentId: id });
+
+export type TextbookLanguage = 'ru' | 'kk';
+
+/** An official free textbook of grades 7 to 11, as listed by the backend. */
+export interface Textbook {
+  id: string;
+  title: string;
+  grade: 7 | 8 | 9 | 10 | 11;
+  language: TextbookLanguage;
+  /** The ENT subjects the book serves. */
+  subjects: EntSubject[];
+  publisher: string;
+  year: number | null;
+  /** The publisher's page that offers the file. */
+  page_url: string;
+  /** What an import downloads. */
+  file_url: string;
+  format: 'epub' | 'pdf';
+  size_bytes: number | null;
+}
+
+/** Bytes received of the bytes expected; `total` is 0 while unknown. */
+export interface TextbookProgress {
+  done: number;
+  total: number;
+}
+
+export const listTextbooks = (subject?: EntSubject, language?: TextbookLanguage) =>
+  call<Textbook[]>('list_textbooks', { subject, language });
+
+/**
+ * Downloads a listed textbook from its publisher and imports it. Failures come back inline, like
+ * files; rejects with `busy` while another textbook import runs, and with `vault_changed` when
+ * another vault was chosen during the download. Null when cancelled.
+ */
+export async function importTextbook(
+  id: string,
+  onProgress: (progress: TextbookProgress) => void,
+): Promise<ImportResult | null> {
+  if (!isTauri()) return null;
+  const channel = new Channel<TextbookProgress>();
+  channel.onmessage = onProgress;
+  return invoke<ImportResult | null>('import_textbook', { id, onProgress: channel });
+}
+
+export const cancelTextbookImport = () => call<null>('cancel_textbook_import');

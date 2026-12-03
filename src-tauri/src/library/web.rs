@@ -1,13 +1,16 @@
 //! Fetching a web page for import: public http(s) addresses only, small, text only.
 use super::{Error, Result};
 use futures_util::StreamExt;
-use reqwest::{header, redirect::Policy, Client, Url};
+use reqwest::{header, redirect::Policy, Client, Response, Url};
 use std::{
+    io::Write,
     net::{IpAddr, SocketAddr},
     time::Duration,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(20);
+/// Longest silence of a server, while connecting or between two reads.
+pub(super) const IDLE: Duration = Duration::from_secs(30);
 const MAX_BYTES: usize = 5 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 5;
 
@@ -123,8 +126,12 @@ fn next_hop(from: &Url, location: &str, public_only: bool) -> Result<Url> {
 
 /// One client per hop, pinned to the addresses that were checked. A system proxy is never used:
 /// it would resolve the host itself and bypass that check.
-fn http_client(host: Option<&str>, addrs: &[SocketAddr]) -> Result<Client> {
-    let mut client = Client::builder().redirect(Policy::none()).no_proxy();
+fn http_client(host: Option<&str>, addrs: &[SocketAddr], idle: Duration) -> Result<Client> {
+    let mut client = Client::builder()
+        .redirect(Policy::none())
+        .no_proxy()
+        .connect_timeout(idle)
+        .read_timeout(idle);
     if let (Some(host), false) = (host, addrs.is_empty()) {
         client = client.resolve_to_addrs(host, addrs);
     }
@@ -159,70 +166,108 @@ pub(super) async fn fetch_with(
     {
         return Err(Error::Fetch);
     }
-    let mut url = parse_url(raw, public_only)?;
+    let url = parse_url(raw, public_only)?;
+    let mut headers = header::HeaderMap::new();
+    let value = |v: &str| header::HeaderValue::from_str(v).map_err(|_| Error::Fetch);
+    headers.insert(header::ACCEPT, value(accept)?);
+    if let Some(language) = language {
+        headers.insert(header::ACCEPT_LANGUAGE, value(language)?);
+    }
     tokio::time::timeout(TIMEOUT, async {
-        for _ in 0..=MAX_REDIRECTS {
-            let addrs = resolve(&url, public_only).await?;
-            let client = http_client(url.domain(), &addrs)?;
-            let mut request = client.get(url.clone()).header(header::ACCEPT, accept);
-            if let Some(language) = language {
-                request = request.header(header::ACCEPT_LANGUAGE, language);
-            }
-            let response = request.send().await.map_err(|_| Error::Fetch)?;
-            let status = response.status();
-            if status.is_redirection() {
-                let next = response
-                    .headers()
-                    .get(header::LOCATION)
-                    .and_then(|v| v.to_str().ok())
-                    .ok_or(Error::Fetch)?;
-                url = next_hop(&url, next, public_only)?;
-                continue;
-            }
-            if !status.is_success() {
-                return Err(Error::Fetch);
-            }
-            let content_type = response
-                .headers()
-                .get(header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let (mime, params) = content_type.split_once(';').unwrap_or((&content_type, ""));
-            let mime = mime.trim();
-            if !allowed_mimes.contains(&mime) {
-                return Err(Error::UnsupportedFormat);
-            }
-            let mime = mime.to_owned();
-            let charset = params
-                .split(';')
-                .find_map(|p| p.trim().strip_prefix("charset="))
-                .map(|c| c.trim_matches('"').to_owned());
-            if response
-                .content_length()
-                .is_some_and(|n| n > MAX_BYTES as u64)
-            {
-                return Err(Error::TooLarge);
-            }
-            let mut bytes = Vec::new();
-            let mut stream = response.bytes_stream();
-            while let Some(chunk) = stream.next().await {
-                bytes.extend_from_slice(&chunk.map_err(|_| Error::Fetch)?);
-                if bytes.len() > MAX_BYTES {
-                    return Err(Error::TooLarge);
-                }
-            }
-            return Ok(Page {
-                url,
-                bytes,
-                charset,
-                plain: mime == "text/plain",
-            });
+        let (url, response) = follow(url, public_only, IDLE, &|_| true, &headers).await?;
+        if !response.status().is_success() {
+            return Err(Error::Fetch); // also too many redirects
         }
-        Err(Error::Fetch) // too many redirects
+        let content_type = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let (mime, params) = content_type.split_once(';').unwrap_or((&content_type, ""));
+        let mime = mime.trim();
+        if !allowed_mimes.contains(&mime) {
+            return Err(Error::UnsupportedFormat);
+        }
+        let mime = mime.to_owned();
+        let charset = params
+            .split(';')
+            .find_map(|p| p.trim().strip_prefix("charset="))
+            .map(|c| c.trim_matches('"').to_owned());
+        let mut bytes = Vec::new();
+        save_body(response, &mut bytes, MAX_BYTES as u64, |_| ()).await?;
+        Ok(Page {
+            url,
+            bytes,
+            charset,
+            plain: mime == "text/plain",
+        })
     })
     .await
     .map_err(|_| Error::Fetch)?
+}
+
+/// GET with `headers`, following at most five redirects, each checked like the first request and
+/// by `allow`. Returns where it ended and that response, whatever its status; a redirect that
+/// cannot be followed is returned as it is. `Fetch` means no response came; a server may be
+/// silent for `idle` at most, also while the body is read.
+pub(super) async fn follow(
+    mut url: Url,
+    public_only: bool,
+    idle: Duration,
+    allow: &(dyn Fn(&Url) -> bool + Sync),
+    headers: &header::HeaderMap,
+) -> Result<(Url, Response)> {
+    let mut hops = 0;
+    loop {
+        let addrs = resolve(&url, public_only).await?;
+        let client = http_client(url.domain(), &addrs, idle)?;
+        let response = client
+            .get(url.clone())
+            .headers(headers.clone())
+            .send()
+            .await
+            .map_err(|_| Error::Fetch)?;
+        let location = response
+            .headers()
+            .get(header::LOCATION)
+            .and_then(|v| v.to_str().ok());
+        match location {
+            Some(location) if response.status().is_redirection() && hops < MAX_REDIRECTS => {
+                url = next_hop(&url, location, public_only)?;
+                if !allow(&url) {
+                    return Err(Error::InvalidUrl);
+                }
+                hops += 1;
+            }
+            _ => return Ok((url, response)),
+        }
+    }
+}
+
+/// Writes the body to `out`, refusing more than `cap` bytes, declared or sent; `seen` gets every
+/// piece once it is written. `Fetch` means the body broke off.
+pub(super) async fn save_body(
+    response: Response,
+    out: &mut impl Write,
+    cap: u64,
+    mut seen: impl FnMut(&[u8]),
+) -> Result<()> {
+    if response.content_length().is_some_and(|n| n > cap) {
+        return Err(Error::TooLarge);
+    }
+    let mut size = 0u64;
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|_| Error::Fetch)?;
+        size += chunk.len() as u64;
+        if size > cap {
+            return Err(Error::TooLarge);
+        }
+        out.write_all(&chunk)?;
+        seen(&chunk);
+    }
+    Ok(())
 }
 
 /// Text of a page in the charset its header or `<meta>` names, UTF-8 when none does.
@@ -250,7 +295,7 @@ pub(super) fn decode_bytes(bytes: &[u8], charset: Option<&str>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::{index, notes::Outcome, search, tests::setup};
     use super::*;
     use tokio::{
@@ -259,7 +304,9 @@ mod tests {
     };
 
     /// Serves (path, status, headers, body) routes on 127.0.0.1; returns the base URL.
-    async fn serve(routes: Vec<(&'static str, u16, String, Vec<u8>)>) -> String {
+    pub(in crate::library) async fn serve(
+        routes: Vec<(&'static str, u16, String, Vec<u8>)>,
+    ) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move {
@@ -299,7 +346,10 @@ mod tests {
             body.as_bytes().to_vec(),
         )
     }
-    fn redirect(path: &'static str, to: &str) -> (&'static str, u16, String, Vec<u8>) {
+    pub(in crate::library) fn redirect(
+        path: &'static str,
+        to: &str,
+    ) -> (&'static str, u16, String, Vec<u8>) {
         (path, 302, format!("Location: {to}\r\n"), Vec::new())
     }
 
@@ -457,7 +507,7 @@ mod tests {
         for name in ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
             std::env::set_var(name, &proxy_url);
         }
-        let client = http_client(None, &[]).unwrap();
+        let client = http_client(None, &[], IDLE).unwrap();
         for name in ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
             std::env::remove_var(name);
         }

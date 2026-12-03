@@ -23,6 +23,11 @@ const KNOWN_ERRORS: Record<LibraryError, true> = {
   database: true,
   invalid_query: true,
   worker: true,
+  busy: true,
+  unreachable: true,
+  dead_link: true,
+  bad_status: true,
+  wrong_format: true,
   vault_changed: true,
 };
 

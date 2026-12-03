@@ -1,14 +1,12 @@
 //! multilingual-e5-small (MIT) on candle (pure Rust, CPU): download, verification and inference.
 use super::embed::{normalize, Embedder, Kind};
-use super::{Error, Result};
+use super::{web, Error, Result};
 use candle_core::{DType, Device, Tensor};
 use candle_nn::VarBuilder;
 use candle_transformers::models::xlm_roberta::{Config, XLMRobertaModel};
-use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
-    io::Write,
     path::Path,
     sync::{Arc, Mutex},
     time::Duration,
@@ -54,7 +52,7 @@ pub fn is_downloaded(dir: &Path) -> bool {
 
 /// A server that keeps the connection alive with one byte per idle period must not hold the
 /// download (and its exclusive flag) forever.
-const TOTAL_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
+pub(super) const TOTAL_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 
 pub async fn download(dir: &Path, progress: impl FnMut(u64, u64)) -> Result<()> {
     let idle = Duration::from_secs(30);
@@ -115,28 +113,19 @@ async fn fetch(
             .await
             .and_then(|r| r.error_for_status())
             .map_err(|_| Error::Download)?;
-        if response
-            .content_length()
-            .is_some_and(|size| size > pin.max_bytes)
-        {
-            return Err(Error::Download);
-        }
         // Each attempt owns its temporary file. Dropping it also cleans up on cancellation.
         let mut file = tempfile::Builder::new().suffix(".part").tempfile_in(dir)?;
-        let mut size = 0u64;
         let mut hash = Sha256::new();
-        let mut stream = response.bytes_stream();
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|_| Error::Download)?;
-            size = size
-                .checked_add(chunk.len() as u64)
-                .filter(|n| *n <= pin.max_bytes)
-                .ok_or(Error::Download)?;
-            hash.update(&chunk);
-            file.write_all(&chunk)?;
+        web::save_body(response, &mut file, pin.max_bytes, |chunk| {
+            hash.update(chunk);
             done += chunk.len() as u64;
             progress(done, BYTES_TOTAL.max(done));
-        }
+        })
+        .await
+        .map_err(|e| match e {
+            Error::Io | Error::PermissionDenied => e,
+            _ => Error::Download,
+        })?;
         file.as_file().sync_all()?;
         if !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(pin.sha256) {
             return Err(Error::Download);
@@ -256,7 +245,7 @@ pub fn shared(dir: &Path) -> Result<Arc<E5>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Read;
+    use std::io::{Read, Write};
     use std::net::TcpListener;
 
     fn config() -> Config {
