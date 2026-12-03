@@ -45,14 +45,13 @@ const CASE: &[&str] = &[
     "ндегі",
 ];
 const POSSESSIVE: &[&str] = &[
-    "ымыз", "іміз", "ыңыз", "іңіз", "мыз", "міз", "ңыз", "ңіз", "ым", "ім", "ың", "ің", "сы", "сі",
-    "ы", "і",
+    "ымыз", "іміз", "ыңыз", "іңіз", "мыз", "міз", "ңыз", "ңіз", "сы", "сі", "ы", "і",
 ];
 const PLURAL: &[&str] = &["лар", "лер", "дар", "дер", "тар", "тер"];
-// The forms in -ғы/-гі are the same endings before a possessive (хандық, хандығы).
+// The forms in -ғы/-гі take the derivation off with its possessive in one step (хандығы).
 const DERIVATION: &[&str] = &[
-    "лық", "лік", "дық", "дік", "тық", "тік", "лығы", "лігі", "дығы", "дігі", "тығы", "тігі",
-    "сыз", "сіз", "шы", "ші",
+    "лық", "лік", "дық", "дік", "тық", "тік", "лығы", "лігі", "дығы", "дігі", "тығы", "тігі", "шы",
+    "ші",
 ];
 const LAYERS: [&[&str]; 4] = [CASE, POSSESSIVE, PLURAL, DERIVATION];
 
@@ -70,36 +69,65 @@ fn fits(root: &str, ending: &str) -> bool {
         "н" | "на" | "не" | "нда" | "нде" | "ндағы" | "ндегі" => {
             matches!(last, 'ы' | 'і')
         }
-        "ды" | "ді" | "дың" | "дің" | "дар" | "дер" | "дық" | "дік" | "дығы" | "дігі" => {
-            !VOWELS.contains(last)
+        "сы" | "сі" | "ны" | "ні" => VOWELS.contains(last),
+        // After a vowel these start with н or л instead.
+        "ды" | "ді" | "дың" | "дің" | "дар" | "дер" | "дық" | "дік" | "дығы" | "дігі"
+            if VOWELS.contains(last) =>
+        {
+            false
         }
+        _ if ending.starts_with(['д', 'ғ', 'г', 'б']) => !VOICELESS.contains(last),
         _ if ending.starts_with(['т', 'қ', 'к', 'п']) => VOICELESS.contains(last),
         _ => true,
     }
 }
 
-/// What is left of `word` after each ending removed, longest ending first; the last is the stem.
-/// The steps before it matter: «қарағандыда» must still meet «қарағанды», whose own tail looks
-/// like an ending.
-pub(super) fn stems(mut word: &str) -> Vec<&str> {
+pub(super) fn is_ending(word: &str) -> bool {
+    LAYERS.iter().any(|layer| layer.contains(&word))
+}
+
+/// The forms of `word` left as its endings come off, longest ending first. Every step is kept:
+/// «қарағандыда» must still meet «қарағанды», whose own tail looks like an ending. A step that
+/// can be read two ways gives both.
+pub(super) fn stems(word: &str) -> Vec<String> {
     let mut forms = Vec::new();
+    let mut word = word.to_owned();
     let mut layers: &[&[&str]] = &LAYERS;
-    while let Some((layer, root)) = layers
-        .iter()
-        .enumerate()
-        .flat_map(|(layer, endings)| {
-            endings.iter().filter_map(move |ending| {
-                let root = word.strip_suffix(ending)?;
-                fits(root, ending).then_some((layer, root))
+    loop {
+        let longest = layers
+            .iter()
+            .enumerate()
+            .flat_map(|(layer, endings)| endings.iter().map(move |&ending| (layer, ending)))
+            .filter(|(_, ending)| {
+                word.strip_suffix(ending)
+                    .is_some_and(|root| fits(root, ending))
             })
-        })
-        .min_by_key(|(_, root)| root.len())
-    {
-        forms.push(root);
-        word = root;
+            .max_by_key(|(_, ending)| ending.len());
+        let Some((layer, ending)) = longest else {
+            return forms;
+        };
+        // «құрылысы» is құрылы+сы or құрылыс+ы, «ауданы» is ауда+ны or аудан+ы.
+        if matches!(ending, "сы" | "сі" | "ны" | "ні") {
+            forms.push(word[..word.len() - 'ы'.len_utf8()].to_owned());
+        }
+        word.truncate(word.len() - ending.len());
+        // Before a possessive vowel a final қ, к or п is voiced: аумақ, аумағы.
+        if ending.starts_with(['ы', 'і']) {
+            let voiceless = match word.chars().next_back() {
+                Some('ғ') => Some('қ'),
+                Some('г') => Some('к'),
+                Some('б') => Some('п'),
+                _ => None,
+            };
+            if let Some(voiceless) = voiceless {
+                forms.push(word.clone());
+                word.pop();
+                word.push(voiceless);
+            }
+        }
+        forms.push(word.clone());
         layers = &layers[layer + 1..];
     }
-    forms
 }
 
 #[cfg(test)]
@@ -117,8 +145,9 @@ mod tests {
             ("жұмысшылардың", &["жұмысшылар", "жұмысшы", "жұмыс"]),
             ("жайлаудағы", &["жайлау"]),
             ("хандығы", &["хан"]),
+            ("хандығымыз", &["хандығ", "хандық", "хан"]),
             ("хандықтың", &["хандық", "хан"]),
-            ("ормансыз", &["орман"]),
+            ("құрылысының", &["құрылысы", "құрылыс", "құрылы"]),
             ("қарағандыда", &["қарағанды", "қарағанд"]),
             ("алматыда", &["алматы", "алмат"]),
         ] {

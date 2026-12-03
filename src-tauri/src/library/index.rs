@@ -192,14 +192,6 @@ fn cached_connection(path: &Path, vault: &Path) -> Result<Option<Connection>> {
     if tables != 6 {
         return Err(Error::CorruptIndex);
     }
-    if valid {
-        // Existing caches get the lookup index of today's schema without re-embedding;
-        // the old index on `document_id` alone is a prefix of it.
-        db.execute_batch(
-            "DROP INDEX IF EXISTS chunks_document;
-             CREATE INDEX IF NOT EXISTS chunks_document_start ON chunks(document_id,start);",
-        )?;
-    }
     Ok(valid.then_some(db))
 }
 
@@ -236,7 +228,7 @@ impl Library {
             )?;
         }
         tx.commit()?;
-        vectors::carry(&db, &self.cache.join("index.sqlite"));
+        vectors::carry(&db, &self.cache.join("index.sqlite"))?;
         db.close().map_err(|_| Error::Database)?;
         temp.as_file().sync_all()?;
         temp.persist(self.cache.join("index.sqlite"))
@@ -306,7 +298,12 @@ mod tests {
         let vault = lib.vault().unwrap();
         let mut old = lib.connection(&vault).unwrap();
         let chunks = vectors::missing(&old, 1).unwrap();
-        vectors::store(&mut old, &chunks, &[vec![1.0]]).unwrap();
+        vectors::store(&mut old, &chunks, &[vec![1.0, -2.5]]).unwrap();
+        let bytes = |db: &Connection| -> Vec<u8> {
+            db.query_row("SELECT data FROM vectors", [], |r| r.get(0))
+                .unwrap()
+        };
+        let stored = bytes(&old);
         old.execute_batch(
             "DROP TABLE terms;
             ALTER TABLE chunks ADD COLUMN lang TEXT NOT NULL DEFAULT 'kk';
@@ -324,9 +321,28 @@ mod tests {
             SCHEMA_VERSION
         );
         assert_eq!(vectors::counts(&db).unwrap(), (1, 1));
+        assert_eq!(bytes(&db), stored);
         assert_eq!(
             search::find(&db, "законы", 5).unwrap()[0].snippet,
             "⟦Законов⟧ Қазақстан"
         );
+    }
+
+    #[test]
+    fn v1_cache_without_vectors_rebuilds() {
+        let (_temp, lib, _) = indexed_vault(&[("note.md", "Законов")]);
+        let vault = lib.vault().unwrap();
+        lib.connection(&vault)
+            .unwrap()
+            .execute_batch(
+                "DROP TABLE vectors; DROP TABLE terms;
+                CREATE VIRTUAL TABLE terms USING fts5(ru, kk, other);
+                PRAGMA user_version=1;",
+            )
+            .unwrap();
+
+        let db = lib.connection(&vault).unwrap();
+        assert_eq!(vectors::counts(&db).unwrap(), (1, 0));
+        assert_eq!(search::find(&db, "законы", 5).unwrap().len(), 1);
     }
 }

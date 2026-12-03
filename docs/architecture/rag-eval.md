@@ -55,22 +55,30 @@ AMBER_E5_DIR=/path/to/multilingual-e5-small cargo test --release rag_eval::e5 --
 
 ## Keyword search in mixed notes (issue #37)
 
-**How a word is read.** The language is decided per word, and notes and queries are read the same way. A Cyrillic word with a Kazakh letter (`ә ғ қ ң ө ұ ү һ і`) is Kazakh. A Cyrillic word without one can be either, so it gets both readings: its Russian Snowball stem and its Kazakh forms, kept apart by a prefix so that a Russian stem never matches a Kazakh one. In «Қазақстан … законов» the query «законы» meets «законов» through the Russian reading, and «жайлау» meets «жайлауда» through the Kazakh one. Numbers, formulas and Latin words stay literal.
+**How a word is read.** The language is decided per word, and notes and queries are read the same way. A Cyrillic word with a Kazakh letter (`ә ғ қ ң ө ұ ү һ і`) is Kazakh. A Cyrillic word without one can be either, so it gets both readings: its Russian Snowball stem and its Kazakh forms, kept apart by a prefix so that a Russian stem never matches a Kazakh one. ё is folded into е before anything else, since books print both; because Snowball takes a final «-ем» for an ending, such a word is also kept whole, so «объем» still finds «объёма». In «Қазақстан … законов» the query «законы» meets «законов» through the Russian reading, and «жайлау» meets «жайлауда» through the Kazakh one. Numbers, formulas and Latin words stay literal.
 
-**Kazakh forms.** `library/kazakh.rs` removes at most one ending per layer, from the end of the word inwards (case, possessive, plural, derivation), longest first, and keeps at least three letters. An ending is removed only after a sound it can follow: «-ты», «-та», «-тар», «-қа» need a voiceless consonant, «-ды» and «-дар» cannot follow a vowel, and «-н», «-нда» follow the possessive «ы/і». That also keeps most Russian words whole («карты» gives «карт», not «кар»). The whole word and the form after each removed ending are indexed, so «Қарағандыда» still meets «Қарағанды», whose own tail looks like an ending. The code was written for Amber; the endings and consonant harmony were taken from Z. Dotton and J. D. Wagner, [*A Grammar of Kazakh*](https://slaviccenters.duke.edu/sites/slaviccenters.duke.edu/files/file-attachments/kazakh-grammar.pdf), sections 2.4.3, 3.1.1, 3.4 and 3.6. It is a light stemmer: two-letter roots («ел», «су») are never reached from their forms, and a root whose last consonant changes before a possessive («кітап», «кітабы») is not joined.
+**Kazakh forms.** `library/kazakh.rs` removes at most one ending per layer, from the end of the word inwards (case, possessive, plural, derivation), longest first, and keeps at least three letters. An ending is removed only after a sound it can follow:
 
-**Prefixes and stop words.** A Cyrillic word of five letters or more also matches as a prefix of a whole word: any such word in library search (every word must match), and only words with a Kazakh letter in retrieval (any word may match), which covers endings the stemmer does not know, such as a Russian one on a Kazakh name («Жәнібек», «Жәнібека»). The reverse, a query with the Russian ending, does not match. Common Russian and Kazakh words are left out of queries; a library search made only of them still searches for them. They stay in the index: removing them there changed no FTS number.
+- an ending in «т», «қ», «к» or «п» needs a voiceless consonant, and one in «д», «ғ», «г» or «б» cannot follow one;
+- the case endings, plural and derivation in «-ды», «-дар», «-дық» cannot follow a vowel;
+- «-сы» and «-ны» follow a vowel only, and «-н», «-нда» follow the possessive «ы/і».
 
-**Index.** The schema version is 3. Opening an older index rebuilds it from the vault and keeps the vectors of unchanged chunks (`v2_cache_rebuilds_mixed_terms_and_carries_matching_vectors`).
+That also keeps most Russian words whole («карты» gives «карт», not «кар»). The whole word and the form after each removed ending are indexed, so «Қарағандыда» still meets «Қарағанды», whose own tail looks like an ending. Two steps can be read two ways and give both forms: «құрылысы» is «құрылы» + «сы» or «құрылыс» + «ы» (likewise «-ны»: «ауданы»), and a final «қ», «к» or «п» is voiced before a possessive vowel («аумағы» gives «аумақ», «мектебі» gives «мектеп»). «-сыз» is not removed, because it turns a word into its opposite («теңсіздік», «тең»), and neither are the singular possessives «-ым», «-ың», which textbooks hardly use and which cut words such as «қысым» and «ғылым» (removing them changed no number). The code was written for Amber; the endings and consonant harmony were taken from Z. Dotton and J. D. Wagner, [*A Grammar of Kazakh*](https://slaviccenters.duke.edu/sites/slaviccenters.duke.edu/files/file-attachments/kazakh-grammar.pdf), sections 2.4.3, 3.1.1, 3.4 and 3.6.
+
+**Limits.** It is a light stemmer without a lexicon. Two-letter roots («ел», «су») are never reached from their forms. «алтын» and «алты», «барлық» and «бар», «бірлік» and «бір» share a form; «қаладағылар» and «осьтің» do not reach «қала» and «ось». A word with several readings has several index terms, and BM25 is not evened out for that.
+
+**Prefixes, stop words and hyphens.** A word of five letters or more also matches as a prefix of a whole word: in library search (every word must match) any word, so «photo» finds «photosynthesis»; in retrieval (any word may match) only words with a Kazakh letter, which covers endings the stemmer does not know, such as a Russian one on a Kazakh name («Жәнібек», «Жәнібека»). The reverse, a query with the Russian ending, does not match. In a query, a Kazakh ending written after a hyphen is dropped («ЮНЕСКО-ның», «КСР-і», «100-ге»). Common Russian and Kazakh words are left out of queries too; a library search made only of them still searches for them, which is why they stay in the index.
+
+**Index.** The schema version is 3. Opening an older index rebuilds it from the vault and keeps the vectors of unchanged chunks (`v2_cache_rebuilds_mixed_terms_and_carries_matching_vectors`, `v1_cache_without_vectors_rebuilds`). The copy takes 0.2 s for a book of 3,000 chunks (32 s when SQLite walked the document's chunks for every vector). A busy or locked database or a full disk fails the rebuild, so the previous index and its vectors are there for the next try.
 
 ### Before and after
 
-Release build, e5 revision `614241f6`, Windows 11 on x86-64, 2026-12-03. "Before" is the retrieval code of `main` at `d93fa6b` run on the same gold data as "after", including the section labels and the corrected held-out texts. Each cell is R@1 / R@5 / R@10 / MRR@10.
+Release build, e5 revision `614241f6`, Windows 11 on x86-64, 2026-12-03. "Before" is the retrieval code of `main` at `d93fa6b` run on the same gold data as "after", including the section labels and the corrected held-out texts (one passage that no question asks about was reworded afterwards). Each cell is R@1 / R@5 / R@10 / MRR@10.
 
 | Set | Mode | Before | After |
 |---|---|---|---|
-| main, 50 answerable | FTS | .580 / .780 / .800 / .669 | **.740 / .920 / .940 / .815** |
-| main, 25 Russian | FTS | .560 / .760 / .760 / .650 | .680 / .840 / .880 / .754 |
+| main, 50 answerable | FTS | .580 / .780 / .800 / .669 | **.760 / .920 / .940 / .825** |
+| main, 25 Russian | FTS | .560 / .760 / .760 / .650 | .720 / .840 / .880 / .774 |
 | main, 25 Kazakh | FTS | .600 / .800 / .840 / .688 | .800 / 1.000 / 1.000 / .877 |
 | ru, answer has Kazakh letters (6) | FTS | .500 / .500 / .500 / .500 | .833 / 1.000 / 1.000 / .875 |
 | kk, answer has no Kazakh letters (4) | FTS | .000 / .500 / .500 / .175 | .750 / 1.000 / 1.000 / .833 |
@@ -88,14 +96,19 @@ What each part is worth, FTS on the main set with one part changed (measured wit
 
 | Variant | R@1 / R@5 / R@10 / MRR@10 |
 |---|---|
-| kept | .740 / .920 / .940 / .815 |
-| words without a Kazakh letter read as Russian only | .640 / .880 / .900 / .742 |
-| no Kazakh stemmer (whole words and prefixes only) | .680 / .820 / .860 / .733 |
-| only the final stem, no form in between | .740 / .920 / .920 / .815 |
-| no stop words | .740 / .880 / .920 / .808 |
-| stop words removed from the index too | .740 / .920 / .940 / .815 |
-| no prefix in retrieval | .740 / .900 / .940 / .808 |
-| prefix in retrieval for every long word | .740 / .920 / .920 / .813 |
+| kept | .760 / .920 / .940 / .825 |
+| words without a Kazakh letter read as Russian only | .620 / .880 / .900 / .732 |
+| no Kazakh stemmer (whole words and prefixes only) | .660 / .820 / .860 / .723 |
+| only the final stem, no form in between | .760 / .920 / .920 / .825 |
+| voiced endings allowed after voiceless consonants | .740 / .920 / .940 / .815 |
+| no voiced-consonant reading before a possessive | .760 / .920 / .940 / .822 |
+| without the «-лығы», «-дігі», «-тығы» endings | .760 / .920 / .940 / .822 |
+| no stop words | .760 / .880 / .920 / .818 |
+| stop words removed from the index too | .780 / .920 / .940 / .836 |
+| no prefix in retrieval | .760 / .900 / .940 / .818 |
+| prefix in retrieval for every long word | .760 / .920 / .920 / .823 |
+
+The numbers did not move when the singular possessives or «-сыз» were removed too, when «-сы» and «-ны» were allowed after consonants or gave one form only, or when ё was kept apart from е: the questions do not exercise them, and unit tests do. Removing stop words from the index would gain one Kazakh question at R@1, at the price of library searches made only of such words.
 
 The fusion settings of #36 were not retuned. On the main set the grid at k = 1 now reads .80 / 1.00 / 1.00 / .866 (keyword weight 0.3), .80 / 1.00 / 1.00 / .878 (0.5, kept), .82 / 1.00 / 1.00 / .893 (0.7) and .74 / 1.00 / 1.00 / .853 (1.0). Better keywords may deserve a larger vote; deciding that needs questions written for it.
 
@@ -160,7 +173,7 @@ Adding the condition that the ten best cosines lie close together does not help:
 
 ## Locking
 
-`library::blocking` takes the file lock `library.lock` for a whole operation. Retrieval embedded the query (e5 on CPU) and scanned every vector inside it, so imports, reading and background indexing waited. Now `retrieve` hands the lock back around those two CPU-only steps (`Library::compute`) and holds it only for SQLite reads: one connection for an existence check of vectors in the notebook's documents (and, when there are none, for the keyword search itself), one read of the vectors of the right dimension into a packed buffer, and one batched read of the fused candidates, which replaces a query per chunk. An empty snapshot skips the scan. After each gap it takes the lock again and fails with `VaultChanged` (`vault_changed` in the UI: "The library changed while searching. Try again.") if the vault was switched meanwhile; `Busy` stays for a second run of the same task. The scan decodes the buffer 128 vectors at a time instead of allocating per chunk, and the bytes of each neighbour are compared with the row afterwards, so a vector replaced during the scan is never returned stale. `concurrent_reader_can_lock_and_list_documents_during_query_embedding` takes the lock from another handle and lists the index while the query is being embedded, then checks that the operation holds the lock again. Tests cover a vault switch in either gap, a rebuild during the scan (a deleted note is not returned and a reused rowid gets no vector vote), a reused rowid whose document is outside the documents asked for, and a query of the wrong width. The lookup of a chunk by document and offset has the index `chunks(document_id, start)`, created for new caches; existing caches of the same version get it when they are opened, and lose the older index on `document_id`, which it covers (`an_existing_index_gets_the_lookup_index_and_keeps_its_vectors`).
+`library::blocking` takes the file lock `library.lock` for a whole operation. Retrieval embedded the query (e5 on CPU) and scanned every vector inside it, so imports, reading and background indexing waited. Now `retrieve` hands the lock back around those two CPU-only steps (`Library::compute`) and holds it only for SQLite reads: one connection for an existence check of vectors in the notebook's documents (and, when there are none, for the keyword search itself), one read of the vectors of the right dimension into a packed buffer, and one batched read of the fused candidates, which replaces a query per chunk. An empty snapshot skips the scan. After each gap it takes the lock again and fails with `VaultChanged` (`vault_changed` in the UI: "The library changed while searching. Try again.") if the vault was switched meanwhile; `Busy` stays for a second run of the same task. The scan decodes the buffer 128 vectors at a time instead of allocating per chunk, and the bytes of each neighbour are compared with the row afterwards, so a vector replaced during the scan is never returned stale. `concurrent_reader_can_lock_and_list_documents_during_query_embedding` takes the lock from another handle and lists the index while the query is being embedded, then checks that the operation holds the lock again. Tests cover a vault switch in either gap, a rebuild during the scan (a deleted note is not returned and a reused rowid gets no vector vote), a reused rowid whose document is outside the documents asked for, and a query of the wrong width. The lookup of a chunk by document and offset has the index `chunks(document_id, start)`.
 
 ## Historical baseline (49 passages)
 
@@ -231,4 +244,4 @@ All Kazakh was written for this set. An AI review of PR #49 corrected some phras
 - Still doubtful: `kk-math-probability` («ойын сүйегі» for a die, «жұп санның түсуіне қолайлы үш нәтиже»), `kk-read-water` «…ұсақ тамшыларға айналады, олардан бұлт түзіледі», and the species names «самырсын», «сусар» in `kk-geo-altai`.
 - `kk-read-village`, `kk-read-sport` and `kk-geo-altai` avoid all Kazakh-only letters on purpose, which limits word choice: «Арман домбыра сазына тамсанады», «жарыста сайысады», «серуендеп, бой жазады», «саяхатшылар жиналады, … тау мен орманды тамашалайды». Any fix must keep them free of those letters.
 - Added with issue #36, not checked by a native speaker: the 16 Kazakh fact distractors (`kk-*-fact-*`; after review: «шөлді үстірт», «альпі шалғындары», «таутекелер», «қасқа жол», «балапан кезінен», «бір ішкенде»), the nine Kazakh near misses in `absent.json` (`kk-29` to `kk-37`) and the Kazakh passages and questions of `heldout.json` (`kk-held-*`, `kk-h-*`), in particular «Түрксіб», «Қашғарға сапар шегіп», «келтірілген квадрат теңдеу», «Дәрігерлік ғылым каноны» and the error text «Іздеу кезінде кітапхана өзгерді. Қайталап көріңіз.».
-- Reworded after the review of PR #52, also unchecked: «Түркістан–Сібір темір жолының (Түрксіб) құрылысы 1930 жылы аяқталды», «шамамен 980 жылы», «−p-ге, көбейтіндісі q-ға», «Көлсай көлдері», and «Оның аумағында көлдерінде құстар мекендейді» (two locatives in a row; «Оның көлдерінде…» may read better).
+- Reworded after the review of PR #52, also unchecked: «Түркістан–Сібір темір жолының (Түрксіб) құрылысы 1930 жылы аяқталды», «шамамен 980 жылы», «−p-ге, көбейтіндісі q-ға», «Көлсай көлдері», and «Оның аумағындағы көлдерде құстар мекендейді».

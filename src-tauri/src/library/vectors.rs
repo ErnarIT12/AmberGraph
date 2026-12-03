@@ -147,19 +147,35 @@ impl Snapshot {
 }
 
 /// Copies vectors of unchanged chunks (same document, same text) from the previous index, so a
-/// rebuild does not throw away hours of embedding. Best effort: any failure drops them.
-pub(super) fn carry(db: &Connection, old: &Path) {
+/// rebuild does not throw away hours of embedding. A busy or locked database and a full disk
+/// fail the rebuild, which keeps the previous index for the next try; any other failure (a
+/// damaged index, one without vectors) drops them.
+pub(super) fn carry(db: &Connection, old: &Path) -> Result<()> {
+    use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked, DiskFull};
     let Some(old) = old.to_str().filter(|_| old.is_file()) else {
-        return;
+        return Ok(());
     };
-    let _ = db.execute("ATTACH DATABASE ? AS old", [old]).and_then(|_| {
+    let copied = db.execute("ATTACH DATABASE ? AS old", [old]).and_then(|_| {
         db.execute(
+            // The unary + keeps SQLite off `chunks_document_start`, which would compare each
+            // old vector with every chunk of its document; it indexes the texts instead.
             "INSERT OR IGNORE INTO vectors(chunk_id,dim,data)
              SELECT n.id,v.dim,v.data FROM old.vectors v
              JOIN old.chunks o ON o.id=v.chunk_id
-             JOIN chunks n ON n.document_id=o.document_id AND n.text=o.text",
+             JOIN chunks n ON +n.document_id=o.document_id AND n.text=o.text",
             [],
         )
     });
     let _ = db.execute("DETACH DATABASE old", []);
+    match copied {
+        Err(error)
+            if matches!(
+                error.sqlite_error_code(),
+                Some(DatabaseBusy | DatabaseLocked | DiskFull)
+            ) =>
+        {
+            Err(error.into())
+        }
+        _ => Ok(()),
+    }
 }

@@ -20,7 +20,7 @@ use tempfile::TempDir;
 /// Losing one answer fails it (a question is 0.04).
 /// A change that moves the numbers updates these and the doc.
 const FTS_FLOORS: [(Lang, [f64; 4]); 2] = [
-    (Lang::Ru, [0.675, 0.835, 0.875, 0.749]),
+    (Lang::Ru, [0.715, 0.835, 0.875, 0.769]),
     (Lang::Kk, [0.795, 0.995, 0.995, 0.872]),
 ];
 

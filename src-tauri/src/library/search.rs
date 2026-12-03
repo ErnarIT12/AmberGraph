@@ -53,21 +53,31 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
         .filter(|s| !s.is_empty())
 }
 
+/// Lowercase, with ё folded into е: books drop its dots as often as they print them.
+fn fold(text: &str) -> String {
+    text.to_lowercase().replace('ё', "е")
+}
+
 fn has_kazakh_letters(word: &str) -> bool {
     word.contains(['ә', 'ғ', 'қ', 'ң', 'ө', 'ұ', 'ү', 'һ', 'і'])
 }
 
-/// The index terms of one lowercase word, the same for notes and queries. A Cyrillic word
+/// The index terms of one folded word, the same for notes and queries. A Cyrillic word
 /// without a Kazakh letter may be Russian or Kazakh, so it gets both readings; the prefixes keep
 /// the Russian stems (r), Kazakh forms (k) and everything else (x) apart.
 fn readings(word: &str, russian: &Stemmer) -> Vec<String> {
     let kazakh = has_kazakh_letters(word);
-    if !kazakh && !word.chars().all(|c| matches!(c, 'а'..='я' | 'ё')) {
+    if !kazakh && !word.chars().all(|c| matches!(c, 'а'..='я')) {
         return vec![format!("x{word}")];
     }
     let mut terms = Vec::new();
     if !kazakh {
-        terms.push(format!("r{}", russian.stem(word)));
+        let stem = russian.stem(word);
+        // Snowball takes a final -ем for an ending, so «объем» (объём) would miss «объёма».
+        if word.ends_with("ем") && stem != word {
+            terms.push(format!("r{word}"));
+        }
+        terms.push(format!("r{stem}"));
     }
     // The whole word too: a bare name can look suffixed (Қазақстан ends in -тан).
     terms.push(format!("k{word}"));
@@ -83,7 +93,7 @@ pub(super) fn analyze(text: &str, stemmer: &Stemmer) -> String {
     // FTS5 splits tokens at `|`, while `snippet` splits its marked copy at spaces only, so
     // a hit on any reading of a word lands on that word.
     words(text)
-        .map(|word| readings(&word.to_lowercase(), stemmer).join("|"))
+        .map(|word| readings(&fold(word), stemmer).join("|"))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -214,13 +224,22 @@ pub(super) fn find_in(
         return Err(Error::InvalidQuery);
     }
     let stemmer = russian();
-    let lower = query.to_lowercase();
-    let mut searched: Vec<&str> = words(&lower)
+    let lower = fold(query);
+    // «ЮНЕСКО-ның», «КСР-і», «100-ге»: an ending written apart is not a word to search for.
+    let typed: Vec<&str> = words(&lower)
+        .filter(|word| {
+            let before = &lower[..word.as_ptr() as usize - lower.as_ptr() as usize];
+            !(before.ends_with('-') && kazakh::is_ending(word))
+        })
+        .collect();
+    let mut searched: Vec<&str> = typed
+        .iter()
+        .copied()
         .filter(|word| !STOP_WORDS.contains(word))
         .collect();
     // A library search for nothing but common words still means those words.
     if searched.is_empty() && matches!(mode, Words::All) {
-        searched = words(&lower).collect();
+        searched = typed;
     }
     let mut seen = std::collections::HashSet::new();
     // Only generated literals and operators reach MATCH.
@@ -236,7 +255,8 @@ pub(super) fn find_in(
             let terms: Vec<_> = readings(word, &stemmer)
                 .into_iter()
                 .map(|term| {
-                    let star = if prefix && term.strip_prefix('k') == Some(word) {
+                    // The whole word (k or x), never a Russian stem.
+                    let star = if prefix && !term.starts_with('r') && &term[1..] == word {
                         "*"
                     } else {
                         ""
@@ -339,6 +359,114 @@ mod tests {
                 assert_eq!(hits[0].snippet, format!("⟦{note}⟧"));
             }
         }
+    }
+
+    #[test]
+    fn kazakh_endings_join_the_forms_of_a_word_and_keep_other_words_apart() {
+        let stemmer = russian();
+        let meet = |a: &str, b: &str| {
+            let b = readings(b, &stemmer);
+            readings(a, &stemmer).iter().any(|term| b.contains(term))
+        };
+        for (a, b) in [
+            ("көтеріліс", "көтерілісі"),
+            ("құрылыс", "құрылысы"),
+            ("құрылыс", "құрылысының"),
+            ("құрылысы", "құрылысының"),
+            ("облыс", "облысы"),
+            ("қозғалыс", "қозғалысы"),
+            ("өріс", "өрісі"),
+            ("соғыс", "соғысы"),
+            ("аудан", "ауданы"),
+            ("орман", "орманы"),
+            ("өзен", "өзені"),
+            ("электрон", "электроны"),
+            ("аумақ", "аумағы"),
+            ("бөлік", "бөлігі"),
+            ("топырақ", "топырағы"),
+            ("жапырақ", "жапырағы"),
+            ("жүрек", "жүрегі"),
+            ("тізбек", "тізбегі"),
+            ("мектеп", "мектебі"),
+            ("хандық", "хандығы"),
+            ("хандық", "хандығымыз"),
+            ("хандығы", "хандығымыз"),
+        ] {
+            assert!(meet(a, b), "{a} and {b} must meet");
+        }
+        for (a, b) in [
+            // -сы and -ны only follow a vowel.
+            ("қарсы", "қар"),
+            ("барсы", "бар"),
+            ("весны", "вес"),
+            ("видны", "вид"),
+            ("полны", "пол"),
+            // -сыз turns a word into its opposite; -ым is not stripped.
+            ("теңсіз", "тең"),
+            ("қысым", "қыс"),
+            // -н and -нда follow a possessive vowel.
+            ("қазан", "қаза"),
+            ("команда", "кома"),
+            // -ды cannot follow a vowel, -ты needs a voiceless consonant, -ге cannot follow one
+            // (the dative of мектеп is мектепке).
+            ("обеды", "обе"),
+            ("карты", "кар"),
+            ("мектепге", "мектеп"),
+            // A root keeps three letters.
+            ("суға", "су"),
+        ] {
+            assert!(!meet(a, b), "{a} and {b} must not meet");
+        }
+    }
+
+    #[test]
+    fn yo_and_ye_are_one_letter() {
+        for (note, query) in [
+            ("учёные", "ученые"),
+            ("ученые", "учёные"),
+            ("объёма", "объем"),
+            ("объема", "объём"),
+            ("пчела", "пчёлы"),
+            ("Пчёлы", "пчела"),
+        ] {
+            let (_temp, lib, _) = indexed_vault(&[("note.md", note)]);
+            let db = lib.connection(&lib.vault().unwrap()).unwrap();
+            for mode in [Words::All, Words::Any] {
+                let hits = find_in(&db, query, 10, None, mode).unwrap();
+                assert_eq!(hits.len(), 1, "{query} -> {note}");
+                assert_eq!(hits[0].snippet, format!("⟦{note}⟧"));
+            }
+        }
+    }
+
+    #[test]
+    fn library_search_completes_a_long_typed_word_in_any_script() {
+        let (_temp, lib, _) = indexed_vault(&[
+            ("latin.md", "Photosynthesis"),
+            ("russian.md", "Законодательство"),
+            ("kazakh.md", "Қазақстандықтар"),
+        ]);
+        let db = lib.connection(&lib.vault().unwrap()).unwrap();
+        for (query, title) in [
+            ("photo", "latin"),
+            ("закон", "russian"),
+            ("қазақ", "kazakh"),
+        ] {
+            assert_eq!(titles(&db, query, Words::All), [title], "{query}");
+        }
+        // Retrieval completes Kazakh words only.
+        assert!(titles(&db, "photo закон", Words::Any).is_empty());
+    }
+
+    #[test]
+    fn an_ending_after_a_hyphen_is_not_searched_for() {
+        let (_temp, lib, _) = indexed_vault(&[("unesco.md", "ЮНЕСКО-ның тізімі.")]);
+        let db = lib.connection(&lib.vault().unwrap()).unwrap();
+        for mode in [Words::All, Words::Any] {
+            assert_eq!(titles(&db, "ЮНЕСКО-ға", mode), ["unesco"]);
+        }
+        // Only after a hyphen: on its own it is a word like any other.
+        assert!(titles(&db, "ЮНЕСКО ға", Words::All).is_empty());
     }
 
     #[test]
