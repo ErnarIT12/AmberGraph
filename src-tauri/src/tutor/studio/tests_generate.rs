@@ -225,6 +225,14 @@ async fn a_quiz_is_generated_from_the_sources_saved_and_reloaded() {
         .starts_with("A derivative is the slope"));
     assert!(item.progress.is_none());
 
+    let body: Value = serde_json::from_str(&w.server.seen.lock().unwrap()[0].body).unwrap();
+    let format = &body["response_format"];
+    assert_eq!(format["type"], "json_schema");
+    assert_eq!(
+        format["json_schema"]["schema"]["required"],
+        json!(["questions"])
+    );
+
     // What the model was sent.
     let request = w.request(0);
     assert!(request[0].1.starts_with("You write practice quizzes"));
@@ -530,6 +538,24 @@ async fn an_unreadable_answer_is_retried_once() {
 }
 
 #[tokio::test]
+async fn a_truncated_quiz_requests_a_shorter_complete_answer_even_if_json_parses() {
+    let calls = AtomicUsize::new(0);
+    let w = world(move |_| {
+        if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            sse(&(openai_chunk(&quiz_answer().to_string()) +
+                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n"))
+        } else {
+            answer_json(&quiz_answer())
+        }
+    }, true).await;
+    w.generate(w.calc, Kind::Quiz, None, None).await.unwrap();
+    assert_eq!(w.requests(), 2);
+    let retry = w.request(1);
+    let hint = &retry.last().unwrap().1;
+    assert!(hint.contains("shorter") && hint.contains("cites"), "{hint}");
+}
+
+#[tokio::test]
 async fn an_answer_that_stays_unreadable_saves_nothing() {
     for (kind, bad) in [
         (Kind::Quiz, answer("I cannot do that.")),
@@ -556,6 +582,12 @@ async fn an_answer_that_stays_unreadable_saves_nothing() {
 async fn bad_input_is_refused_before_anything_is_sent() {
     let w = world(|_| answer_json(&quiz_answer()), true).await;
     let invalid = Error::Tutor(TutorError::InvalidInput);
+    for bad in ["2026-02-29", "2026-12-01T00:15:00+05:00", "today"] {
+        assert_eq!(
+            prepare(&w.lib, w.calc, Kind::Plan, None, None, bad, None).err(),
+            Some(invalid)
+        );
+    }
     let theory = |topic: Option<&'static str>| w.generate(w.calc, Kind::Theory, topic, None);
     assert_eq!(theory(None).await.unwrap_err(), invalid);
     assert_eq!(theory(Some("  \n ")).await.unwrap_err(), invalid);

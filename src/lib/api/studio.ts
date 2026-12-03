@@ -98,8 +98,14 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T | n
   return isTauri() ? invoke<T>(command, args) : Promise.resolve(null);
 }
 
+function localDate(now: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+
 export const studioGenerate = (request: GenerateRequest) =>
-  call<StudioItem>('studio_generate', { ...request });
+  call<StudioItem>('studio_generate', { ...request, today: localDate(new Date()) });
+
 export const listStudio = (notebookId: string) =>
   call<StudioSummary[]>('list_studio', { notebookId });
 export const loadStudioItem = (notebookId: string, itemId: string) =>

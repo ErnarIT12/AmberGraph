@@ -32,5 +32,13 @@
   { "text": "**bold [1]** and *em [2]*", "cited": [1, 2] },
   { "text": "| a | b |\n|---|---|\n| $[1]$ | `[2]` |\n| [3] | x |", "cited": [3] },
   { "text": "- item [1]\n- another $[2]$\n- `[3]`", "cited": [1] },
-  { "text": "## Heading [1]\n> quote $[2]$ [3]", "cited": [1, 3] }
+  { "text": "## Heading [1]\n> quote $[2]$ [3]", "cited": [1, 3] },
+  { "text": "*a $x* [1] *b$*", "cited": [1] },
+  { "text": "*a `x* [1] *b`*", "cited": [1] },
+  { "text": "word*a $x* [1] *b$* and [2]", "cited": [2] },
+  { "text": "[1,\n  \n2] [3,\r\n\r\n4] [5,\n6]", "cited": [5, 6] },
+  { "text": "| \\(a | [1] b\\) |\n|---|---|\n| \\[x | [2] y\\] | [3] |", "cited": [1, 2] },
+  { "text": "A|B|C\n-|-|-\n$|x[1]|$ | `a|[2]` | \\| [3]", "cited": [3] },
+  { "text": "Not a table \\(a | [1] b\\) [2]", "cited": [2] },
+  { "text": "Delimited \\(a\u2028[1] b\\) and \\[a\u2029[2] b\\] stay prose.", "cited": [1, 2] }
 ]

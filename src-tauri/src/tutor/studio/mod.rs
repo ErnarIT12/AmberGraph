@@ -6,6 +6,7 @@ pub mod generate;
 pub mod keep;
 mod parse;
 mod render;
+mod schema;
 pub mod store;
 #[cfg(test)]
 mod tests_generate;

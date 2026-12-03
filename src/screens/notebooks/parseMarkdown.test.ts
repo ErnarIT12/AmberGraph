@@ -191,6 +191,24 @@ describe('long lines', () => {
     }
   });
 
+  it('keeps spans across the former chunk boundary and across multiple chunks', () => {
+    for (const prefix of ['a'.repeat(1022), 'word '.repeat(204)]) {
+      const formula = 'x + '.repeat(600) + '1';
+      expect(parseInline(prefix + '$' + formula + '$ **bold phrase**')).toEqual([
+        t(prefix),
+        m(formula),
+        t(' '),
+        { type: 'strong', children: [t('bold phrase')] },
+      ]);
+      expect(parseInline(prefix + '**bold phrase**')).toEqual([
+        t(prefix),
+        { type: 'strong', children: [t('bold phrase')] },
+      ]);
+    }
+    const word = 'ә'.repeat(100_000);
+    expect(parseInline(word)).toEqual([t(word)]);
+  });
+
   it('still reads formatting inside a long paragraph', () => {
     const nodes = parseInline(`${'word '.repeat(600)}**bold** and $x$`);
     expect(nodes.some((n) => n.type === 'strong')).toBe(true);

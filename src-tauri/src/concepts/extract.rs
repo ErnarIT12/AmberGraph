@@ -399,6 +399,18 @@ impl Model<'_> {
         format: &mut Option<ResponseFormat>,
         parse: impl Fn(&str) -> Option<T>,
     ) -> std::result::Result<T, Stop> {
+        self.ask_with_hint(message, format, prompt::RETRY, parse)
+            .await
+    }
+
+    /// Retry with the caller's instructions for repairing an unreadable answer.
+    pub(crate) async fn ask_with_hint<T>(
+        &self,
+        message: String,
+        format: &mut Option<ResponseFormat>,
+        retry_hint: &str,
+        parse: impl Fn(&str) -> Option<T>,
+    ) -> std::result::Result<T, Stop> {
         let readable = |done: &Completion| {
             (done.stop_reason != StopReason::MaxTokens)
                 .then(|| parse(&done.text))
@@ -416,7 +428,12 @@ impl Model<'_> {
         if !first.text.trim().is_empty() {
             messages.push(say(Role::Assistant, &first.text));
         }
-        messages.push(say(Role::User, prompt::RETRY));
+        let hint = if first.stop_reason == StopReason::MaxTokens {
+            format!("The answer reached the token limit. Write a shorter, complete answer. {retry_hint}")
+        } else {
+            retry_hint.to_owned()
+        };
+        messages.push(say(Role::User, &hint));
         let second = self.attempt_stepping(&messages, format).await?;
         readable(&second).ok_or(Stop::Failed(ConceptError::UnreadableAnswer.into()))
     }

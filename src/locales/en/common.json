@@ -759,7 +759,7 @@
       "model": "The search model couldn’t run.",
       "download": "The search model couldn’t be downloaded. Check your connection.",
       "busy": "Another task is already running.",
-      "has_chats": "This notebook still has chats.",
+      "has_chats": "This notebook still contains chats or Studio items.",
       "no_passages": "Nothing to build on yet. Add sources that contain text.",
       "unreadable_answer": "The model’s answer couldn’t be read. Try again.",
       "refused": "The model declined to answer."

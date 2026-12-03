@@ -23,63 +23,75 @@ export const MAX_TABLE_COLS = 50;
 export const MAX_TABLE_ROWS = 500;
 const MAX_MATH_LINES = 200;
 
-// At one position the first alternative wins. `$x$` opens at a non-space and closes at a
-// non-space that is not followed by a digit, so prices like "$5 and $10" stay text.
-// The backend reads the same pattern to keep the sources a chat cites (tutor/citations.rs); the
-// cases in tutor/citation_cases.json test both.
-const INLINE =
-  /\\\$|`([^`\n]+)`|\$\$([^\n]+?)\$\$|\\\((.+?)\\\)|\\\[(.+?)\\\]|(?<!\d)\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<![\s\\])\$(?!\d)|\*\*(?=\S)([^\n]+?)(?<=\S)\*\*|(?<![*\w])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![*\w])|\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\]/gu;
-
 function pushText(out: Inline[], text: string) {
   const prev = out[out.length - 1];
   if (prev?.type === 'text') prev.text += text;
   else if (text) out.push({ type: 'text', text });
 }
 
-/** Longest stretch parsed in one go: the patterns above rescan to the end when a closer is missing. */
-const CHUNK = 1024;
-
-export function parseInline(text: string): Inline[] {
-  if (text.length > CHUNK) {
-    // A very long line is parsed piece by piece at spaces, so a stray opener cannot make it quadratic.
-    const out: Inline[] = [];
-    for (let from = 0; from < text.length;) {
-      let to = Math.min(from + CHUNK, text.length);
-      if (to < text.length) to = Math.max(text.lastIndexOf(' ', to) + 1, from + 1);
-      for (const node of parseChunk(text.slice(from, to))) {
-        if (node.type === 'text') pushText(out, node.text);
-        else out.push(node);
-      }
-      from = to;
+/** Closers that may have other openers before them. Cache the next match so that a line
+ * full of unmatched openers only searches the remaining text once per delimiter. */
+function nextCloser(pattern: RegExp) {
+  let next = -1;
+  return (text: string, from: number) => {
+    if (next < from) {
+      pattern.lastIndex = from;
+      next = pattern.exec(text)?.index ?? Infinity;
     }
-    return out;
-  }
-  return parseChunk(text);
+    return next;
+  };
 }
 
-function parseChunk(text: string): Inline[] {
+/** Read whole spans even on long lines. The backend follows the same rules in citations.rs. */
+export function parseInline(text: string): Inline[] {
   const out: Inline[] = [];
+  // Code, single-dollar math, emphasis and citations stop at the next competing delimiter.
+  // The other alternatives match just the opener; their closers are looked up below.
+  const inline =
+    /\\\$|`([^`\n]+)`|\$\$|\\\(|\\\[|(?<!\d)\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<![\s\\])\$(?!\d)|\*\*(?=\S)|(?<![*\w])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![*\w])|\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\]/gu;
+  const closer = {
+    '\\(': nextCloser(/\\\)/gu),
+    '\\[': nextCloser(/\\\]/gu),
+    $$: nextCloser(/\$\$/gu),
+    '**': nextCloser(/(?<=\S)\*\*/gu),
+  };
+  const lineEnd = nextCloser(/\n/gu);
+  const texLineEnd = nextCloser(/[\n\r\u2028\u2029]/gu);
   let last = 0;
-  for (const match of text.matchAll(INLINE)) {
-    const [whole, code, display, paren, square, dollar, strong, em, cite] = match;
-    pushText(out, text.slice(last, match.index));
-    const math = display ?? paren ?? square ?? dollar;
-    if (whole === '\\$') pushText(out, '$');
-    else if (code !== undefined) out.push({ type: 'code', text: code });
-    else if (math !== undefined) out.push({ type: 'math', text: math.trim() });
-    else if (strong !== undefined) out.push({ type: 'strong', children: parseInline(strong) });
-    else if (em !== undefined) out.push({ type: 'em', children: parseInline(em) });
-    else if (cite !== undefined) {
-      const numbers = cite.split(',').map((n) => Number(n.trim()));
-      out.push({ type: 'cite', numbers, raw: whole });
-    }
-    last = match.index + whole.length;
+  for (let match = inline.exec(text); match; match = inline.exec(text)) {
+    const [marker, code, dollar, em, cite] = match;
+    const at = match.index;
+    let node: Inline;
+    if (marker === '\\(' || marker === '\\[' || marker === '$$' || marker === '**') {
+      const from = inline.lastIndex;
+      const close = closer[marker](text, from + 1);
+      const endOfLine = marker.startsWith('\\') ? texLineEnd : lineEnd;
+      if (close >= endOfLine(text, from)) {
+        inline.lastIndex = at + 1;
+        continue;
+      }
+      const inside = text.slice(from, close);
+      node =
+        marker === '**'
+          ? { type: 'strong', children: parseInline(inside) }
+          : { type: 'math', text: inside.trim() };
+      inline.lastIndex = close + 2;
+    } else if (code !== undefined) node = { type: 'code', text: code };
+    else if (dollar !== undefined) node = { type: 'math', text: dollar.trim() };
+    else if (em !== undefined) node = { type: 'em', children: parseInline(em) };
+    else if (cite !== undefined)
+      node = { type: 'cite', numbers: cite.split(',').map(Number), raw: marker };
+    else node = { type: 'text', text: '$' };
+    pushText(out, text.slice(last, at));
+    if (node.type === 'text') pushText(out, node.text);
+    else out.push(node);
+    last = inline.lastIndex;
   }
   pushText(out, text.slice(last));
   return out;
 }
 
-/** Index of the `$` that closes a formula opened at `open`, by the same rules as INLINE; or -1. */
+/** Index of the `$` that closes a formula opened at `open`, for the table row splitter; or -1. */
 function dollarCloser(text: string, open: number): number {
   for (let j = open + 2; j < text.length; j += 1) {
     if (text[j] !== '$' || /[\s\\]/.test(text[j - 1] ?? '') || /\d/.test(text[j + 1] ?? ''))

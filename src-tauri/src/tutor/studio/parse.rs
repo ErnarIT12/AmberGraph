@@ -6,7 +6,10 @@ use super::data::{
 };
 use super::Kind;
 use crate::concepts::prompt::{capped, json_value};
-use crate::tutor::{calendar, citations::cited_numbers};
+use crate::tutor::{
+    calendar,
+    citations::{cited_numbers, keep_real_cites},
+};
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -14,7 +17,7 @@ pub const QUIZ_DEFAULT: usize = 10;
 pub const QUIZ_MAX: usize = 30;
 pub const CARDS_DEFAULT: usize = 15;
 pub const CARDS_MAX: usize = 50;
-const MAX_DEPTH: usize = 3;
+pub(super) const MAX_DEPTH: usize = 3;
 const MAX_NODES: usize = 60;
 const MAX_DAYS: usize = 120;
 const MAX_TASKS: usize = 8;
@@ -189,28 +192,6 @@ fn plan(value: &Value, spec: &Spec) -> Option<Data> {
             days: days.into_iter().map(|(_, d)| d).collect(),
         })
     })
-}
-
-/// `markdown` without citations to passages that do not exist.
-fn keep_real_cites(markdown: &str, sources: u32) -> String {
-    let mut out = String::with_capacity(markdown.len());
-    let mut rest = markdown;
-    while let Some(i) = rest.find('[') {
-        out.push_str(&rest[..i]);
-        let tail = &rest[i..];
-        let digits = tail[1..].bytes().take_while(u8::is_ascii_digit).count();
-        let number = tail[1..1 + digits].parse::<u32>().ok();
-        let dangling = tail[1 + digits..].starts_with(']')
-            && digits > 0
-            && !number.is_some_and(|n| (1..=sources).contains(&n));
-        let skip = if dangling { digits + 2 } else { 1 };
-        if !dangling {
-            out.push_str(&tail[..skip]);
-        }
-        rest = &tail[skip..];
-    }
-    out.push_str(rest);
-    out
 }
 
 fn theory(value: &Value, spec: &Spec, topic: &str) -> Option<Data> {

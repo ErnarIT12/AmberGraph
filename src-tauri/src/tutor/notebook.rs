@@ -432,11 +432,15 @@ pub fn update(vault: &Path, id: Uuid, patch: NotebookPatch) -> Result<Notebook> 
     Ok(notebook)
 }
 
-fn has_chats(dir: &Path) -> Result<bool> {
-    match fs::read_dir(checked_dir(&dir.join(CHATS))?) {
-        Ok(chats) => {
-            for chat in chats {
-                if chat?.path().extension().is_some_and(|e| e == "md") {
+fn has_markdown(dir: &Path) -> Result<bool> {
+    match fs::read_dir(checked_dir(dir)?) {
+        Ok(entries) => {
+            for entry in entries {
+                if entry?
+                    .path()
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+                {
                     return Ok(true);
                 }
             }
@@ -447,19 +451,20 @@ fn has_chats(dir: &Path) -> Result<bool> {
     }
 }
 
-/// Deletes a notebook. Chats are only deleted with `force`; without it the folder keeps
+/// Deletes a notebook. Chats and Studio items are only deleted with `force`; without it the folder keeps
 /// any file that is not Amber's, and goes away only when nothing is left.
 pub fn delete(vault: &Path, id: Uuid, force: bool) -> Result<()> {
     let dir = checked_dir(&find(vault, id)?.dir)?;
     if force {
         fs::remove_dir_all(&dir)?;
-    } else if has_chats(&dir)? {
+    } else if has_markdown(&dir.join(CHATS))? || has_markdown(&dir.join("studio"))? {
         return Err(TutorError::HasChats.into());
     } else {
         ent_store::delete_records(&dir)?;
         fs::remove_file(dir.join(FILE))?;
         // Best effort: foreign files in these folders stay.
         let _ = fs::remove_dir(dir.join(CHATS));
+        let _ = fs::remove_dir(dir.join("studio"));
         let _ = fs::remove_dir(&dir);
     }
     Ok(())

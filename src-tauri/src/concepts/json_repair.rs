@@ -1,17 +1,18 @@
-//! Models put LaTeX in JSON strings and often forget to double its backslashes. `\frac` is then
-//! an invalid escape, and `\theta` or `\times` are valid ones that silently turn into a tab or
-//! newline. This repairs the text before it is parsed; correctly doubled input is unchanged.
+//! Repair single LaTeX backslashes in model JSON before JSON decoding can turn them into
+//! control characters. Correctly doubled backslashes and Unicode escapes pass through.
 
-/// LaTeX commands that start with `n`, `r` or `t`, which JSON would read as `\n`, `\r`, `\t`.
-/// Matched whole, so prose like "\nThe" (a newline, then a word) stays a newline.
+/// Common control words that JSON could decode as a newline, return or tab. Only whole
+/// TeX names match: a newline followed by "The" in prose stays a newline.
 const COMMANDS: &[&str] = &[
     "nabla",
     "ne",
     "neq",
+    "neg",
     "nu",
     "ni",
     "not",
     "notin",
+    "notni",
     "nolimits",
     "newline",
     "nless",
@@ -21,22 +22,49 @@ const COMMANDS: &[&str] = &[
     "nmid",
     "nrightarrow",
     "nleftarrow",
+    "nleftrightarrow",
+    "nsubset",
+    "nsupset",
     "nsubseteq",
+    "nsupseteq",
     "nparallel",
     "ncong",
     "nexists",
+    "nsim",
+    "nearrow",
+    "nwarrow",
+    "newton",
+    "nano",
+    "nanometer",
+    "nanometre",
+    "root",
+    "radical",
     "right",
     "rho",
     "rangle",
+    "rbrace",
+    "rbrack",
+    "rvert",
+    "rVert",
     "rightarrow",
     "rfloor",
     "rceil",
     "rm",
     "rightleftharpoons",
+    "rightleftarrows",
+    "rightharpoonup",
+    "rightharpoondown",
+    "rule",
+    "raisebox",
+    "radian",
+    "rad",
+    "rgroup",
+    "rhd",
     "theta",
     "times",
     "tau",
     "tan",
+    "tg",
     "tanh",
     "text",
     "textbf",
@@ -44,55 +72,123 @@ const COMMANDS: &[&str] = &[
     "textrm",
     "textsf",
     "texttt",
+    "textnormal",
+    "textstyle",
+    "textcolor",
     "tilde",
     "to",
     "top",
     "triangle",
+    "triangleq",
+    "triangleleft",
+    "triangleright",
     "therefore",
     "tfrac",
     "tbinom",
     "tag",
     "tiny",
+    "thickspace",
+    "thinspace",
+    "textrightarrow",
+    "tesla",
+    "tonne",
+    "tera",
 ];
 
-fn escape_is_valid(chars: &[char], at: usize) -> bool {
-    match chars.get(at + 1) {
-        Some('"' | '/') => true,
-        Some('u') => {
-            let hex = chars.get(at + 2..at + 6);
-            hex.is_some_and(|h| h.iter().all(char::is_ascii_hexdigit))
-        }
-        Some('b' | 'f') => !chars.get(at + 2).is_some_and(char::is_ascii_alphabetic),
-        Some('n' | 'r' | 't') => {
-            let word: String = chars[at + 1..]
-                .iter()
-                .take_while(|c| c.is_ascii_alphabetic())
-                .collect();
-            !COMMANDS.contains(&word.as_str())
+fn json_escape(tail: &str, in_math: bool) -> bool {
+    match tail.as_bytes().first() {
+        Some(b'"' | b'/') => true,
+        Some(b'u') => tail
+            .as_bytes()
+            .get(1..5)
+            .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit)),
+        // Backspace and form feed are uncommon in study text. Prefer a TeX word
+        // (fraction, vector, unit, etc.) if more letters follow either escape.
+        Some(b'b' | b'f') => !tail.as_bytes().get(1).is_some_and(u8::is_ascii_alphabetic),
+        Some(b'n' | b'r' | b't') => {
+            let end = tail.bytes().take_while(u8::is_ascii_alphabetic).count();
+            let word = &tail[..end];
+            // In prose, "\ne = mc^2" can mean a newline followed by "e = mc^2".
+            // For two-letter commands prefer the JSON control in prose, LaTeX in math.
+            // Longer textbook command names are distinctive enough to repair even bare.
+            !COMMANDS.contains(&word) || (!in_math && word.len() == 2)
         }
         _ => false,
     }
 }
 
-/// `text` with every backslash that is not a real JSON escape doubled.
-pub fn repair_backslashes(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::with_capacity(text.len() + 8);
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c != '\\' {
-            out.push(c);
-        } else if chars.get(i + 1) == Some(&'\\') {
-            out.push_str("\\\\");
-            i += 1;
-        } else if escape_is_valid(&chars, i) {
-            out.push('\\');
-        } else {
-            out.push_str("\\\\");
+/// Check for the other dollar in this JSON string. A lone price must not turn later
+/// newline escapes into LaTeX. Both single and already-doubled escaped dollars are literal.
+fn has_dollar_closer(after: &str) -> bool {
+    let mut rest = after;
+    while let Some(at) = rest.find(['\\', '$', '"']) {
+        let tail = &rest[at..];
+        match tail.as_bytes()[0] {
+            b'"' => return false,
+            b'$' => {
+                let body = &after[..after.len() - tail.len()];
+                return !body.is_empty()
+                    && !body.ends_with(|c: char| c.is_whitespace() || c == '\\')
+                    && !tail[1..].starts_with(|c: char| c.is_ascii_digit());
+            }
+            _ => {
+                let doubled = tail.starts_with(r"\\");
+                rest = &tail[if doubled { 2 } else { 1 }..];
+                if rest.starts_with('$') || (!doubled && rest.starts_with('"')) {
+                    rest = &rest[1..];
+                }
+            }
         }
-        i += 1;
     }
+    false
+}
+
+pub fn repair_backslashes(text: &str) -> String {
+    let mut rest = text;
+    let mut out = String::with_capacity(text.len());
+    let mut close = "";
+    while let Some(at) = rest.find(['\\', '"', '$']) {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let mut take = 1;
+        if rest.starts_with('"') {
+            close = "";
+        } else if let Some(after) = rest.strip_prefix('$') {
+            let delim = if after.starts_with('$') { "$$" } else { "$" };
+            if close == delim {
+                close = "";
+            } else if close.is_empty()
+                && (delim == "$$"
+                    || (!text[..text.len() - rest.len()].ends_with(|c: char| c.is_ascii_digit())
+                        && !after.starts_with(char::is_whitespace)
+                        && has_dollar_closer(after)))
+            {
+                close = delim;
+            }
+            take = delim.len();
+        } else {
+            let doubled = rest.starts_with(r"\\");
+            let slash = if doubled { 2 } else { 1 };
+            let tail = &rest[slash..];
+            if !doubled && !json_escape(tail, !close.is_empty()) {
+                out.push('\\');
+            }
+            take = slash;
+            match tail.as_bytes().first() {
+                Some(b'(') if close.is_empty() => close = ")",
+                Some(b'[') if close.is_empty() => close = "]",
+                Some(b')') if close == ")" => close = "",
+                Some(b']') if close == "]" => close = "",
+                // An escaped dollar is literal, and an escaped JSON quote stays in the string.
+                Some(b'$') => take += 1,
+                Some(b'"') if !doubled => take += 1,
+                _ => {}
+            }
+        }
+        out.push_str(&rest[..take]);
+        rest = &rest[take..];
+    }
+    out.push_str(rest);
     out
 }
 
@@ -120,9 +216,40 @@ mod tests {
             r"\left( x \right)",
             r"\rho",
             r"\sqrt{x}",
+            r"\root 3 \of{x} = \tfrac{a}{b}",
+            r"\tg\theta = \tan\theta",
+            r"\unit{\tesla} \quad \bm{B}",
         ] {
             assert_eq!(parsed(&format!(r#"{{"t":"${tex}$"}}"#)), format!("${tex}$"));
         }
+    }
+
+    #[test]
+    fn prose_controls_and_textbook_formulas_round_trip_in_ent_item_fields() {
+        let raw = r#"{"stem":"Line\ne = mc^2\ni = 0\nu = 1\t$A \ne B \ni \nu$\n$\neg P$","options":["$\textstyle \frac{\beta}{\sqrt{x}}$","$\rbrace \notin \bigcup \underbrace{x}$","$\tan\theta \times \boldsymbol{v}$","$\ce{A \rightleftharpoons B}$\t$\unit{\newton}$"]}"#;
+        let value: Value = serde_json::from_str(&repair_backslashes(raw)).unwrap();
+        assert_eq!(
+            value["stem"],
+            "Line\ne = mc^2\ni = 0\nu = 1\t$A \\ne B \\ni \\nu$\n$\\neg P$"
+        );
+        assert_eq!(
+            value["options"],
+            serde_json::json!([
+                r"$\textstyle \frac{\beta}{\sqrt{x}}$",
+                r"$\rbrace \notin \bigcup \underbrace{x}$",
+                r"$\tan\theta \times \boldsymbol{v}$",
+                "$\\ce{A \\rightleftharpoons B}$\t$\\unit{\\newton}$"
+            ])
+        );
+        assert_eq!(
+            parsed(r#"{"t":"\ne\n$\ne$\n\(\ni\)\t\\[\nu\\]"}"#),
+            "\ne\n$\\ne$\n\\(\\ni\\)\t\\[\\nu\\]"
+        );
+        assert_eq!(
+            parsed(r#"{"t":"Cost $5.\ne = mc^2; then $x \ne y$."}"#),
+            "Cost $5.\ne = mc^2; then $x \\ne y$."
+        );
+        assert_eq!(parsed(r#"{"t":"\u03b2"}"#), "β");
     }
 
     #[test]
