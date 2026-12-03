@@ -25,7 +25,7 @@ All plain Markdown, readable in Obsidian. The library index (SQLite) stays dispo
 ## Retrieval (hybrid search)
 
 - Chunks: the library already splits notes into chunks with UTF-16 citation offsets.
-- **Lexical:** existing FTS5 (Russian stemming, Kazakh prefix).
+- **Lexical:** FTS5 with Russian and Kazakh stems per word and stop words left out of queries (see [rag-eval.md](rag-eval.md)).
 - **Semantic:** a local multilingual embedding model (multilingual-e5-small class, covers RU/KK/EN) run in Rust; vectors stored in the index; cosine search in Rust (no server). The model downloads on first use with a progress indicator; until then, search is lexical only.
 - **Fusion:** reciprocal rank fusion of both lists, restricted to the notebook's sources; top 8–12 chunks go to the tutor.
 

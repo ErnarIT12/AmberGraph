@@ -178,28 +178,14 @@ fn rebuild_survives_an_old_index_without_vectors_or_garbage() {
 }
 
 #[test]
-fn an_existing_index_gets_the_lookup_index_and_keeps_its_vectors() {
-    let (_t, lib, mut db) = indexed(&[("a.md", "alpha one"), ("b.md", "beta two")]);
+fn a_locked_old_index_fails_the_rebuild_and_keeps_its_vectors() {
+    let (_t, lib, mut db) = indexed(&[("a.md", "alpha")]);
     embed_all(&mut db);
+    db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let vault = lib.vault().unwrap();
+    // `Database`, from the copy: on Windows replacing the open file would fail anyway, with `Io`.
+    assert!(matches!(lib.rebuild(&vault), Err(Error::Database)));
+    db.execute_batch("ROLLBACK").unwrap();
     drop(db);
-    let indexes = |db: &Connection| -> Vec<String> {
-        db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'chunks_%'")
-            .unwrap()
-            .query_map([], |r| r.get(0))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap()
-    };
-    // The cache as the previous release wrote it: same version, index on `document_id` only.
-    let file = lib.cache.join("index.sqlite");
-    let old = Connection::open(&file).unwrap();
-    old.execute_batch(
-        "DROP INDEX chunks_document_start; CREATE INDEX chunks_document ON chunks(document_id);",
-    )
-    .unwrap();
-    assert_eq!(indexes(&old), ["chunks_document"]);
-    drop(old);
-    let db = lib.connection(&lib.vault().unwrap()).unwrap();
-    assert_eq!(indexes(&db), ["chunks_document_start"]);
-    assert_eq!(counts(&db).unwrap(), (2, 2), "not rebuilt, vectors kept");
+    assert_eq!(counts(&lib.connection(&vault).unwrap()).unwrap(), (1, 1));
 }

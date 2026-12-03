@@ -7,12 +7,12 @@ use std::collections::HashMap;
 
 /// Candidates taken from each ranking before fusion.
 const POOL: usize = 50;
-// Reciprocal rank fusion, tuned on the RAG eval (docs/architecture/rag-eval.md). With the
+// Reciprocal rank fusion, tuned on the RAG eval (docs/architecture/rag-eval.md, #36). With the
 // usual k = 60 and equal weights, any passage found by both rankings beat every passage found
 // by one, so the common words behind most keyword hits buried answers that only the vectors
-// find (MRR .775 against .837 for vectors alone, 233 passages). A steep decay (k = 1) and a
+// find (MRR .773 against .839 for vectors alone, 233 passages). A steep decay (k = 1) and a
 // half-weight keyword vote keep an exact term worth about a third-place vector hit: it lifts a
-// name, date or number to the top without outvoting a clear semantic match (MRR .854).
+// name, date or number to the top without outvoting a clear semantic match (MRR .855).
 pub(super) const FUSION: Fusion = Fusion {
     k: 1.0,
     keyword_weight: 0.5,
