@@ -1107,6 +1107,10 @@
       "no_items": "There are no ready tasks for this test. Compose some first."
     }
   },
+  "pages": {
+    "single": "p. {{page}}",
+    "range": "pp. {{from}}–{{to}}"
+  },
   "shell": {
     "skip": "Skip to content"
   },

@@ -517,6 +517,8 @@ fn events_have_the_documented_shape() {
         quote: "q".into(),
         start_utf16: 2,
         end_utf16: 5,
+        page: None,
+        page_end: None,
     };
     let json = |e: TutorEvent| serde_json::to_value(e).unwrap();
     assert_eq!(

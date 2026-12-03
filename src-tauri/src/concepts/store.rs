@@ -1,8 +1,11 @@
 //! The concept store: Markdown files in `<vault>/Concepts`, one per concept.
 //! Logic lives in plain functions over paths; the Tauri commands only wrap them.
 
-use super::{title_key, AcceptedConcept, Anchor, Concept, ConceptError, ConceptMark, Result};
-use crate::library::Library;
+use super::{
+    locate::utf16_offset, title_key, AcceptedConcept, Anchor, Concept, ConceptError, ConceptMark,
+    Result,
+};
+use crate::library::{BookText, Library};
 use crate::mdfile::{
     checked_dir, ensure_checked_dir, file_name, key, split_frontmatter, string, strings,
     unique_stem, write_atomic,
@@ -507,14 +510,15 @@ pub fn delete(vault: &Path, id: Uuid) -> Result<()> {
 
 /// The passages of `note` that concepts cite, located in the current `text`.
 pub fn marks(vault: &Path, note: Uuid, text: &str) -> Result<Vec<ConceptMark>> {
-    let units: Vec<u16> = text.encode_utf16().collect();
+    let book = BookText::from_note(text);
+    let units: Vec<u16> = book.text().encode_utf16().collect();
     let mut marks = Vec::new();
     for concept in load_all(vault)? {
         for anchor in concept.sources.iter().filter(|a| a.note == note) {
             if anchor.quote.is_empty() {
                 continue;
             }
-            let (start, end) = match locate(text, &units, anchor) {
+            let (start, end) = match locate(text, &book, &units, anchor) {
                 Some(range) => range,
                 None => continue,
             };
@@ -530,15 +534,18 @@ pub fn marks(vault: &Path, note: Uuid, text: &str) -> Result<Vec<ConceptMark>> {
     Ok(marks)
 }
 
-fn locate(text: &str, units: &[u16], anchor: &Anchor) -> Option<(u32, u32)> {
-    let slice = units.get(anchor.start as usize..anchor.end as usize);
+/// Where `anchor` is in `note`, in UTF-16 units. The quote is read without page markers, so
+/// it may run over a page break; `units` are those of that text.
+fn locate(note: &str, book: &BookText, units: &[u16], anchor: &Anchor) -> Option<(u32, u32)> {
+    let slice = book
+        .clean_units(anchor.start..anchor.end)
+        .and_then(|range| units.get(range));
     if slice.is_some_and(|s| String::from_utf16(s).is_ok_and(|s| s == anchor.quote)) {
         return Some((anchor.start, anchor.end));
     }
-    let byte = text.find(&anchor.quote)?;
-    let start = text[..byte].encode_utf16().count();
-    let end = start + anchor.quote.encode_utf16().count();
-    Some((u32::try_from(start).ok()?, u32::try_from(end).ok()?))
+    let byte = book.text().find(&anchor.quote)?;
+    let raw = book.raw_bytes(byte..byte + anchor.quote.len());
+    Some((utf16_offset(note, raw.start), utf16_offset(note, raw.end)))
 }
 
 // ---------------------------------------------------------------- commands
@@ -582,16 +589,15 @@ pub(super) fn save_accepted(
     if items.len() > MAX_BATCH {
         return Err(ConceptError::InvalidInput.into());
     }
-    if let Some(end) = items.iter().map(|item| item.end).max() {
+    if !items.is_empty() {
         let text = lib.note_text(note)?;
-        // Check the offsets against the length first: nothing is built for a huge `end`.
-        if end as usize > text.encode_utf16().count() {
-            return Err(ConceptError::InvalidInput.into());
-        }
-        let units: Vec<_> = text.encode_utf16().take(end as usize).collect();
+        // The offsets are the note's own; the quote is read without its page markers.
+        let book = BookText::from_note(&text);
+        let units: Vec<_> = book.text().encode_utf16().collect();
         if items.iter().any(|item| {
-            !units
-                .get(item.start as usize..item.end as usize)
+            !book
+                .clean_units(item.start..item.end)
+                .and_then(|range| units.get(range))
                 .is_some_and(|slice| slice.iter().copied().eq(item.quote.encode_utf16()))
         }) {
             return Err(ConceptError::InvalidInput.into());

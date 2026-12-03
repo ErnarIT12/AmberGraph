@@ -10,7 +10,7 @@ use super::parse::{self, Spec};
 use super::{render, store, Kind, StudioItem};
 use crate::ai::{self, Engine};
 use crate::concepts::extract::{Model, Stop};
-use crate::library::{hybrid, Library};
+use crate::library::{hybrid, BookText, Library};
 use crate::mdfile::split_frontmatter;
 use crate::tutor::chats::Source;
 use crate::tutor::notebook::{self, vault_of};
@@ -148,19 +148,26 @@ fn broad_queries(goal: &str, titles: &[&str]) -> Vec<String> {
 
 /// The start of a source, for when no search finds anything.
 fn opening(lib: &Library, id: Uuid, title: &str) -> Option<Found> {
-    let text = lib.note_text(id).ok()?;
-    let start = split_frontmatter(&text).map_or(0, |(_, body)| text.len() - body.len());
-    let end = start + head(&text[start..], OPENING).len();
-    if text[start..end].trim().is_empty() {
+    let note = lib.note_text(id).ok()?;
+    let book = BookText::from_note(&note);
+    let text = book.text();
+    let body = split_frontmatter(text).map_or(0, |(_, body)| text.len() - body.len());
+    let start = text.len() - text[body..].trim_start().len();
+    let end = start + head(&text[start..], OPENING).trim_end().len();
+    if start >= end {
         return None;
     }
-    let utf16 = |at: usize| u32::try_from(text[..at].encode_utf16().count()).ok();
+    let (page, page_end) = book.pages(start..end);
+    let raw = book.raw_bytes(start..end);
+    let utf16 = |at: usize| u32::try_from(note[..at].encode_utf16().count()).ok();
     Some(Found {
         document_id: id,
         title: title.to_owned(),
         text: text[start..end].to_owned(),
-        start_utf16: utf16(start)?,
-        end_utf16: utf16(end)?,
+        start_utf16: utf16(raw.start)?,
+        end_utf16: utf16(raw.end)?,
+        page,
+        page_end,
     })
 }
 

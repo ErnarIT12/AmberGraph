@@ -19,6 +19,8 @@ pub(super) fn source(n: u32) -> Source {
         quote: format!("Quote number {n} with: colon and \"quotes\"."),
         start_utf16: 10 * n,
         end_utf16: 10 * n + 7,
+        page: None,
+        page_end: None,
     }
 }
 

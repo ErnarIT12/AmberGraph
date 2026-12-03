@@ -12,6 +12,8 @@ fn found(title: &str, text: &str) -> Found {
         text: text.to_owned(),
         start_utf16: 3,
         end_utf16: 9,
+        page: None,
+        page_end: None,
     }
 }
 

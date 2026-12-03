@@ -61,6 +61,9 @@ export type ImportResult = { path: string } & (
 export interface SearchHit {
   document_id: string;
   title: string;
+  /** The pages of a book on which the passage starts and ends, where its note marks them. */
+  page?: number;
+  page_end?: number;
   chunk_id: string;
   snippet: string;
   /** UTF-8 byte offsets into the file bytes (a BOM, if present, is counted). */

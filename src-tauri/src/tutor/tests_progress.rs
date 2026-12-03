@@ -42,6 +42,8 @@ fn passage(note: u128, start: u32, end: u32) -> Source {
         quote: String::new(),
         start_utf16: start,
         end_utf16: end,
+        page: None,
+        page_end: None,
     }
 }
 

@@ -941,3 +941,60 @@ async fn a_bad_request_id_is_rejected() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_quote_over_a_page_break_is_read_without_the_marker_and_anchored_in_the_note() {
+    const ID: &str = "11111111-1111-4111-8111-111111111111";
+    let text = format!(
+        "---\nid: {ID}\ntitle: Биология\nsource_sha256: abc\nimported_at: 0\nkind: pdf\n---\n<!-- page 7 -->\n# Свет 😀\nФотосинтез это процесс образования\n<!-- page 8 -->\nорганических веществ на свету.\n"
+    );
+    let clean = "Фотосинтез это процесс образования\nорганических веществ на свету.";
+    let env = env(|_| {
+        concepts(json!([{"title": "Фотосинтез", "definition": "d",
+            "quote": "Фотосинтез это процесс образования органических веществ на свету."}]))
+    })
+    .await;
+    let id: Uuid = ID.parse().unwrap();
+    let draft = extract(&env, id, &text, &[], &Events::default())
+        .await
+        .unwrap();
+    let found = &draft.candidates[0];
+    assert_eq!(found.quote, clean);
+    let (from, _) = span(&text, "Фотосинтез это");
+    let (_, to) = span(&text, "на свету.");
+    assert_eq!((found.start, found.end), (from, to));
+    let prompt = turns(&env.server.seen.lock().unwrap()[0])[1].1.clone();
+    assert!(prompt.contains(clean), "{prompt}");
+    assert!(!prompt.contains("<!--"), "{prompt}");
+    assert_eq!(plan(&text, None).words, 11);
+
+    // Saving checks the quote against the note without markers; marking finds it again.
+    let (_temp, lib, _) = crate::library::tests::indexed_vault(&[("book.md", &text)]);
+    let accepted = |quote: &str| AcceptedConcept {
+        title: "Фотосинтез".into(),
+        definition: "d".into(),
+        quote: quote.into(),
+        start: from,
+        end: to,
+        requires: vec![],
+        existing: None,
+    };
+    let with_marker = clean.replace('\n', "\n<!-- page 8 -->\n");
+    assert!(store::save_accepted(&lib, id, &[accepted(&with_marker)]).is_err());
+    store::save_accepted(&lib, id, &[accepted(clean)]).unwrap();
+    let vault = lib.vault_root().unwrap();
+    let marked = |note: &str| {
+        let marks = store::marks(&vault, id, note).unwrap();
+        (marks[0].start, marks[0].end)
+    };
+    assert_eq!(marked(&text), (from, to));
+    // After an edit the quote is found anew, whether or not the break is still there.
+    let moved = text.replace("# Свет 😀", "# Свет\nПредисловие.");
+    let shifted = (
+        span(&moved, "Фотосинтез это").0,
+        span(&moved, "на свету.").1,
+    );
+    assert_eq!(marked(&moved), shifted);
+    let joined = text.replace("<!-- page 8 -->\n", "");
+    assert_eq!(marked(&joined), (from, span(&joined, "на свету.").1));
+}

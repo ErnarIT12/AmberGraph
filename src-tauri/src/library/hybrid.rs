@@ -63,7 +63,7 @@ fn candidate_statement<'a>(
         "WITH lexical(doc,start) AS ({lexical_rows}), wanted(id) AS (
            SELECT c.id FROM lexical JOIN chunks c ON c.document_id=lexical.doc AND c.start=lexical.start
            UNION SELECT id FROM chunks WHERE id IN ({rowids}))
-         SELECT c.id,d.id,d.title,c.text,c.start,c.end,c.start_utf16,c.end_utf16,v.data
+         SELECT c.id,d.id,d.title,c.text,c.start,c.end,c.start_utf16,c.end_utf16,v.data,c.page,c.page_end
          FROM wanted JOIN chunks c ON c.id=wanted.id JOIN documents d ON d.id=c.document_id
          LEFT JOIN vectors v ON v.chunk_id=c.id"
     );
@@ -135,6 +135,8 @@ fn passages(
                 end: row.get(5)?,
                 start_utf16: row.get(6)?,
                 end_utf16: row.get(7)?,
+                page: row.get(9)?,
+                page_end: row.get(10)?,
             },
         };
         let score = score(fusion, lexical_rank, semantic_rank);

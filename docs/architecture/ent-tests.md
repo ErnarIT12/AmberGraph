@@ -137,4 +137,4 @@ Official question banks or shipped ENT content (licensing), picture-based items 
 - P4.4 Results, review, attempt history, missed items to flashcards: #69.
 - P4.5 Full mock ENT across notebooks.
 
-Textbooks as sources: text cleanup and size limits (#57 stage 1) are done; page numbers in citations, layout-aware PDF, OCR for scans and formulas follow in #57, and one-click import of official textbooks in #58.
+Textbooks as sources: text cleanup and size limits (#57 stage 1) and page numbers in citations (#57 stage 2; an item's sources carry `page` and `page_end`, see [library-core.md](library-core.md#page-numbers)) are done; layout-aware PDF, OCR for scans and formulas follow in #57, and one-click import of official textbooks in #58.

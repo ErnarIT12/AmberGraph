@@ -13,6 +13,7 @@ use crate::ai::{
     self, ChatOptions, ChatRequest, ChatWithOptions, Completion, Engine, Message, ResponseFormat,
     Role, StopReason,
 };
+use crate::library::BookText;
 use std::{
     collections::HashSet,
     ops::Range,
@@ -155,9 +156,12 @@ fn locate_quote(text: &str, body: usize, part: &Range<usize>, quote: &str) -> Op
 }
 
 /// Candidates whose quote is in the source, and how many were dropped because it is not.
+/// `body` and `part` are places in the text of `book`, which is `note` without page markers;
+/// the offsets of a candidate are places in `note`.
 fn candidates(
     raws: Vec<Raw>,
-    text: &str,
+    note: &str,
+    book: &BookText,
     body: usize,
     part: &Range<usize>,
     index: u32,
@@ -168,7 +172,7 @@ fn candidates(
         if key.is_empty() {
             continue;
         }
-        let Some(range) = locate_quote(text, body, part, &raw.quote) else {
+        let Some(range) = locate_quote(book.text(), body, part, &raw.quote) else {
             skipped += 1;
             continue;
         };
@@ -182,9 +186,9 @@ fn candidates(
             key: Uuid::new_v4().to_string(),
             title: raw.title,
             definition: raw.definition,
-            quote: text[range.clone()].to_owned(),
-            start: utf16_offset(text, range.start),
-            end: utf16_offset(text, range.end),
+            quote: book.text()[range.clone()].to_owned(),
+            start: utf16_offset(note, book.raw_bytes(range.clone()).start),
+            end: utf16_offset(note, book.raw_bytes(range).end),
             requires,
             part: index,
             existing: None,
@@ -524,7 +528,10 @@ pub(super) async fn run(
         request_id,
         cancel: &cancel,
     };
-    let (body, parts) = (body_start(text), split(text));
+    // The model reads the note without page markers.
+    let book = BookText::from_note(text);
+    let clean = book.text();
+    let (body, parts) = (body_start(clean), split(clean));
     let mut format = Some(concept_format());
     let mut draft = Draft {
         document_id: document,
@@ -544,14 +551,14 @@ pub(super) async fn run(
         let known = known_titles(&draft.candidates, existing);
         match asker
             .ask_with_format(
-                prompt::user_message(&known, &text[range.clone()]),
+                prompt::user_message(&known, &clean[range.clone()]),
                 &mut format,
                 prompt::parse,
             )
             .await
         {
             Ok(raws) => {
-                let (found, skipped) = candidates(raws, text, body, range, index);
+                let (found, skipped) = candidates(raws, text, &book, body, range, index);
                 draft.skipped += skipped;
                 let items = merge(&mut draft.candidates, existing, document, found);
                 emit(ExtractEvent::Candidates { items });
@@ -590,6 +597,8 @@ pub(super) async fn run(
 
 /// What an extraction would send and where, for the consent sheet.
 pub(super) fn plan(text: &str, default: Option<(String, String)>) -> ExtractionPlan {
+    let book = BookText::from_note(text);
+    let text = book.text();
     let words = text[body_start(text)..].split_whitespace().count();
     let default = default.and_then(|(id, model)| {
         let (name, local) = ai::provider_summary(&id)?;

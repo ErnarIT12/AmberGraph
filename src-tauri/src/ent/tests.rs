@@ -17,6 +17,8 @@ pub(super) fn cite() -> Citation {
             quote: "A passage.".into(),
             start_utf16: 0,
             end_utf16: 10,
+            page: None,
+            page_end: None,
         },
         source_sha256: "a".repeat(64),
     }

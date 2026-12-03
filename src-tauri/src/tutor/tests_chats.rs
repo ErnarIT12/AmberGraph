@@ -22,6 +22,8 @@ fn source(n: u32, title: &str, quote: &str) -> Source {
         quote: quote.to_owned(),
         start_utf16: 10 * n,
         end_utf16: 10 * n + 7,
+        page: None,
+        page_end: None,
     }
 }
 
@@ -78,6 +80,23 @@ fn a_chat_round_trips_with_markers_unicode_and_sources() {
         text.contains("[1] Calculus --> \"II\" <b>: line one line two"),
         "{text}"
     );
+}
+
+#[test]
+fn pages_of_a_cited_book_are_kept_and_older_sources_have_none() {
+    let (tmp, nb) = setup();
+    let mut answer = turn(Role::Tutor, "See [1] and [2].");
+    let mut paged = source(1, "Physics 10", "quote");
+    (paged.page, paged.page_end) = (Some(44), Some(45));
+    answer.sources = vec![paged, source(2, "Old book", "quote")];
+    let turns = vec![turn(Role::User, "Why?"), answer];
+    let summary = append(tmp.path(), nb, None, turns.clone(), Mode::Tutor).unwrap();
+    assert_eq!(load(tmp.path(), nb, &summary.id).unwrap().turns, turns);
+    let text = fs::read_to_string(chat_file(tmp.path(), "Math")).unwrap();
+    // A source without pages is written as it was before pages existed.
+    assert_eq!(text.matches("\"page\":44").count(), 1, "{text}");
+    assert_eq!(text.matches("\"page_end\":45").count(), 1, "{text}");
+    assert_eq!(text.matches("\"page").count(), 2, "{text}");
 }
 
 #[test]

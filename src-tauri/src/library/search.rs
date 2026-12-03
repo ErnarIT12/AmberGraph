@@ -158,6 +158,11 @@ const STOP_WORDS: &[&str] = &[
 pub struct Hit {
     pub document_id: String,
     pub title: String,
+    /// The pages of a book on which the passage starts and ends, where its note marks them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_end: Option<u32>,
     pub chunk_id: String,
     pub snippet: String,
     pub start: i64,
@@ -301,7 +306,7 @@ pub(super) fn find_in(
     args.push(Value::from(i64::from(limit.min(100))));
     let mut statement = db.prepare(&format!(
         "SELECT d.id,d.title,c.text,c.start,c.end,
-        highlight(terms,0,'[',']'), c.start_utf16, c.end_utf16
+        highlight(terms,0,'[',']'), c.start_utf16, c.end_utf16, c.page, c.page_end
         FROM terms JOIN chunks c ON c.id=terms.rowid JOIN documents d ON d.id=c.document_id
         WHERE terms MATCH ? {restriction} ORDER BY bm25(terms),d.id,c.start LIMIT ?"
     ))?;
@@ -317,6 +322,8 @@ pub(super) fn find_in(
             end: r.get(4)?,
             start_utf16: r.get(6)?,
             end_utf16: r.get(7)?,
+            page: r.get(8)?,
+            page_end: r.get(9)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -531,12 +538,12 @@ mod tests {
         let (_temp, lib, _) = indexed_vault(&[("law.md", "Закон.")]);
         let db = lib.connection(&lib.vault().unwrap()).unwrap();
         let words: Vec<_> = (1..=32).map(|n| format!("w{n}")).collect();
-        let query = format!("закон {}", words.join(" "));
+        let query = format!("{} закон", words.join(" "));
         assert!(matches!(
             find_in(&db, &query, 10, None, Words::All),
             Err(Error::InvalidQuery)
         ));
-        assert_eq!(titles(&db, &query, Words::Any), ["law"]);
+        assert!(titles(&db, &query, Words::Any).is_empty());
     }
 
     #[test]

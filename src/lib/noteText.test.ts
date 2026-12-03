@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import i18n from '@/i18n';
 import {
   frontmatterLength,
+  pagesLabel,
   prepareNote,
   segmentNote,
+  titleWithPages,
   type NoteMark,
   type TextRange,
 } from './noteText';
@@ -80,7 +83,9 @@ describe('prepareNote', () => {
 
 describe('segmentNote', () => {
   const texts = (text: string, marks: NoteMark[], citation: TextRange | null = null) =>
-    segmentNote(prepareNote(text, citation), marks).map((s) => [s.text, s.markId, s.citation]);
+    segmentNote(prepareNote(text, citation), marks).map((s) =>
+      'page' in s ? ['page', s.page] : [s.text, s.markId, s.citation],
+    );
 
   it('returns the whole body as one plain segment without marks', () => {
     expect(texts('Hello', [])).toEqual([['Hello', null, false]]);
@@ -150,8 +155,100 @@ describe('segmentNote', () => {
     expect(texts(text, [{ id: 'e', start, end: start + 2 }])[1]).toEqual(['😀', 'e', false]);
     expect(
       segmentNote(prepareNote(text, null), [])
-        .map((s) => s.text)
+        .map((s) => ('page' in s ? '' : s.text))
         .join(''),
     ).toBe(text);
+  });
+});
+
+describe('page markers', () => {
+  const book = (body: string, kind = 'pdf') =>
+    `---\nid: abc\ntitle: Физика\nsource_sha256: x\nimported_at: 0\nkind: ${kind}\n---\n${body}`;
+  const shown = (text: string, citation: TextRange | null = null, marks: NoteMark[] = []) =>
+    segmentNote(prepareNote(text, citation), marks).map((s) =>
+      'page' in s ? s.page : s.citation ? `[${s.text}]` : s.markId ? `{${s.text}}` : s.text,
+    );
+  const range = (text: string, from: string, to: string): TextRange => ({
+    start: text.indexOf(from),
+    end: text.indexOf(to) + to.length,
+  });
+
+  it('are shown as pages, never as comments', () => {
+    const text = book('<!-- page 44 -->\none\n<!-- page 45 -->\ntwo\n');
+    expect(shown(text)).toEqual([44, 'one\n', 45, 'two\n']);
+    expect(shown(book('  <!-- page 7 -->  \r\nx\r\n<!-- page 8 -->', 'epub'))).toEqual([
+      7,
+      'x\r\n',
+      8,
+    ]);
+  });
+
+  it('leave the cited passage and concept marks exact on both sides of a break', () => {
+    const text = book('<!-- page 44 -->\nbefore light in\n<!-- page 45 -->\nvacuum after\n');
+    const cited = range(text, 'light', 'vacuum');
+    expect(shown(text, cited)).toEqual([44, 'before ', '[light in\n]', 45, '[vacuum]', ' after\n']);
+    expect(shown(text, null, [{ id: 'a', ...cited }])).toEqual([
+      44,
+      'before ',
+      '{light in\n}',
+      45,
+      '{vacuum}',
+      ' after\n',
+    ]);
+    // A passage that starts a page does not take the page line with it.
+    expect(shown(text, range(text, 'vacuum', 'after'))).toEqual([
+      44,
+      'before light in\n',
+      45,
+      '[vacuum after]',
+      '\n',
+    ]);
+  });
+
+  it('hide a line that was edited and names no page, and every number once they run backwards', () => {
+    expect(shown(book('<!-- page iv -->\none\n<!-- page 0 -->\n<!-- page 2 -->\ntwo'))).toEqual([
+      'one\n',
+      2,
+      'two',
+    ]);
+    expect(shown(book('<!-- page 9 -->\none\n<!-- page 3 -->\ntwo'))).toEqual(['one\n', 'two']);
+  });
+
+  it('are read only in an imported PDF or EPUB', () => {
+    const comment = 'text\n<!-- page 3 -->\n';
+    for (const text of [
+      comment,
+      `---\nkind: pdf\n---\n${comment}`,
+      book(comment, 'web'),
+      book(comment, 'md'),
+    ]) {
+      expect(shown(text).join('')).toBe(prepareNote(text, null).body);
+    }
+    // A line that only mentions a marker, or that the import set off, stays text.
+    const mentions = ['see <!-- page 3 -->', '\\<!-- page 4 -->', '<!-- page break here -->'].join(
+      '\n',
+    );
+    expect(shown(book(mentions))).toEqual([mentions]);
+  });
+});
+
+describe('pagesLabel', () => {
+  it.each([
+    ['en', 'p. 45', 'pp. 45–46'],
+    ['ru', 'с. 45', 'с. 45–46'],
+    ['kk', '45-бет', '45–46-беттер'],
+  ])('names one page and a range in %s', (language, one, range) => {
+    const t = i18n.getFixedT(language);
+    expect(pagesLabel(t, { page: 45, page_end: 45 })).toBe(one);
+    expect(pagesLabel(t, { page: 45, page_end: 46 })).toBe(range);
+    expect(titleWithPages(t, 'Physics 10', { page: 45 })).toBe(`Physics 10, ${one}`);
+  });
+
+  it('names the page that is known, and nothing without one', () => {
+    const t = i18n.getFixedT('en');
+    expect(pagesLabel(t, { page_end: 3 })).toBe('p. 3');
+    expect(pagesLabel(t, { page: 7 })).toBe('p. 7');
+    expect(pagesLabel(t, {})).toBeNull();
+    expect(titleWithPages(t, 'Notes', {})).toBe('Notes');
   });
 });

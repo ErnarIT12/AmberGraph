@@ -9,11 +9,14 @@ pub(crate) mod hybrid;
 #[cfg(test)]
 mod import_tests;
 mod index;
+pub(crate) use index::BookText;
 mod kazakh;
 mod model;
 mod notes;
 mod office;
 mod opendoc;
+#[cfg(test)]
+mod pages_tests;
 mod pptx;
 #[cfg(test)]
 mod rag_eval;

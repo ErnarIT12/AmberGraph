@@ -1,6 +1,10 @@
-//! Readable Markdown from a web page: the article or main part, without page chrome.
+//! Readable Markdown from a web page: the article or main part, without page chrome. For a
+//! chapter of a book it also notes where printed pages start.
+use super::cleanup::{self, MARK};
 use super::{Error, Result};
 use dom_query::{Document, NodeRef};
+use std::borrow::Cow;
+use std::collections::HashMap;
 
 /// Deeper nesting is cut off: the parser slows down quadratically and the renderer recurses.
 const MAX_DEPTH: usize = 200;
@@ -94,6 +98,24 @@ fn shallow(html: &str) -> &str {
     html
 }
 
+/// Longest text of a page-break element taken for its number rather than for prose.
+const MAX_LABEL_CHARS: usize = 12;
+
+/// A place in a chapter where a printed page starts.
+pub(super) struct Break {
+    pub page: u32,
+    /// The id the book's page list points at (empty: the chapter itself); `None` for a
+    /// page-break element.
+    pub target: Option<String>,
+}
+
+/// A chapter with a `MARK` in its text for each of its `breaks`, in the same order.
+pub(super) struct Paged {
+    pub title: Option<String>,
+    pub text: String,
+    pub breaks: Vec<Break>,
+}
+
 /// Elements that never carry reading content.
 const DROP: [&str; 14] = [
     "script", "style", "noscript", "template", "head", "nav", "aside", "form", "footer", "svg",
@@ -122,7 +144,7 @@ const BLOCKS: [&str; 20] = [
     "hr",
 ];
 
-struct Out {
+struct Out<'a> {
     /// The most bytes of Markdown to build; `over` is set when a block would not fit.
     cap: u64,
     over: bool,
@@ -132,10 +154,28 @@ struct Out {
     lists: Vec<Option<usize>>,
     /// Marker of the list item being written; it goes before the item's first line.
     item: String,
+    /// The ids of a book chapter that its page list points at, to look for page starts;
+    /// `None` for a page that has none.
+    targets: Option<&'a HashMap<String, u32>>,
+    breaks: Vec<Break>,
 }
 
-impl Out {
-    fn new(cap: u64) -> Self {
+/// Text without the character that page breaks are noted with.
+fn unmarked(s: &str) -> Cow<'_, str> {
+    if s.contains(MARK) {
+        s.replace(MARK, "").into()
+    } else {
+        s.into()
+    }
+}
+
+fn has_token(node: &NodeRef, attr: &str, token: &str) -> bool {
+    node.attr(attr)
+        .is_some_and(|value| value.split_whitespace().any(|t| t == token))
+}
+
+impl<'a> Out<'a> {
+    fn new(cap: u64, targets: Option<&'a HashMap<String, u32>>) -> Self {
         Self {
             cap,
             over: false,
@@ -143,7 +183,47 @@ impl Out {
             line: String::new(),
             lists: Vec::new(),
             item: String::new(),
+            targets,
+            breaks: Vec::new(),
         }
+    }
+
+    fn mark(&mut self, page: u32, target: Option<&str>) {
+        self.line.push(MARK);
+        self.breaks.push(Break {
+            page,
+            target: target.map(str::to_owned),
+        });
+    }
+
+    /// Notes the page that starts at an element of a book. True when the element is a page
+    /// break that holds only its own number, which is not prose.
+    fn page_start(&mut self, node: &NodeRef) -> bool {
+        let Some(targets) = self.targets else {
+            return false;
+        };
+        if let Some(id) = node.attr("id") {
+            if let Some(&page) = targets.get(&*id) {
+                self.mark(page, Some(&id));
+            }
+        }
+        if !has_token(node, "epub:type", "pagebreak") && !has_token(node, "role", "doc-pagebreak") {
+            return false;
+        }
+        let text = node.text();
+        let short = text.trim().chars().count() <= MAX_LABEL_CHARS;
+        let labels = [node.attr("title"), node.attr("aria-label")]
+            .into_iter()
+            .flatten();
+        let page = labels
+            .map(|label| cleanup::page_number(&label))
+            .chain([short.then(|| cleanup::page_number(&text)).flatten()])
+            .flatten()
+            .next();
+        if let Some(page) = page {
+            self.mark(page, None);
+        }
+        short
     }
 
     /// Appends one block unless the budget is spent.
@@ -153,15 +233,21 @@ impl Out {
         }
     }
 
+    /// The last character of the line, page marks aside.
+    fn last(&self) -> Option<char> {
+        self.line.trim_end_matches(MARK).chars().next_back()
+    }
+
     fn inline(&mut self, s: &str) {
+        let s = unmarked(s);
         for word in s.split_whitespace() {
-            if !self.line.is_empty() && !self.line.ends_with([' ', '\n']) {
+            if self.last().is_some_and(|c| c != ' ' && c != '\n') {
                 self.line.push(' ');
             }
             self.line.push_str(word);
         }
         // Whitespace between two inline elements still separates words.
-        if s.ends_with(char::is_whitespace) && !self.line.is_empty() && !self.line.ends_with(' ') {
+        if s.ends_with(char::is_whitespace) && self.last().is_some_and(|c| c != ' ') {
             self.line.push(' ');
         }
     }
@@ -197,6 +283,9 @@ impl Out {
             return self.children(node, depth); // the document itself
         };
         let name = &*name;
+        if self.page_start(node) {
+            return;
+        }
         if DROP.contains(&name) || node.has_attr("hidden") {
             return;
         }
@@ -242,7 +331,7 @@ impl Out {
                 self.line.push('\n');
             }
             "td" | "th" => {
-                if !self.line.is_empty() {
+                if self.last().is_some() {
                     self.line.push_str(" | ");
                 }
                 self.children(node, depth);
@@ -271,7 +360,7 @@ impl Out {
 /// Text with its whitespace, minus what the renderer would drop (scripts, hidden parts, chrome).
 fn visible_text(node: &NodeRef, depth: usize) -> String {
     if node.is_text() {
-        return node.text().to_string();
+        return unmarked(&node.text()).into_owned();
     }
     let name = node.node_name();
     if depth > MAX_DEPTH + 8
@@ -288,12 +377,58 @@ fn visible_text(node: &NodeRef, depth: usize) -> String {
         .collect()
 }
 
+/// XHTML closes an empty element within its tag; the HTML parser would put all that follows
+/// inside it. Page-break elements are closed properly, so that what they hold is their own.
+fn close_empty_breaks(xhtml: &str) -> Cow<'_, str> {
+    if !xhtml.contains("pagebreak") {
+        return xhtml.into();
+    }
+    let (mut out, mut done) = (String::with_capacity(xhtml.len()), 0);
+    for (at, _) in xhtml.match_indices("pagebreak") {
+        if at < done {
+            continue;
+        }
+        let Some(open) = xhtml[done..at].rfind('<').map(|i| done + i) else {
+            continue;
+        };
+        let Some(close) = xhtml[at..].find('>').map(|i| at + i) else {
+            break;
+        };
+        let Some(tag) = xhtml[open..close].strip_suffix('/') else {
+            continue;
+        };
+        let name = tag[1..]
+            .split(|c: char| c.is_whitespace())
+            .next()
+            .unwrap_or("");
+        if tag[..at - open].contains('>') || FLAT.contains(&name) {
+            continue;
+        }
+        out.extend([&xhtml[done..open], tag, "></", name, ">"]);
+        done = close + 1;
+    }
+    out.push_str(&xhtml[done..]);
+    out.into()
+}
+
 /// The page title (`og:title`, else `<title>`) and the readable text as Markdown.
 pub(super) fn to_markdown(html: &str) -> Result<(Option<String>, String)> {
     to_markdown_within(html, super::notes::MAX_BYTES)
 }
 
 fn to_markdown_within(html: &str, cap: u64) -> Result<(Option<String>, String)> {
+    let paged = convert(html, cap, None)?;
+    Ok((paged.title, paged.text))
+}
+
+/// Like `to_markdown` for a chapter of a book, noting where pages start: at the elements whose
+/// ids are in `targets` (the page list; an empty id is the chapter itself) and at page breaks.
+pub(super) fn to_paged_markdown(xhtml: &str, targets: &HashMap<String, u32>) -> Result<Paged> {
+    let xhtml = close_empty_breaks(xhtml);
+    convert(&xhtml, super::notes::MAX_BYTES, Some(targets))
+}
+
+fn convert(html: &str, cap: u64, targets: Option<&HashMap<String, u32>>) -> Result<Paged> {
     let doc = Document::from(shallow(html));
     let og = doc
         .select(r#"meta[property="og:title"]"#)
@@ -312,7 +447,10 @@ fn to_markdown_within(html: &str, cap: u64) -> Result<(Option<String>, String)> 
                 .to_owned()
         })
         .find(|t| !t.is_empty());
-    let mut out = Out::new(cap);
+    let mut out = Out::new(cap, targets);
+    if let Some(&page) = targets.and_then(|targets| targets.get("")) {
+        out.mark(page, Some(""));
+    }
     let scope = ["article", "main", "body"]
         .into_iter()
         .find_map(|tag| doc.select(tag).nodes().first().cloned());
@@ -330,7 +468,11 @@ fn to_markdown_within(html: &str, cap: u64) -> Result<(Option<String>, String)> 
     if out.over {
         return Err(Error::TooLarge);
     }
-    Ok((title, out.text.trim().to_owned()))
+    Ok(Paged {
+        title,
+        text: out.text.trim().to_owned(),
+        breaks: out.breaks,
+    })
 }
 
 #[cfg(test)]

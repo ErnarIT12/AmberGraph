@@ -1,9 +1,25 @@
-//! EPUB books to Markdown: the spine's chapters in reading order.
+//! EPUB books to Markdown: the spine's chapters in reading order, with a marker line where a
+//! printed page starts if the book says where.
+use super::cleanup::{self, MARK};
 use super::office::{walk, Item, Package, MAX_ENTRIES};
-use super::{cleanup, html, notes::MAX_BYTES, Error, Result};
-use std::collections::HashMap;
+use super::{html, notes::MAX_BYTES, Error, Result};
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufReader, Read, Seek};
+
+const NCX: &str = "application/x-dtbncx+xml";
+/// The pages of a book's page list: by archive path, then by element id.
+type Targets = HashMap<String, HashMap<String, u32>>;
+
+/// A chapter of the spine that has text.
+struct Chapter {
+    /// Its place in the spine.
+    at: usize,
+    path: String,
+    title: Option<String>,
+    text: String,
+    breaks: Vec<html::Break>,
+}
 
 /// Returns the book title (if the OPF has one) and the chapters as Markdown. The archive is
 /// read from `file` entry by entry, so its images never take memory.
@@ -25,20 +41,33 @@ pub(super) fn extract(file: File) -> Result<(Option<String>, String)> {
     let dir = opf_path.rsplit_once('/').map_or("", |(dir, _)| dir);
 
     let (mut manifest, mut spine) = (HashMap::new(), Vec::new());
+    let (mut nav, mut ncx) = (None, None);
     let (mut title, mut in_title) = (String::new(), false);
+    // One file per printed page, as the package declares it.
+    let (mut fixed, mut in_layout) = (false, false);
     walk(&opf, |item| match item {
         Item::Start(tag) => match tag.name.as_str() {
             "item" => {
                 if let (Some(id), Some(href)) = (tag.attr("id"), tag.attr("href")) {
                     manifest.insert(id.to_owned(), href.to_owned());
+                    let mut properties = tag.attr("properties").unwrap_or("").split_whitespace();
+                    if properties.any(|p| p == "nav") {
+                        nav = Some(href.to_owned());
+                    }
+                    if tag.attr("media-type") == Some(NCX) {
+                        ncx = Some(href.to_owned());
+                    }
                 }
             }
             "itemref" => spine.extend(tag.attr("idref").map(str::to_owned)),
+            "meta" => in_layout = tag.attr("property") == Some("rendition:layout"),
             "title" => in_title = title.is_empty(),
             _ => (),
         },
         Item::End(name) if name == "title" => in_title = false,
+        Item::End(name) if name == "meta" => in_layout = false,
         Item::Text(text) if in_title => title.push_str(&text),
+        Item::Text(text) if in_layout => fixed |= text.trim() == "pre-paginated",
         _ => (),
     })?;
     // A package has few entries, so a longer spine only repeats them.
@@ -46,11 +75,22 @@ pub(super) fn extract(file: File) -> Result<(Option<String>, String)> {
         return Err(Error::TooLarge);
     }
     let title = squash(&title);
+    // The page list of the navigation document, else of the older NCX.
+    let mut targets = Targets::new();
+    for (href, read) in [
+        (nav, nav_pages as fn(&str) -> Vec<(String, String)>),
+        (ncx, ncx_pages),
+    ] {
+        if let (true, Some(href)) = (targets.is_empty(), href) {
+            targets = page_list(&mut package, dir, &href, read)?;
+        }
+    }
 
     let mut chapters = Vec::new();
     let mut size = 0u64;
-    for idref in spine {
-        let Some(href) = manifest.get(&idref) else {
+    let no_targets = HashMap::new();
+    for (at, idref) in spine.iter().enumerate() {
+        let Some(href) = manifest.get(idref) else {
             continue;
         };
         // A chapter that escapes the archive makes the whole book untrustworthy.
@@ -59,7 +99,11 @@ pub(super) fn extract(file: File) -> Result<(Option<String>, String)> {
         let Some(xhtml) = package.read(&path)? else {
             continue;
         };
-        let (page_title, text) = html::to_markdown(&xhtml)?;
+        let html::Paged {
+            title: page_title,
+            text,
+            breaks,
+        } = html::to_paged_markdown(&xhtml, targets.get(&path).unwrap_or(&no_targets))?;
         if text.is_empty() {
             continue;
         }
@@ -70,10 +114,156 @@ pub(super) fn extract(file: File) -> Result<(Option<String>, String)> {
         let page_title = page_title
             .map(|t| squash(&t))
             .filter(|t| !t.is_empty() && !same(t, &title) && !same(t, file_name(&path)));
-        chapters.push((page_title, cleanup::join_words(&text)));
+        chapters.push(Chapter {
+            at,
+            path,
+            title: page_title,
+            text: cleanup::join_words(&text),
+            breaks,
+        });
     }
-    let out = assemble(chapters, MAX_BYTES)?;
+    let pages = pages(&mut chapters, &targets, fixed.then_some(spine.len()));
+    let chapters = chapters.into_iter().map(|c| (c.title, c.text)).collect();
+    let out = cleanup::place_marks(&assemble(chapters, MAX_BYTES)?, &pages);
+    if out.len() as u64 > MAX_BYTES {
+        return Err(Error::TooLarge);
+    }
     Ok(((!title.is_empty()).then_some(title), out))
+}
+
+/// The page that starts at each `MARK` of the chapters, in order. The page list decides if
+/// every one of its pages was found, else the page-break elements; a book without either
+/// that has one file per page (`fixed`: the length of its spine) is numbered like a PDF.
+fn pages(chapters: &mut [Chapter], targets: &Targets, fixed: Option<usize>) -> Vec<Option<u32>> {
+    let found: HashSet<(&str, &str)> = chapters
+        .iter()
+        .flat_map(|c| {
+            let ids = c.breaks.iter().filter_map(|b| b.target.as_deref());
+            ids.map(|id| (c.path.as_str(), id))
+        })
+        .collect();
+    let wanted: usize = targets.values().map(HashMap::len).sum();
+    let listed = !found.is_empty() && found.len() == wanted;
+    let breaks = chapters
+        .iter()
+        .any(|c| c.breaks.iter().any(|b| b.target.is_none()));
+    let printed = fixed.filter(|_| !listed && !breaks).and_then(|length| {
+        let mut numbers = vec![Vec::new(); length];
+        for c in chapters.iter() {
+            numbers[c.at] = cleanup::edge_numbers(&c.text);
+        }
+        cleanup::printed_pages(&numbers)
+    });
+    let mut pages = Vec::new();
+    for c in chapters {
+        if let Some(printed) = &printed {
+            c.text.insert(0, MARK);
+            pages.push(printed[c.at]);
+        }
+        pages.extend(
+            c.breaks
+                .iter()
+                .map(|b| (b.target.is_some() == listed).then_some(b.page)),
+        );
+    }
+    cleanup::ordered_pages(pages)
+}
+
+/// The page list in the document `href` (relative to `dir`) that `read` finds in it. Empty if
+/// there is none, or if it is broken: a link out of the archive, or one place with two numbers.
+fn page_list<R: Read + Seek>(
+    package: &mut Package<R>,
+    dir: &str,
+    href: &str,
+    read: fn(&str) -> Vec<(String, String)>,
+) -> Result<Targets> {
+    let Ok(file) = resolve(dir, href) else {
+        return Ok(Targets::new());
+    };
+    let Some(xml) = package.read(&file)? else {
+        return Ok(Targets::new());
+    };
+    let base = file.rsplit_once('/').map_or("", |(base, _)| base);
+    let mut targets = Targets::new();
+    for (label, link) in read(&xml) {
+        // `iv` and other numbers that are not decimal are skipped.
+        let Some(page) = cleanup::page_number(&label) else {
+            continue;
+        };
+        let (path, id) = link.split_once('#').unwrap_or((&link, ""));
+        let path = match path {
+            "" => file.clone(),
+            path => match resolve(base, path) {
+                Ok(path) => path,
+                Err(_) => return Ok(Targets::new()),
+            },
+        };
+        let earlier = targets
+            .entry(path)
+            .or_default()
+            .insert(percent_decode(id), page);
+        if earlier.is_some_and(|earlier| earlier != page) {
+            return Ok(Targets::new());
+        }
+    }
+    Ok(targets)
+}
+
+/// `(label, link)` of each entry of `<nav epub:type="page-list">`; none if the XML is broken.
+fn nav_pages(xml: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let (mut inside, mut link, mut label) = (false, None, String::new());
+    let read = walk(xml, |item| match item {
+        Item::Start(tag) if tag.name == "nav" => {
+            let mut types = tag.attr("epub:type").unwrap_or("").split_whitespace();
+            inside = types.any(|t| t == "page-list");
+        }
+        Item::Start(tag) if inside && tag.name == "a" => {
+            link = tag.attr("href").map(str::to_owned);
+            label.clear();
+        }
+        Item::Text(text) if link.is_some() => label.push_str(&text),
+        Item::End(name) if name == "a" => {
+            if let Some(link) = link.take() {
+                found.push((std::mem::take(&mut label), link));
+            }
+        }
+        Item::End(name) if name == "nav" => inside = false,
+        _ => (),
+    });
+    if read.is_err() {
+        found.clear();
+    }
+    found
+}
+
+/// `(label, link)` of each `pageTarget` of an NCX; none if the XML is broken.
+fn ncx_pages(xml: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    // The target being read: its label and its link.
+    let mut target: Option<(String, String)> = None;
+    let mut in_label = false;
+    let read = walk(xml, |item| match item {
+        Item::Start(tag) if tag.name == "pageTarget" => target = Some(Default::default()),
+        Item::Start(tag) if tag.name == "text" => in_label = true,
+        Item::Start(tag) if tag.name == "content" => {
+            if let (Some((_, link)), Some(src)) = (&mut target, tag.attr("src")) {
+                *link = src.to_owned();
+            }
+        }
+        Item::Text(text) if in_label => {
+            if let Some((label, _)) = &mut target {
+                label.push_str(&text);
+            }
+        }
+        Item::End(name) if name == "text" => in_label = false,
+        Item::End(name) if name == "pageTarget" => found.extend(target.take()),
+        _ => (),
+    });
+    if read.is_err() {
+        found.clear();
+    }
+    found
 }
 
 fn squash(s: &str) -> String {
@@ -102,8 +292,12 @@ fn assemble(chapters: Vec<(Option<String>, String)>, cap: u64) -> Result<String>
     });
     cleanup::drop_running_lines(&mut texts);
     let mut out = String::new();
+    // The page marks ahead of a chapter's text; those of a chapter without any go on.
+    let mut marks = String::new();
     for (title, text) in titles.iter_mut().zip(&texts) {
-        let text = text.trim();
+        let body = text.trim_start_matches(|c: char| c == MARK || c.is_whitespace());
+        marks.extend(text[..text.len() - body.len()].matches(MARK));
+        let text = body.trim_end();
         if text.is_empty() {
             continue;
         }
@@ -117,14 +311,15 @@ fn assemble(chapters: Vec<(Option<String>, String)>, cap: u64) -> Result<String>
             }
             _ => String::new(),
         };
-        let gap = if out.is_empty() {
+        let gap = if out.is_empty() { "" } else { "\n\n" };
+        // A page starts ahead of the heading of its chapter.
+        let after = if marks.is_empty() || heading.is_empty() {
             ""
         } else {
-            "
-
-"
+            "\n\n"
         };
-        super::notes::append_markdown(&mut out, &[gap, &heading, text], cap)?;
+        let marks = std::mem::take(&mut marks);
+        super::notes::append_markdown(&mut out, &[gap, &marks, after, &heading, text], cap)?;
     }
     Ok(out)
 }
@@ -382,6 +577,185 @@ mod tests {
         let (_temp_lib, lib) = super::super::tests::setup();
         let outcome = lib.import(&[path]).unwrap().pop().unwrap().outcome;
         assert!(note_of(&lib, &outcome).ends_with("Текст книги."));
+    }
+
+    /// A book with a navigation document or NCX beside its chapters, named `c0.xhtml` on.
+    fn paged_book(
+        metadata: &str,
+        list: Option<(&str, &str, &str)>,
+        chapters: &[String],
+    ) -> Vec<u8> {
+        let mut items: String = (0..chapters.len())
+            .map(|i| format!(r#"<item id="c{i}" href="c{i}.xhtml"/>"#))
+            .collect();
+        if let Some((_, attributes, _)) = list {
+            items.push_str(&format!(r#"<item id="list" {attributes}/>"#));
+        }
+        let spine: String = (0..chapters.len())
+            .map(|i| format!(r#"<itemref idref="c{i}"/>"#))
+            .collect();
+        let opf = format!(
+            r#"<package><metadata><title>Физика</title>{metadata}</metadata>
+            <manifest>{items}</manifest><spine>{spine}</spine></package>"#
+        );
+        let chapters: Vec<(String, String)> = chapters
+            .iter()
+            .enumerate()
+            .map(|(i, body)| (format!("OEBPS/c{i}.xhtml"), xhtml("Физика", body)))
+            .collect();
+        let mut files = vec![
+            ("META-INF/container.xml", CONTAINER),
+            ("OEBPS/content.opf", opf.as_str()),
+        ];
+        if let Some((name, _, text)) = list {
+            files.push((name, text));
+        }
+        files.extend(chapters.iter().map(|(n, c)| (n.as_str(), c.as_str())));
+        zip_of(&files)
+    }
+
+    /// The body of the note an EPUB is saved as.
+    fn body_of(book: &[u8]) -> String {
+        let (_temp, lib, outcome) = import_file("b.epub", book);
+        let note = note_of(&lib, &outcome);
+        note.splitn(3, "---\n").last().unwrap().to_owned()
+    }
+
+    const NAV: &str = r#"href="nav.xhtml" properties="nav""#;
+
+    fn nav(links: &[(&str, &str)]) -> String {
+        let links: String = links
+            .iter()
+            .map(|(label, href)| format!(r#"<li><a href="{href}">{label}</a></li>"#))
+            .collect();
+        format!(
+            r##"<html xmlns:epub="e"><body><nav epub:type="toc"><a href="c0.xhtml#x">1</a></nav>
+            <nav epub:type="page-list"><ol>{links}</ol></nav></body></html>"##
+        )
+    }
+
+    fn two_chapters() -> [String; 2] {
+        [
+            r#"<h1 id="start">Движение</h1><p>Тело движется <a id="p8"/>равномерно.</p>"#.into(),
+            "<p>Вторая глава.</p>".into(),
+        ]
+    }
+
+    #[test]
+    fn a_page_list_marks_its_pages_and_skips_roman_ones() {
+        let list = nav(&[
+            ("iii", "c0.xhtml"),
+            ("7", "c0.xhtml#start"),
+            ("8", "c0.xhtml#p8"),
+            ("9", "c1.xhtml"),
+        ]);
+        let book = paged_book("", Some(("OEBPS/nav.xhtml", NAV, &list)), &two_chapters());
+        assert_eq!(
+            body_of(&book),
+            "<!-- page 7 -->\n# Движение\n\nТело движется\n<!-- page 8 -->\nравномерно.\n\n<!-- page 9 -->\nВторая глава."
+        );
+    }
+
+    #[test]
+    fn an_ncx_page_list_serves_when_there_is_no_other() {
+        let ncx = r##"<ncx><pageList><pageTarget value="3"><navLabel><text>3</text></navLabel>
+            <content src="c0.xhtml#p8"/></pageTarget><pageTarget value="4"><navLabel><text>4</text></navLabel>
+            <content src="c1.xhtml"/></pageTarget></pageList></ncx>"##;
+        let book = paged_book(
+            "",
+            Some((
+                "OEBPS/toc.ncx",
+                r#"href="toc.ncx" media-type="application/x-dtbncx+xml""#,
+                ncx,
+            )),
+            &two_chapters(),
+        );
+        assert_eq!(
+            body_of(&book),
+            "# Движение\n\nТело движется\n<!-- page 3 -->\nравномерно.\n\n<!-- page 4 -->\nВторая глава."
+        );
+    }
+
+    #[test]
+    fn page_break_elements_mark_pages_and_their_numbers_are_not_text() {
+        let chapters = [
+            r#"<span epub:type="pagebreak" title="12"/><p>Сила равна <span epub:type="pagebreak">13</span> массе.</p>
+               <div role="doc-pagebreak" aria-label="14"></div><p>Фотоэф-<span epub:type="pagebreak" id="x" title="15"/> фект.</p>
+               <hr epub:type="pagebreak" title="16"/><p>Конец.</p>"#
+                .to_owned(),
+        ];
+        assert_eq!(
+            body_of(&paged_book("", None, &chapters)),
+            "<!-- page 12 -->\nСила равна\n<!-- page 13 -->\nмассе.\n\n<!-- page 14 -->\nФотоэффект.\n<!-- page 15 -->\n\n<!-- page 16 -->\nКонец."
+        );
+    }
+
+    #[test]
+    fn a_broken_page_list_gives_way_to_page_breaks_or_to_nothing() {
+        // One of its pages is nowhere in the book.
+        let list = nav(&[("7", "c0.xhtml#start"), ("8", "c0.xhtml#gone")]);
+        let list = Some(("OEBPS/nav.xhtml", NAV, list.as_str()));
+        assert_eq!(
+            body_of(&paged_book("", list, &two_chapters())),
+            "# Движение\n\nТело движется равномерно.\n\nВторая глава."
+        );
+        let chapters = [r#"<p>А.</p><span epub:type="pagebreak" title="2"/><p>Б.</p>"#.to_owned()];
+        assert_eq!(
+            body_of(&paged_book("", list, &chapters)),
+            "А.\n\n<!-- page 2 -->\nБ."
+        );
+    }
+
+    #[test]
+    fn page_numbers_that_run_backwards_are_not_written() {
+        let chapters = [r#"<p>А.</p><span epub:type="pagebreak" title="5"/><p>Б <span epub:type="pagebreak" title="4"/>В.</p>"#.to_owned()];
+        assert_eq!(body_of(&paged_book("", None, &chapters)), "А.\n\nБ В.");
+    }
+
+    const FIXED: &str = r#"<meta property="rendition:layout">pre-paginated</meta>"#;
+
+    /// One file per page; sheets from the third on print numbers from 1.
+    fn sheets() -> Vec<String> {
+        (1..=6)
+            .map(|sheet| {
+                let number = if sheet > 2 {
+                    format!("<p>{}</p>", sheet - 2)
+                } else {
+                    String::new()
+                };
+                let word = ["один", "два", "три", "четыре", "пять", "шесть"][sheet - 1];
+                format!("<p>Лист {word}.</p><p>а.</p><p>б.</p><p>в.</p><p>г.</p>{number}")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_book_of_one_file_per_page_is_numbered_like_a_pdf() {
+        let body = body_of(&paged_book(FIXED, None, &sheets()));
+        assert!(
+            body.contains("<!-- page 1 -->\nЛист три.")
+                && body.contains("<!-- page 4 -->\nЛист шесть."),
+            "{body}"
+        );
+        assert!(body.starts_with("Лист один."), "{body}");
+        assert_eq!(body.matches("<!-- page").count(), 4, "{body}");
+    }
+
+    #[test]
+    fn a_reflowable_book_without_page_breaks_gets_no_markers() {
+        let body = body_of(&paged_book("", None, &sheets()));
+        assert!(!body.contains("<!--"), "{body}");
+    }
+
+    #[test]
+    fn a_page_of_a_book_that_reads_like_a_marker_is_not_one() {
+        let chapters = [r#"<p>Пример:</p><pre>&lt;!-- page 99 --&gt;</pre><span epub:type="pagebreak" title="2"/><p>Дальше.</p>"#.to_owned()];
+        let (_temp, lib, outcome) = import_file("b.epub", &paged_book("", None, &chapters));
+        let note = note_of(&lib, &outcome);
+        assert!(note.contains("\\<!-- page 99 -->"), "{note}");
+        let db = lib.connection(&lib.vault().unwrap()).unwrap();
+        let hits = super::super::search::find(&db, "дальше", 5).unwrap();
+        assert_eq!((hits[0].page, hits[0].page_end), (None, Some(2)));
     }
 
     #[test]

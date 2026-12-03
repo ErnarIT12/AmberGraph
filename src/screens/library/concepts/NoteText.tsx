@@ -37,6 +37,18 @@ export function NoteText({
   return (
     <article ref={ref} className="max-w-[68ch] whitespace-pre-wrap font-serif text-reading text-fg">
       {segments.map((segment, index) => {
+        if ('page' in segment) {
+          return (
+            <div
+              key={index}
+              data-page={segment.page}
+              className="flex select-none items-center gap-3 py-1 font-sans text-footnote text-fg-muted"
+            >
+              <span aria-hidden="true" className="flex-1 border-t-[0.5px] border-border-subtle" />
+              {t('pages.single', { page: segment.page })}
+            </div>
+          );
+        }
         const { markId, text } = segment;
         if (segment.citation) {
           return (
