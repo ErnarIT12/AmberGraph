@@ -4,9 +4,12 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { Kbd } from '@/components/ui/Kbd';
 import { MAX_ATTEMPTS, type StepState } from '@/lib/session';
+import { cn } from '@/lib/cn';
 import { modKeyLabel } from '@/lib/platform';
 import { MAX_ANSWER } from '@/store/session';
-import { StepHeading } from './StepHeading';
+import type { Concept } from '@/lib/api/concepts';
+import { InlineMarkdown } from '../notebooks/Markdown';
+import { CardHeading } from './CardHeading';
 
 export const FIELD =
   'focus-ring w-full resize-y rounded-control border-[0.5px] border-border bg-btn p-3 text-body text-fg shadow-button placeholder:text-fg-faint disabled:opacity-45';
@@ -25,7 +28,9 @@ export function Hints({ hints }: { hints: string[] }) {
             aria-hidden="true"
             className="mt-0.5 shrink-0 text-accent-icon"
           />
-          {hint}
+          <span className="min-w-0 break-words">
+            <InlineMarkdown text={hint} />
+          </span>
         </p>
       ))}
     </section>
@@ -33,7 +38,7 @@ export function Hints({ hints }: { hints: string[] }) {
 }
 
 interface RecallStepProps {
-  title: string;
+  concept: Concept;
   step: StepState;
   answer: string;
   onAnswer: (answer: string) => void;
@@ -42,9 +47,9 @@ interface RecallStepProps {
   onIdk: () => void;
 }
 
-/** Recall: the concept's title and a text area. With no model the check is a self-check. */
+/** Recall: the concept's title or the task, and a text area. With no model the check is a self-check. */
 export function RecallStep({
-  title,
+  concept,
   step,
   answer,
   onAnswer,
@@ -54,6 +59,7 @@ export function RecallStep({
 }: RecallStepProps) {
   const { t } = useTranslation();
   const checking = step.phase === 'checking';
+  const task = concept.task !== undefined;
   const ready = answer.trim().length > 0 && !checking;
   const field = useRef<HTMLTextAreaElement>(null);
   // The check failed: the disabled field lost focus, so hand it back.
@@ -63,8 +69,10 @@ export function RecallStep({
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <StepHeading>{title}</StepHeading>
-        <p className="mt-1 text-body text-fg-muted">{t('review.recall.prompt')}</p>
+        <CardHeading concept={concept} />
+        <p className={cn('text-body text-fg-muted', task ? 'mt-3' : 'mt-1')}>
+          {t(task ? 'review.recall.taskPrompt' : 'review.recall.prompt')}
+        </p>
       </div>
       {step.attempt > 0 && (
         <p className="text-footnote text-fg-muted">
@@ -87,8 +95,8 @@ export function RecallStep({
         maxLength={MAX_ANSWER}
         value={answer}
         disabled={checking}
-        aria-label={t('review.recall.label')}
-        placeholder={t('review.recall.placeholder')}
+        aria-label={t(task ? 'review.recall.taskLabel' : 'review.recall.label')}
+        placeholder={t(task ? 'review.recall.taskPlaceholder' : 'review.recall.placeholder')}
         onChange={(event) => onAnswer(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !step.selfCheck) {

@@ -165,6 +165,7 @@ fn candidate(title: &str, start: u32, end: u32, requires: &[&str]) -> Candidate 
 
 fn concept(title: &str, aliases: &[&str], sources: Vec<Anchor>) -> Concept {
     Concept {
+        task: None,
         id: Uuid::new_v4(),
         title: title.into(),
         aliases: aliases.iter().map(|a| (*a).to_owned()).collect(),
@@ -997,4 +998,22 @@ async fn a_quote_over_a_page_break_is_read_without_the_marker_and_anchored_in_th
     assert_eq!(marked(&moved), shifted);
     let joined = text.replace("<!-- page 8 -->\n", "");
     assert_eq!(marked(&joined), (from, span(&joined, "на свету.").1));
+}
+
+#[test]
+fn exam_cards_are_absent_from_known_titles_and_candidate_matches() {
+    let note = Uuid::new_v4();
+    let mut card = concept("Same", &["Alias"], vec![anchor(note, 0, 5)]);
+    card.task = Some("Task".into());
+    let other = concept("Other", &[], vec![]);
+    let existing = [card, other];
+    assert_eq!(known_titles(&[], &existing), ["Other"]);
+    let items = merge(
+        &mut vec![],
+        &existing,
+        note,
+        vec![candidate("Same", 0, 5, &[]), candidate("Alias", 6, 11, &[])],
+    );
+    assert_eq!(items.len(), 2);
+    assert!(items.iter().all(|c| c.existing.is_none() && !c.duplicate));
 }

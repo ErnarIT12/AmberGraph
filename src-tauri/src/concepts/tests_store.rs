@@ -1,5 +1,5 @@
 //! Tests for the concept store.
-use super::store::{delete, load_all, marks, save};
+use super::store::{delete, load_all, marks, save, save_tasks_with, TaskCard};
 use super::*;
 use std::{fs, path::Path};
 use tempfile::TempDir;
@@ -602,4 +602,113 @@ fn an_absurd_end_offset_is_refused_without_building_the_text() {
         super::store::save_accepted(&lib, docs[0].1, &[bad]).unwrap_err(),
         ConceptError::InvalidInput.into()
     );
+}
+
+#[test]
+fn task_titles_aliases_and_ids_never_merge_an_extracted_concept() {
+    let tmp = TempDir::new().unwrap();
+    let vault = tmp.path();
+    let id = Uuid::new_v4();
+    let note = Uuid::new_v4();
+    let file = format!(
+        "---\nid: {id}\ntitle: Diffusion\naliases: [Spread]\ntask: Question\n---\nMy answer."
+    );
+    write_concept(vault, "Card.md", &file);
+    let mut accepted = item("Diffusion", "quote", 0, 5);
+    accepted.existing = Some(id);
+    accepted.requires = vec!["Spread".into(), "Card".into()];
+    let saved = save_one(vault, note, accepted);
+    assert_ne!(saved.id, id);
+    assert!(saved.requires.is_empty());
+    write_concept(
+        vault,
+        "Link.md",
+        &format!(
+            "---\nid: {}\ntitle: Linked\nrequires: ['[[Card]]']\n---\n",
+            Uuid::new_v4()
+        ),
+    );
+    let all = load_all(vault).unwrap();
+    assert_eq!(
+        all.iter().find(|c| c.title == "Linked").unwrap().requires,
+        [id]
+    );
+    assert_eq!(concept_file(vault, "Card.md"), file);
+}
+
+#[test]
+fn a_blank_task_is_no_task() {
+    let tmp = TempDir::new().unwrap();
+    for (n, task) in [(1, "''"), (2, "'   '"), (3, "\"\\n \\t\""), (4, "Question")] {
+        write_concept(
+            tmp.path(),
+            &format!("{n}.md"),
+            &format!(
+                "---\nid: {}\ntitle: Title {n}\ntask: {task}\n---\n",
+                id_text(n)
+            ),
+        );
+    }
+    let tasks: Vec<_> = load_all(tmp.path())
+        .unwrap()
+        .into_iter()
+        .map(|c| c.task)
+        .collect();
+    assert_eq!(tasks, [None, None, None, Some("Question".to_owned())]);
+    // A blank one is an ordinary concept: accepted concepts merge into it.
+    let merged = save_one(tmp.path(), Uuid::new_v4(), item("Title 2", "quote", 0, 5));
+    assert_eq!(merged.id, Uuid::from_u128(2));
+}
+
+#[test]
+fn a_task_card_does_not_mark_its_passage_in_the_reader() {
+    let tmp = TempDir::new().unwrap();
+    let note = Uuid::new_v4();
+    let text = "Water moves by osmosis.";
+    save_one(tmp.path(), note, item("Osmosis", text, 0, 23));
+    write_concept(
+        tmp.path(),
+        "Card.md",
+        &format!(
+            "---\nid: {}\ntitle: Card\ntask: Question\nsources:\n- note: {note}\n  path: {NOTE_PATH}\n  quote: {text}\n  start: 0\n  end: 23\n---\n",
+            id_text(9)
+        ),
+    );
+    let all = load_all(tmp.path()).unwrap();
+    assert_eq!(all.len(), 2);
+    assert!(all.iter().all(|c| c.sources.len() == 1));
+    let marked: Vec<_> = marks(tmp.path(), note, text)
+        .unwrap()
+        .into_iter()
+        .map(|m| m.title)
+        .collect();
+    assert_eq!(marked, ["Osmosis"]);
+}
+
+#[test]
+fn a_failure_between_task_cards_leaves_whole_files() {
+    let tmp = TempDir::new().unwrap();
+    let cards: Vec<_> = (1..=3)
+        .map(|n| TaskCard {
+            id: Uuid::from_u128(n),
+            title: "Same".into(),
+            task: format!("Question {n}\n\n---\n\n| a | b |\n|---|---|"),
+            definition: "A) 1".into(),
+            sources: vec![],
+        })
+        .collect();
+    let mut tried = 0;
+    let failed = save_tasks_with(tmp.path(), &cards, |path, text| {
+        tried += 1;
+        if tried == 2 {
+            return Err(crate::library::Error::Io);
+        }
+        crate::mdfile::write_atomic(path, text)
+    });
+    assert!(failed.is_err());
+    assert_eq!(tried, 2, "nothing is tried after a failure");
+    assert_eq!(count_files(tmp.path()), 1);
+    let left = load_all(tmp.path()).unwrap();
+    assert_eq!(left[0].task.as_deref(), Some(cards[0].task.as_str()));
+    assert_eq!(left[0].definition, "A) 1");
 }

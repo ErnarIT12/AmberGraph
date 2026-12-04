@@ -33,6 +33,8 @@ pub struct TaskPoints {
     pub points: u8,
     pub maximum: u8,
     pub elapsed_ms: u64,
+    pub skipped: bool,
+    pub slow: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -109,12 +111,21 @@ pub fn results(attempt: &Attempt) -> Result<Results> {
                     points: result.points,
                     maximum: most,
                     elapsed_ms: result.elapsed_ms,
+                    skipped: super::session::blank(&result.answer),
+                    slow: false,
                 });
             }
         }
         if !all {
             missed.push(item.id);
         }
+    }
+    let count = per_task.len() as u128;
+    let total: u128 = per_task.iter().map(|t| u128::from(t.elapsed_ms)).sum();
+    for task in &mut per_task {
+        task.slow = count >= 5
+            && task.elapsed_ms >= 60_000
+            && u128::from(task.elapsed_ms) * count >= total * 2;
     }
     let threshold = attempt.subject.blueprint().threshold;
     let full = is_full(attempt)?;

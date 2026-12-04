@@ -35,6 +35,7 @@ sources:
 ```
 
 - `id`: UUID v4, never changes. It is the FSRS card id.
+- `task` (optional): makes the file a **task card**, an exam mistake kept for review (see [ent-tests.md](ent-tests.md)). It is the whole task in Markdown: for a context question the text, then the question; options marked A, B, C… and the rows of a matching task numbered, each a paragraph of its own. The body is the key written out and the task's explanation. The file holds no words of an interface language. The `id` is the task's id (the item's, or the question's in a context block), so a task is added once, and a deleted card added again takes up its old review history. An empty `task` counts as none.
 - `title`: shown in the app. The file name is the title made file-safe (`/ \ : * ? " < > | # ^ [ ]` become spaces, at most 100 characters); a clash with another concept adds ` 2`, ` 3`.
 - `aliases`: other titles merged into this concept. Omitted when empty.
 - `requires`: Obsidian links to concepts to understand first, by file title. Obsidian updates them when a file is renamed there, and its graph view shows the same edges. Links that resolve to no concept are ignored.
@@ -46,6 +47,8 @@ sources:
 Concepts are loaded by reading `Concepts/*.md` (not recursive). Files without a valid `id` and `title` are ignored; a second file with an already-seen `id` is ignored.
 
 **Matching titles.** `title_key` lower-cases, folds `ё` to `е`, and keeps only letters and digits separated by single spaces. Two concepts match when the key of a title or alias is equal.
+
+**Task cards** are in the graph, the review queue and answer checks, and apart from that do not mix with concepts: they are never found by title or alias (accepting extracted concepts, the known titles sent to the extraction model, `requires` titles), they are left out of the tutor's concept progress, and they do not mark their passages in the reader (a cited passage of a textbook is often half a page). A `[[link]]` to a card's file name still resolves.
 
 ## Extraction
 
@@ -102,7 +105,7 @@ Errors are strings: library error codes, AI error codes, or `not_found`, `invali
 
 ```ts
 interface Anchor { note: string; path: string; quote: string; start: number; end: number }
-interface Concept { id: string; title: string; aliases: string[]; definition: string; requires: string[] /* ids of resolved concepts */; sources: Anchor[]; path: string }
+interface Concept { id: string; title: string; task?: string; aliases: string[]; definition: string; requires: string[] /* ids of resolved concepts */; sources: Anchor[]; path: string }
 interface Candidate { key: string; title: string; definition: string; quote: string; start: number; end: number; requires: string[]; part: number; existing: string | null; duplicate: boolean }
 interface Draft { document_id: string; candidates: Candidate[]; skipped: number; parts: number; failed_parts: number[]; finished: boolean; provider: string; model: string; created_at: number }
 interface ExtractionPlan { words: number; parts: number; provider: { id: string; name: string; local: boolean } | null; model: string | null }

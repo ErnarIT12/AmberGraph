@@ -19,6 +19,15 @@ type Kind = 'single' | 'context' | 'matching' | 'multiple';
 type Args = Record<string, unknown>;
 type Answer = { kind: 'single' | 'matching' | 'multiple'; selected: unknown };
 
+type Content =
+  | { kind: 'single' | 'multiple'; stem: string; options: string[] }
+  | { kind: 'matching'; stem: string; left: string[]; right: string[] }
+  | {
+      kind: 'context';
+      stimulus: string;
+      questions: Array<{ id: string; stem: string; options: string[] }>;
+    };
+
 interface Internals {
   invoke: (cmd: string, args?: Args) => Promise<unknown>;
   transformCallback: (callback: (message: unknown) => void) => number;
@@ -64,7 +73,7 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
       topic: number;
       kind: Kind;
       verified: boolean;
-      content: Record<string, unknown>;
+      content: Content;
       /** By task id. */
       keys: Record<string, Answer>;
     }
@@ -213,6 +222,42 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
         source_sha256: 'abc',
       },
     ];
+
+    /** A task card as `ent/review.rs` writes it. */
+    function reviewCard(item: BankItem, id: string, lang: 'ru' | 'kk') {
+      const c = item.content;
+      const q = c.kind === 'context' ? c.questions.find((q) => q.id === id)! : c;
+      const options = ('right' in q ? q.right : q.options).map((s, i) => 'ABCDEF'[i] + ') ' + s);
+      const rows = c.kind === 'matching' ? c.left.map((s, i) => `**${i + 1}.** ${s}`) : [];
+      const selected = item.keys[id].selected as number | number[];
+      const key = (Array.isArray(selected) ? selected : [selected]).map((k, i) =>
+        rows[i] ? rows[i] + ' — ' + options[k] : options[k],
+      );
+      const explanation =
+        lang === 'ru'
+          ? 'Сверьте выбранные варианты с приведённым правилом.'
+          : 'Таңдалған жауаптарды берілген ережемен салыстырыңыз.';
+      return {
+        id,
+        title: q.stem,
+        task: [c.kind === 'context' ? c.stimulus : '', q.stem, ...rows, ...options]
+          .filter(Boolean)
+          .join('\n\n'),
+        definition: [...key, explanation].join('\n\n'),
+        sources: [
+          {
+            note: 'calc',
+            path: 'Sources/calc.md',
+            quote: cites[0].quote,
+            start: cites[0].start_utf16,
+            end: cites[0].end_utf16,
+          },
+        ],
+        aliases: [],
+        requires: [] as string[],
+        path: 'Concepts/' + id + '.md',
+      };
+    }
 
     function view(session: Session) {
       const items = session.items.map((itemId) => {
@@ -429,15 +474,59 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
           stored.damaged = false;
           stored.session = null;
           return done(null);
+        case 'ent_add_to_review':
         case 'ent_get_attempt': {
-          const { session, finished } = stored.attempts[(args.attempt as number) - 1];
-          let score = 0;
-          let maximum = 0;
+          const snapshot = stored.attempts[(args.attempt as number) - 1];
+          if (!snapshot) throw 'not_found';
+          const { session, finished } = snapshot;
+          const cards = JSON.parse(sessionStorage.getItem('fake-ent-cards') ?? '[]') as ReturnType<
+            typeof reviewCard
+          >[];
+          const library = (await base('list_documents')) as { id: string }[];
+          const hasSource = library.some((d) => d.id === cites[0].document_id);
+          const review: Record<string, 'can_add' | 'in_review' | 'no_source'> = {};
+          const tasks = [];
+          const total = session.tasks.reduce((ms, t) => ms + t.elapsed_ms, 0);
           for (const itemId of session.items) {
-            for (const [taskId, key] of Object.entries(keyed(session.lang, itemId).keys)) {
-              score += points(session.tasks.find((t) => t.id === taskId)?.answer ?? null, key);
-              maximum += worth(key);
+            const item = keyed(session.lang, itemId);
+            for (const [taskId, key] of Object.entries(item.keys)) {
+              const task = session.tasks.find((t) => t.id === taskId)!;
+              const earned = points(task.answer, key);
+              tasks.push({
+                task_id: taskId,
+                item_id: itemId,
+                points: earned,
+                maximum: worth(key),
+                elapsed_ms: task.elapsed_ms,
+                skipped: !task.answer,
+                slow:
+                  session.tasks.length >= 5 &&
+                  task.elapsed_ms >= 60000 &&
+                  task.elapsed_ms * session.tasks.length >= 2 * total,
+              });
+              if (earned < worth(key))
+                review[taskId] = cards.some((c) => c.id === taskId)
+                  ? 'in_review'
+                  : hasSource
+                    ? 'can_add'
+                    : 'no_source';
             }
+          }
+          if (cmd === 'ent_add_to_review') {
+            const ids = args.taskIds as string[];
+            if (
+              !ids.length ||
+              new Set(ids).size !== ids.length ||
+              ids.some((id) => !Object.hasOwn(review, id))
+            )
+              throw 'invalid_input';
+            for (const id of ids.filter((id) => review[id] === 'can_add')) {
+              const item = keyed(session.lang, tasks.find((t) => t.task_id === id)!.item_id);
+              cards.push(reviewCard(item, id, session.lang));
+              review[id] = 'in_review';
+            }
+            sessionStorage.setItem('fake-ent-cards', JSON.stringify(cards));
+            return review;
           }
           return {
             attempt: {
@@ -446,7 +535,13 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
               limit_ms: session.limit_ms,
               pauses: session.pauses,
             },
-            results: { score, maximum },
+            results: {
+              score: tasks.reduce((n, t) => n + t.points, 0),
+              maximum: tasks.reduce((n, t) => n + t.maximum, 0),
+              tasks,
+              missed: [...new Set(tasks.filter((t) => t.points < t.maximum).map((t) => t.item_id))],
+            },
+            review,
           };
         }
         case 'ent_estimate': {

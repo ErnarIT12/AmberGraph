@@ -4,7 +4,7 @@ import { cn } from '@/lib/cn';
 import { CitationChip } from './CitationChip';
 import { CodeBlock } from './CodeBlock';
 import { MathBlock, MathSpan } from './Math';
-import { parseInline, parseMarkdown, stripPreferences, type Inline } from './parseMarkdown';
+import { parseInline, parseMarkdown, type Inline } from './parseMarkdown';
 
 function renderInline(nodes: Inline[], sources: Source[]): ReactNode[] {
   const sourceOf = (n: number | undefined) => sources.find((s) => s.n === n);
@@ -61,14 +61,14 @@ export function InlineMarkdown({ text }: { text: string }) {
  */
 export function Markdown({
   text,
-  sources,
+  sources = [],
   reading = false,
 }: {
   text: string;
-  sources: Source[];
+  sources?: Source[];
   reading?: boolean;
 }) {
-  const blocks = useMemo(() => parseMarkdown(stripPreferences(text)), [text]);
+  const blocks = useMemo(() => parseMarkdown(text), [text]);
   return (
     <div className={cn('max-w-[68ch] text-fg', reading ? 'font-serif text-chat' : 'text-chat')}>
       {blocks.map((block, index) => {
@@ -145,6 +145,7 @@ export function Markdown({
             return (
               <List
                 key={index}
+                start={block.start}
                 className={`mt-3 space-y-1 pl-5 first:mt-0 ${block.ordered ? 'list-decimal' : 'list-disc'}`}
               >
                 {block.items.map((item, i) => (

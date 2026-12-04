@@ -4,6 +4,7 @@ import type { Notebook, Turn } from '@/lib/api/notebooks';
 import { useNotebooksStore } from '@/store/notebooks';
 import { Markdown } from './Markdown';
 import { MessageActions } from './MessageActions';
+import { stripPreferences } from './parseMarkdown';
 
 function TurnView({
   turn,
@@ -28,7 +29,7 @@ function TurnView({
   return (
     <div>
       <span className="sr-only">{t('notebooks.chat.tutor')}: </span>
-      <Markdown text={turn.text} sources={turn.sources} />
+      <Markdown text={stripPreferences(turn.text)} sources={turn.sources} />
       {actions && <MessageActions notebook={notebook} turn={turn} question={question} />}
     </div>
   );
@@ -79,7 +80,7 @@ export function ChatLog({ notebook }: { notebook: Notebook }) {
       {live && (
         <div aria-hidden="true" className="mt-5">
           {live.text ? (
-            <Markdown text={live.text} sources={live.sources} />
+            <Markdown text={stripPreferences(live.text)} sources={live.sources} />
           ) : (
             <p className="text-callout text-fg-muted">{t('notebooks.chat.working')}…</p>
           )}

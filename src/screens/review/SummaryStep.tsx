@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/Button';
 import { Group, GroupHeader, GroupRow } from '@/components/ui/Group';
 import { formatShortDate } from '@/lib/date';
 import type { Summary } from '@/lib/session';
+import { InlineMarkdown } from '../notebooks/Markdown';
 import { StepHeading } from './StepHeading';
 
 /** What the session did; only the lines that are not zero. */
@@ -39,7 +40,9 @@ export function SummaryStep({
           <Group>
             {summary.weakest.map(({ id, rating }) => (
               <GroupRow key={id}>
-                <span className="min-w-0 flex-1 truncate text-body text-fg">{titles(id)}</span>
+                <span className="min-w-0 flex-1 truncate text-body text-fg">
+                  <InlineMarkdown text={titles(id)} />
+                </span>
                 <span className="text-callout text-fg-muted">{t(`review.rate.${rating}`)}</span>
               </GroupRow>
             ))}
@@ -48,7 +51,9 @@ export function SummaryStep({
       )}
       {summary.unlocked.length > 0 && (
         <p className="text-body text-fg">
-          {t('review.summary.unlocked', { list: list.format(summary.unlocked.map(titles)) })}
+          <InlineMarkdown
+            text={t('review.summary.unlocked', { list: list.format(summary.unlocked.map(titles)) })}
+          />
         </p>
       )}
       {!waiting && (

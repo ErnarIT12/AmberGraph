@@ -1,5 +1,6 @@
 import { CircleCheck, CircleDashed, CircleX, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { InlineMarkdown } from '../notebooks/Markdown';
 import { Badge } from '@/components/ui/Badge';
 import type { Check, Verdict } from '@/lib/api/session';
 import { cn } from '@/lib/cn';
@@ -17,7 +18,9 @@ function Chips({ label, items }: { label: string; items: string[] }) {
       <span className="text-footnote text-fg-muted">{label}</span>
       {items.map((item) => (
         <Badge key={item} className="h-auto min-h-5 whitespace-normal py-0.5">
-          {item}
+          <span>
+            <InlineMarkdown text={item} />
+          </span>
         </Badge>
       ))}
     </div>
@@ -34,12 +37,16 @@ export function Feedback({ check }: { check: Check }) {
         <Icon size={18} strokeWidth={1.6} aria-hidden="true" />
         {t(`review.verdict.${check.verdict}`)}
       </p>
-      <p className="text-body text-fg">{check.feedback}</p>
+      <p className="text-body text-fg">
+        <InlineMarkdown text={check.feedback} />
+      </p>
       <Chips label={t('review.feedback.covered')} items={check.covered} />
       <Chips label={t('review.feedback.missing')} items={check.missing} />
       {check.misconception && (
         <p className="text-callout text-fg-muted">
-          {t('review.feedback.misconception', { text: check.misconception })}
+          <InlineMarkdown
+            text={t('review.feedback.misconception', { text: check.misconception })}
+          />
         </p>
       )}
     </div>

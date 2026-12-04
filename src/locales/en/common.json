@@ -224,6 +224,8 @@
     }
   },
   "review": {
+    "entTask": "ENT task",
+    "answerKey": "Answer key",
     "empty": {
       "title": "You’re all caught up",
       "next": "Nothing scheduled yet",
@@ -247,6 +249,9 @@
     },
     "recall": {
       "prompt": "Explain it in your own words.",
+      "taskPrompt": "Solve the task and write your answer. You can add why.",
+      "taskLabel": "Your answer",
+      "taskPlaceholder": "Write your answer…",
       "label": "Your explanation",
       "placeholder": "Write what you remember…",
       "check": "Check",

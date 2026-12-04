@@ -110,11 +110,6 @@ describe('Markdown', () => {
     expect(screen.getByRole('button', { name: 'Source 2: Calculus notes' })).toBeInTheDocument();
   });
 
-  it('hides the tutor memory note', () => {
-    show('Good.\n<preference>likes examples</preference>');
-    expect(screen.queryByText(/likes examples/)).toBeNull();
-  });
-
   it('typesets formulas with KaTeX and keeps the source out of view', async () => {
     const { container } = show('Let $x^2$ be.\n\n$$\\frac{a}{b}$$');
     await waitFor(() => expect(container.querySelectorAll('.katex')).toHaveLength(2));

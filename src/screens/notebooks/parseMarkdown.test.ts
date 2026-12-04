@@ -92,6 +92,13 @@ describe('parseMarkdown', () => {
     expect((blocks[3] as { items: unknown[] }).items).toHaveLength(2);
   });
 
+  it('keeps the number an ordered list starts at', () => {
+    expect(parseMarkdown('3. third\n4. fourth')[0]).toMatchObject({ ordered: true, start: 3 });
+    expect(parseMarkdown('0) zero')[0]).toMatchObject({ start: 0 });
+    expect(parseMarkdown('1. first')[0]).not.toHaveProperty('start');
+    expect(parseMarkdown('- bullet')[0]).not.toHaveProperty('start');
+  });
+
   it('keeps code fences verbatim, also while the fence is still open', () => {
     expect(parseMarkdown('```py\nx = [1]\n**no**\n```\nafter')).toEqual([
       { type: 'code', text: 'x = [1]\n**no**', lang: 'py' },

@@ -54,7 +54,7 @@ function Step() {
   if (step.phase === 'feedback' && step.check) {
     return (
       <FeedbackStep
-        title={concept.title}
+        concept={concept}
         answer={s.answer}
         check={step.check}
         hints={step.hints}
@@ -87,18 +87,13 @@ function Step() {
   }
   if (step.phase === 'connect' && s.connect) {
     return (
-      <ConnectStep
-        question={s.connect}
-        title={concept.title}
-        titles={titleOf}
-        onContinue={s.next}
-      />
+      <ConnectStep question={s.connect} concept={concept} titles={titleOf} onContinue={s.next} />
     );
   }
   if (step.phase === 'retain') {
     return (
       <RetainStep
-        title={concept.title}
+        concept={concept}
         suggested={suggestRating(step)}
         reason={ratingReason(step)}
         intervals={s.intervals}
@@ -110,7 +105,7 @@ function Step() {
   }
   return (
     <RecallStep
-      title={concept.title}
+      concept={concept}
       step={step}
       answer={s.answer}
       onAnswer={s.setAnswer}

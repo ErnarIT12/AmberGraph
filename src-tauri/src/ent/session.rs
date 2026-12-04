@@ -82,7 +82,7 @@ pub enum State {
     },
 }
 
-fn blank(answer: &Answer) -> bool {
+pub(super) fn blank(answer: &Answer) -> bool {
     match answer {
         Answer::Single(selected) => selected.is_none(),
         Answer::Matching(selected) => selected.iter().all(Option::is_none),

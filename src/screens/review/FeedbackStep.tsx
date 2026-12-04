@@ -3,11 +3,12 @@ import { Button } from '@/components/ui/Button';
 import type { Check } from '@/lib/api/session';
 import { Feedback } from './Feedback';
 import { Hints } from './RecallStep';
-import { StepHeading } from './StepHeading';
+import type { Concept } from '@/lib/api/concepts';
+import { CardHeading } from './CardHeading';
 
 /** The check's result for a partial or incorrect answer: try again with the hint, or see the source. */
 export function FeedbackStep({
-  title,
+  concept,
   answer,
   check,
   hints,
@@ -15,7 +16,7 @@ export function FeedbackStep({
   onRetry,
   onSource,
 }: {
-  title: string;
+  concept: Concept;
   answer: string;
   check: Check;
   hints: string[];
@@ -26,7 +27,7 @@ export function FeedbackStep({
   const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-4">
-      <StepHeading>{title}</StepHeading>
+      <CardHeading concept={concept} />
       <figure className="rounded-control bg-control p-3">
         <figcaption className="text-footnote text-fg-muted">
           {t('review.feedback.yourAnswer')}

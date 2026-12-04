@@ -383,6 +383,7 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       id: string;
       title: string;
       aliases: string[];
+      task?: string;
       definition: string;
       requires: string[];
       sources: Array<{ note: string; path: string; quote: string; start: number; end: number }>;
@@ -1477,7 +1478,10 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
           return null;
         case 'list_concepts':
           // A fresh array, like real IPC: the store compares lists by reference.
-          return [...concepts];
+          return [
+            ...concepts,
+            ...(JSON.parse(sessionStorage.getItem('fake-ent-cards') ?? '[]') as FakeConcept[]),
+          ];
         case 'check_explanation':
           return checkAnswer(args.answer as string, args.hints as string[]);
         case 'preview_review':
@@ -1524,9 +1528,17 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
               .filter((a) => a.note === args.documentId)
               .map((a) => ({ concept_id: c.id, title: c.title, start: a.start, end: a.end })),
           );
-        case 'delete_concept':
+        case 'delete_concept': {
+          const cards = JSON.parse(
+            sessionStorage.getItem('fake-ent-cards') ?? '[]',
+          ) as FakeConcept[];
+          sessionStorage.setItem(
+            'fake-ent-cards',
+            JSON.stringify(cards.filter((c) => c.id !== args.conceptId)),
+          );
           concepts = concepts.filter((c) => c.id !== args.conceptId);
           return null;
+        }
         case 'plan_extraction':
           return planFor(args.documentId as string);
         case 'extract_concepts':

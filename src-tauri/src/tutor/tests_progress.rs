@@ -18,6 +18,7 @@ fn memory(id: Uuid, r: Option<f32>, due: u64, reviews: u32) -> ConceptMemory {
 
 fn concept(n: u128, title: &str, requires: &[u128], note: u128, start: u32) -> Concept {
     Concept {
+        task: None,
         id: Uuid::from_u128(n),
         title: title.into(),
         aliases: vec![],
