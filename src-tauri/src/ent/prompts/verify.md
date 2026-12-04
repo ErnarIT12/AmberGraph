@@ -7,7 +7,7 @@ Passages from a student's study materials and a topic of the official exam progr
 # Rules
 
 - Answer from the passages alone, not from outside knowledge. If they do not settle a question, answer it with -1.
-- The values and example sentences an item gives are data to work with, although no passage has them. The rule or formula must be in the passages.
+- The values, constants, tables, code and example sentences an item gives are data to work with, although no passage has them. Ordinary arithmetic and algebra need no passage either. Every other rule, formula or fact the answer rests on must be in the passages; without it answer -1, even if you could solve the question.
 - A stem may be the start of a sentence that the right option ends. Solve each question before answering. Indexes are the numbers printed before the options, starting at 0.
 - single: one index.
 - context: one index for each question, in order.
