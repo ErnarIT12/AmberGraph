@@ -10,8 +10,10 @@ use super::{
     PlanProvider, Result,
 };
 use crate::ai::{
-    self, ChatOptions, ChatRequest, ChatWithOptions, Completion, Engine, Message, ResponseFormat,
-    Role, StopReason,
+    self,
+    boundary::{safe, Boundary},
+    ChatOptions, ChatRequest, ChatWithOptions, Completion, Engine, Message, ResponseFormat, Role,
+    StopReason,
 };
 use crate::library::BookText;
 use std::{
@@ -148,11 +150,19 @@ fn count(n: usize) -> u32 {
 // ---- reading the answers -----------------------------------------------------------------
 
 /// Byte range in the full text of `quote`: in the part first, then anywhere in the body.
+/// A quote copied from sanitised text is also tried with its `<` back.
 fn locate_quote(text: &str, body: usize, part: &Range<usize>, quote: &str) -> Option<Range<usize>> {
     let shifted = |found: Range<usize>, by: usize| found.start + by..found.end + by;
-    locate::find(&text[part.clone()], quote)
-        .map(|f| shifted(f, part.start))
-        .or_else(|| locate::find(&text[body..], quote).map(|f| shifted(f, body)))
+    let find = |quote: &str| {
+        locate::find(&text[part.clone()], quote)
+            .map(|f| shifted(f, part.start))
+            .or_else(|| locate::find(&text[body..], quote).map(|f| shifted(f, body)))
+    };
+    find(quote).or_else(|| {
+        quote
+            .contains("&lt;")
+            .then(|| find(&quote.replace("&lt;", "<")))?
+    })
 }
 
 /// Candidates whose quote is in the source, and how many were dropped because it is not.
@@ -436,7 +446,7 @@ impl Model<'_> {
             return Ok(found);
         }
         if !first.text.trim().is_empty() {
-            messages.push(say(Role::Assistant, &first.text));
+            messages.push(say(Role::Assistant, &safe(&first.text)));
         }
         let hint = if first.stop_reason == StopReason::MaxTokens {
             format!("The answer reached the token limit. Write a shorter, complete answer. {retry_hint}")
@@ -555,12 +565,9 @@ pub(super) async fn run(
         let index = count(index);
         emit(ExtractEvent::Part { index });
         let known = known_titles(&draft.candidates, existing);
+        let message = prompt::user_message(&Boundary::new(), &known, &clean[range.clone()]);
         match asker
-            .ask_with_format(
-                prompt::user_message(&known, &clean[range.clone()]),
-                &mut format,
-                prompt::parse,
-            )
+            .ask_with_format(message, &mut format, prompt::parse)
             .await
         {
             Ok(raws) => {

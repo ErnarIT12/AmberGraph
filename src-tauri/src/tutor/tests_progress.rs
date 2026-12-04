@@ -119,10 +119,12 @@ fn titles_cannot_close_the_wrapper() {
         0,
     )];
     let out = block(&c, &[], &[], NOW);
-    for tag in ["</progress>", "< /PASSAGES>", "<preference>"] {
-        assert!(!out.contains(tag), "{out}");
-    }
     assert_eq!(out.lines().count(), 1);
+    // The request sanitises the block where it wraps it.
+    let wrapped = crate::ai::boundary::testing::boundary().block("progress", &out);
+    for tag in ["</progress>", "< /PASSAGES>", "<preference>"] {
+        assert!(!wrapped.contains(tag), "{wrapped}");
+    }
 }
 
 #[test]

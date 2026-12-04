@@ -5,6 +5,7 @@ use super::prompt::system;
 use super::send::{finish, prepare, send, TutorEvent};
 use super::{Error, NotebookPatch, TutorError};
 use crate::ai::{
+    boundary::testing::code,
     tests::{fixture, mock, openai_chunk, sse, Fixture, Mock, Reply},
     Engine, StopReason,
 };
@@ -209,7 +210,10 @@ async fn a_message_is_answered_from_the_sources_streamed_and_saved() {
     // The context and the question reach the model as one user turn.
     assert_eq!(request[1].0, "user");
     assert!(
-        context.ends_with("<student_message>\nWhat is a derivative?\n</student_message>"),
+        context.ends_with(&format!(
+            "<student_message-{0}>\nWhat is a derivative?\n</student_message-{0}>",
+            code(context)
+        )),
         "{context}"
     );
     assert_eq!(request.len(), 2);
@@ -254,11 +258,12 @@ async fn a_follow_up_carries_the_history_and_searches_with_the_previous_message(
         "A derivative is the slope [1] of the tangent."
     );
     assert!(request[3].1.contains("[1] (calculus)"));
-    assert!(request[3].1.ends_with(
-        "<student_message>
+    assert!(request[3].1.ends_with(&format!(
+        "<student_message-{0}>
 and why?
-</student_message>"
-    ));
+</student_message-{0}>",
+        code(&request[3].1)
+    )));
 
     let chat = chats::load(&w.vault, w.calc, &first.id).unwrap();
     assert_eq!(chat.turns.len(), 4);
@@ -664,5 +669,11 @@ async fn the_wire_prefix_repeats_from_the_third_turn() {
     // The second turn's question is a plain turn in the third request, without context.
     assert_eq!(third[history.len()].1, "and why?");
     assert_ne!(second.last(), third.get(history.len()));
-    assert!(third.last().unwrap().1.contains("<context>"));
+    assert!(third.last().unwrap().1.contains("<context-"));
+    // Each request has its own code; the system prompt stays the same bytes.
+    assert_ne!(
+        code(&second.last().unwrap().1),
+        code(&third.last().unwrap().1)
+    );
+    assert_eq!(second[0], third[0]);
 }

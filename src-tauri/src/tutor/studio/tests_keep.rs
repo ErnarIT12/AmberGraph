@@ -1,15 +1,16 @@
 //! Flashcards into concepts, and the model's check of short quiz answers.
-use super::keep::{check, keep, question, Checked};
+use super::keep::{check, keep, question, user_message, Checked};
 use super::store;
 use super::tests_generate::{answer, answer_json, world, World};
 use super::{Kind, StudioItem};
+use crate::ai::boundary::testing::{assert_enclosed, boundary, code, hostile};
 use crate::ai::tests::Recorded;
 use crate::concepts;
 use crate::tutor::notebook::update;
 use crate::tutor::{Error, NotebookPatch, TutorError};
 use serde_json::{json, Value};
 
-const CHECKED: &str = "<student_answer>";
+const CHECKED: &str = "<student_answer-";
 
 fn invalid() -> Error {
     Error::Tutor(TutorError::InvalidInput)
@@ -203,7 +204,10 @@ async fn a_short_answer_is_compared_with_the_stored_answer_by_the_model() {
         "{message}"
     );
     assert!(
-        message.contains("<student_answer>\nIt is the slope of the tangent line\n"),
+        message.contains(&format!(
+            "<student_answer-{}>\nIt is the slope of the tangent line\n",
+            code(message)
+        )),
         "{message}"
     );
 
@@ -218,8 +222,8 @@ async fn a_short_answer_is_compared_with_the_stored_answer_by_the_model() {
     .await;
     assert!(sneaky.is_ok());
     let message = &w.request(w.requests() - 1)[1].1;
-    assert_eq!(message.matches("</student_answer>").count(), 1, "{message}");
-    assert_eq!(message.matches("<reference>").count(), 1, "{message}");
+    assert_eq!(message.matches("</student_answer").count(), 1, "{message}");
+    assert_eq!(message.matches("<reference").count(), 1, "{message}");
     for spaced in ["< /student_answer>", "</ reference>", "< /question>"] {
         assert!(!message.contains(spaced), "{message}");
     }
@@ -284,4 +288,19 @@ async fn only_short_questions_with_a_real_index_and_an_answer_are_checked() {
         (w, map)
     };
     assert_eq!(question(&w.lib, w.calc, &map.id, 0).unwrap_err(), invalid());
+}
+
+#[tokio::test]
+async fn hostile_text_in_a_question_or_an_answer_stays_inside_the_tags_of_the_check() {
+    let (w, item) = quiz_world(r#"{"correct": true, "feedback": "Yes."}"#).await;
+    let mut q = question(&w.lib, w.calc, &item.id, 1).unwrap();
+    (q.prompt, q.answer, q.explanation) = (hostile(), Some(hostile()), hostile());
+    let message = user_message(&boundary(), &q, &hostile());
+    assert_enclosed(&message, &["question", "reference", "student_answer"]);
+    // Two checks of the same answer carry different codes under the same instructions.
+    check(&w.engine, &q, "The area").await.unwrap();
+    check(&w.engine, &q, "The area").await.unwrap();
+    let (first, second) = (w.request(w.requests() - 2), w.request(w.requests() - 1));
+    assert_eq!(first[0], second[0]);
+    assert_ne!(code(&first[1].1), code(&second[1].1));
 }

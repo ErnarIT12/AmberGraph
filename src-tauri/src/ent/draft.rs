@@ -6,10 +6,10 @@ use super::{
     plan::{ItemType, Slot},
     Reason,
 };
-use crate::ai::ResponseFormat;
+use crate::ai::{boundary::Boundary, ResponseFormat};
 use crate::concepts::prompt::json_value;
 use crate::tutor::chats::Source;
-use crate::tutor::prompt::{passage_line, safe, Cited};
+use crate::tutor::prompt::{passages_block, Cited};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -23,6 +23,13 @@ pub struct Passage {
     pub source: Source,
     pub text: String,
     pub source_sha256: String,
+}
+
+/// The notebook's goal and preferences, each on one line and bounded.
+#[derive(Default)]
+pub struct Student {
+    pub goal: String,
+    pub preferences: String,
 }
 
 /// One slot as a call asks for it.
@@ -103,16 +110,17 @@ fn previous(written: &Value) -> String {
         fields.remove("slot");
         fields.remove("cites");
     }
-    let text = written.to_string();
-    safe(&text[..text.floor_char_boundary(PREVIOUS)])
+    let mut text = written.to_string();
+    text.truncate(text.floor_char_boundary(PREVIOUS));
+    text
 }
 
-/// `subject`, `student` (the notebook's tagged fields, already neutralised), the passages,
-/// then one line per slot.
+/// `subject`, the student's fields, the passages, then one line per slot.
 pub fn message(
+    boundary: &Boundary,
     subject: Subject,
     lang: Lang,
-    student: &str,
+    student: &Student,
     passages: &[&Passage],
     orders: &[Order],
 ) -> String {
@@ -120,20 +128,30 @@ pub fn message(
         .ok()
         .and_then(|v| v.as_str().map(|s| s.replace('_', " ")))
         .unwrap_or_default();
-    let mut out = format!(
-        "Subject: {name}\nLanguage: {}\n\n<context>\n{student}Passages; cite them by number.\n<passages>\n",
-        language(lang)
-    );
-    for (i, passage) in passages.iter().enumerate() {
-        out.push_str(&passage_line(&Cited {
+    let numbered: Vec<Cited> = passages
+        .iter()
+        .enumerate()
+        .map(|(i, passage)| Cited {
             source: Source {
                 n: u32::try_from(i + 1).unwrap_or(u32::MAX),
                 ..passage.source.clone()
             },
             text: passage.text.clone(),
-        }));
-    }
-    out.push_str("</passages>\n</context>\n\nWrite one item for each slot.\n");
+        })
+        .collect();
+    let context = format!(
+        "\n{}\n{}\nPassages; cite them by number.\n{}\n",
+        boundary.inline("goal", &student.goal),
+        boundary.inline("preferences", &student.preferences),
+        passages_block(boundary, &numbered)
+    );
+    let mut out = format!(
+        "{}\nSubject: {name}\nLanguage: {}\n\n{}",
+        boundary.notice(),
+        language(lang),
+        boundary.around("context", &context)
+    );
+    out.push_str("\n\nWrite one item for each slot.\n");
     for (i, order) in orders.iter().enumerate() {
         let numbers: Vec<String> = order.passages.iter().map(|n| format!("[{n}]")).collect();
         out.push_str(&format!(
@@ -150,7 +168,8 @@ pub fn message(
                 why(*reason)
             ));
             if let Some(written) = written {
-                out.push_str(&format!("<question>\n{}\n</question>\n", previous(written)));
+                out.push_str(&boundary.block("question", &previous(written)));
+                out.push('\n');
             }
         }
     }

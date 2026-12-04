@@ -6,6 +6,7 @@ use super::{
     prompt, store, AcceptedConcept, Anchor, Candidate, Concept, ConceptError, Draft, Error,
     ExtractEvent,
 };
+use crate::ai::boundary::testing::code;
 use crate::ai::{
     self,
     tests::{
@@ -530,13 +531,19 @@ async fn a_two_part_run_locates_quotes_retries_and_merges() {
     }
     let first = turns(&seen[0]);
     assert_eq!(first[0], ("system".to_owned(), prompt::SYSTEM.to_owned()));
-    assert!(first[1]
-        .1
-        .starts_with("Known concepts:\n- Хлорофилл\n\n<passage>\n# Свет"));
+    let starts = |message: &str, known: &str, passage: &str| {
+        let c = code(message);
+        let body = format!(
+            "\nKnown concepts:\n<known_concepts-{c}>\n{known}\n</known_concepts-{c}>\n\n<passage-{c}>\n{passage}"
+        );
+        assert!(message.contains(&body), "{message}");
+    };
+    starts(&first[1].1, "- Хлорофилл", "# Свет");
     let second = turns(&seen[1]);
-    assert!(second[1]
-        .1
-        .starts_with("Known concepts:\n- Фотосинтез\n- Хлорофилл\n\n<passage>\n# Пигменты"));
+    starts(&second[1].1, "- Фотосинтез\n- Хлорофилл", "# Пигменты");
+    // Each part is a request with a code of its own, under the same instructions.
+    assert_ne!(code(&first[1].1), code(&second[1].1));
+    assert_eq!(first[0], second[0]);
     let retry = turns(&seen[2]);
     let roles: Vec<&str> = retry.iter().map(|(role, _)| role.as_str()).collect();
     assert_eq!(roles, ["system", "user", "assistant", "user"]);
@@ -941,6 +948,27 @@ async fn a_bad_request_id_is_rejected() {
             Error::Concept(ConceptError::InvalidInput)
         );
     }
+}
+
+#[tokio::test]
+async fn a_quote_copied_with_an_escaped_bracket_is_saved_as_the_note_has_it() {
+    let quote = "A queue keeps every <task> until a worker takes it.";
+    let text = format!("# Queues\n{quote}\n");
+    // The model copies the sentence as it was shown to it.
+    let env = env(|request| {
+        let shown = &turns(request)[1].1;
+        let line = shown.lines().find(|l| l.starts_with("A queue")).unwrap();
+        concepts(json!([{"title": "Queue", "definition": "d", "quote": line}]))
+    })
+    .await;
+    let draft = extract(&env, Uuid::new_v4(), &text, &[], &Events::default())
+        .await
+        .unwrap();
+    let prompt = turns(&env.server.seen.lock().unwrap()[0])[1].1.clone();
+    assert!(prompt.contains("every &lt;task> until"), "{prompt}");
+    let found = &draft.candidates[0];
+    assert_eq!(found.quote, quote);
+    assert_eq!((found.start, found.end), span(&text, quote));
 }
 
 #[tokio::test]

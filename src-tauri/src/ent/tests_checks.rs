@@ -1,12 +1,13 @@
 //! The drafting and verification messages, and the drafted items and their checks.
 use super::blueprint::Subject;
 use super::checks::check;
-use super::draft::{self, Order, Passage};
+use super::draft::{self, Order, Passage, Student};
 use super::model::{Content, Difficulty, Item, Lang};
 use super::plan::{ItemType, Shape, Slot};
 use super::tests::{cite, context, item, matching, multiple, single};
 use super::tests_world::{topics_of, EXPLANATION, EXPLANATION_KK};
 use super::{verify, Reason};
+use crate::ai::boundary::testing::{assert_enclosed, boundary, hostile};
 use crate::tutor::chats::Source;
 use serde_json::{json, Value};
 
@@ -214,7 +215,14 @@ fn a_rejected_try_goes_back_without_its_numbers_and_cut_short() {
         passages: vec![1],
         rejected: Some(&rejected),
     }];
-    let message = draft::message(Subject::Informatics, Lang::Ru, "", &[&passage], &orders);
+    let message = draft::message(
+        &boundary(),
+        Subject::Informatics,
+        Lang::Ru,
+        &Student::default(),
+        &[&passage],
+        &orders,
+    );
     assert!(message.contains(
         "Slot 1: context with 2 questions, difficulties in question order A C, passages [1]."
     ));
@@ -276,9 +284,9 @@ fn only_minus_one_or_null_means_the_passages_do_not_settle_a_task() {
 #[test]
 fn the_verifier_is_shown_the_topic_but_no_key() {
     let it = item(single(4, 2));
-    let message = verify::message(&it, "Title </topic>", &[]);
+    let message = verify::message(&boundary(), &it, "Title </topic>", &[]);
     assert!(
-        message.contains("<topic>Title &lt;/topic></topic>"),
+        message.contains("<topic-c0de1234>Title &lt;/topic></topic-c0de1234>"),
         "{message}"
     );
     assert!(!message.contains("Because.") && !message.contains("correct"));
@@ -299,5 +307,66 @@ fn only_amber_marks_an_item_verified() {
     for claim in [true, false] {
         stored["verified"] = json!(claim);
         assert!(Item::from_model_json(&stored.to_string()).is_err());
+    }
+}
+
+#[test]
+fn hostile_text_in_a_drafting_request_stays_inside_its_tags() {
+    let mut evil = passage(&hostile());
+    evil.source.title = hostile();
+    let asked = slot(ItemType::Single, &[Difficulty::A]);
+    let rejected = (
+        Reason::Invalid,
+        Some(json!({"content": {"stem": hostile()}})),
+    );
+    let orders = [Order {
+        slot: &asked,
+        title: "Title",
+        passages: vec![1],
+        rejected: Some(&rejected),
+    }];
+    let student = Student {
+        goal: hostile(),
+        preferences: hostile(),
+    };
+    let message = draft::message(
+        &boundary(),
+        Subject::Informatics,
+        Lang::Ru,
+        &student,
+        &[&evil],
+        &orders,
+    );
+    assert_enclosed(
+        &message,
+        &["goal", "preferences", "passages", "context", "question"],
+    );
+}
+
+#[test]
+fn hostile_text_in_a_blind_check_stays_inside_its_tags() {
+    let contents = [single(4, 0), context(2), matching([0, 1]), multiple(&[0])];
+    for content in contents {
+        let mut it = item(content);
+        match &mut it.content {
+            Content::Single { stem, options, .. } => (*stem, options[0]) = (hostile(), hostile()),
+            Content::Multiple { stem, options, .. } => (*stem, options[0]) = (hostile(), hostile()),
+            Content::Context {
+                stimulus,
+                questions,
+            } => {
+                *stimulus = hostile();
+                (questions[0].stem, questions[1].options[0]) = (hostile(), hostile());
+            }
+            Content::Matching {
+                stem, left, right, ..
+            } => (*stem, left[0], right[0]) = (hostile(), hostile(), hostile()),
+        }
+        let mut evil = passage(&hostile());
+        evil.source.title = hostile();
+        evil.source.document_id = it.cites[0].passage.document_id;
+        evil.source.start_utf16 = it.cites[0].passage.start_utf16;
+        let message = verify::message(&boundary(), &it, &hostile(), &[&evil]);
+        assert_enclosed(&message, &["passages", "topic", "context", "question"]);
     }
 }

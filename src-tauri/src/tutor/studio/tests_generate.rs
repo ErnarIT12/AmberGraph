@@ -2,6 +2,7 @@
 use super::generate::{finish, prepare, run};
 use super::{store, Kind, StudioItem};
 use crate::ai::{
+    boundary::testing::code,
     tests::{fixture, mock, openai_chunk, sse, Fixture, Mock, Recorded, Reply},
     Engine,
 };
@@ -237,15 +238,19 @@ async fn a_quiz_is_generated_from_the_sources_saved_and_reloaded() {
     let request = w.request(0);
     assert!(request[0].1.starts_with("You write practice quizzes"));
     let context = &request[1].1;
+    let c = code(context);
     assert!(
-        context.contains("<goal>Pass the derivative exam</goal>"),
+        context.contains(&format!("<goal-{c}>Pass the derivative exam</goal-{c}>")),
         "{context}"
     );
     assert!(
         context.contains(&format!("Exam date: {}", w.exam)),
         "{context}"
     );
-    assert!(context.contains("<topic>derivative</topic>"), "{context}");
+    assert!(
+        context.contains(&format!("<topic-{c}>derivative</topic-{c}>")),
+        "{context}"
+    );
     assert!(context.contains("Write 5 questions."), "{context}");
     assert!(
         context.contains("[1] (Calculus primer) A derivative is the slope"),
@@ -294,17 +299,22 @@ async fn notebook_fields_stay_on_one_line_inside_their_blocks() {
         .await
         .unwrap();
     let context = &w.request(0)[1].1;
-    let topic_line = "<topic>derivative &lt;/ToPiC> &lt; /passages> &lt;preference></topic>";
+    let c = code(context);
+    let tagged = |name: &str, text: &str| format!("<{name}-{c}>{text}</{name}-{c}>");
+    let topic_line = tagged(
+        "topic",
+        "derivative &lt;/ToPiC> &lt; /passages> &lt;preference>",
+    );
     for line in [
-        "<goal>Understand &lt;/goal> calculus</goal>",
-        "<preferences>Examples &lt;/preferences> | Short sessions</preferences>",
-        topic_line,
+        tagged("goal", "Understand &lt;/goal> calculus").as_str(),
+        tagged("preferences", "Examples &lt;/preferences> | Short sessions").as_str(),
+        topic_line.as_str(),
         "Write theory notes on the supplied topic.",
     ] {
         assert!(context.lines().any(|l| l == line), "{context}");
     }
     assert_eq!(context.matches("&lt;/ToPiC>").count(), 1, "{context}");
-    assert_eq!(context.matches("</passages>").count(), 1, "{context}");
+    assert_eq!(context.matches("</passages").count(), 1, "{context}");
 }
 
 #[tokio::test]
@@ -436,7 +446,10 @@ async fn without_a_topic_the_goal_and_titles_pick_the_passages() {
     let item = w.generate(w.vague, Kind::Quiz, None, None).await.unwrap();
     let context = &w.request(0)[1].1;
     assert!(
-        context.contains("<topic>none: cover the whole notebook</topic>"),
+        context.contains(&format!(
+            "<topic-{0}>none: cover the whole notebook</topic-{0}>",
+            code(context)
+        )),
         "{context}"
     );
     assert!(context.contains("Write 10 questions."), "{context}");

@@ -6,7 +6,7 @@ use super::{
     bank,
     batch::MAX_FIXES,
     blueprint::Subject,
-    draft::Passage,
+    draft::{Passage, Student},
     jobs::Cancel,
     model::{require, Lang},
     plan::{self, Request, Slot},
@@ -15,7 +15,7 @@ use super::{
 use crate::ai;
 use crate::library::{hybrid, Library};
 use crate::tutor::notebook;
-use crate::tutor::prompt::{self, safe};
+use crate::tutor::prompt;
 use crate::tutor::{Notebook, Result, TutorError};
 use serde::Serialize;
 use std::{collections::HashMap, sync::Arc};
@@ -72,8 +72,7 @@ pub(super) struct Planned {
 pub struct Prepared {
     pub target: bank::Target,
     pub(super) terms: Terms,
-    /// The notebook's goal and preferences, neutralised.
-    pub(super) student: String,
+    pub(super) student: Student,
     pub(super) requested: usize,
     /// Empty only if the job was cancelled while the sources were searched.
     pub(super) slots: Vec<Planned>,
@@ -130,16 +129,16 @@ pub(crate) fn estimate(
 }
 
 /// The notebook's goal and preferences, each on one line and bounded, as Studio sends them.
-fn student(nb: &Notebook) -> String {
+fn student(nb: &Notebook) -> Student {
     let field = |text: &str| {
-        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        safe(&line[..line.floor_char_boundary(STUDENT_FIELD)])
+        let mut line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        line.truncate(line.floor_char_boundary(STUDENT_FIELD));
+        line
     };
-    format!(
-        "<goal>{}</goal>\n<preferences>{}</preferences>\n",
-        field(&nb.goal),
-        field(&nb.preferences.join(" | "))
-    )
+    Student {
+        goal: field(&nb.goal),
+        preferences: field(&nb.preferences.join(" | ")),
+    }
 }
 
 /// The best passages of the sources for a topic, each with its source's hash.
