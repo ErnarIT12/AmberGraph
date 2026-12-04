@@ -64,7 +64,14 @@ function Question({
         lang={lang}
         onPick={(option) => void useEntStore.getState().answer(id, task.id, choose(answer, option))}
       />
-      <TaskStatus id={id} task={task} answer={answer} draft={draft} practice={practice} />
+      <TaskStatus
+        id={id}
+        task={task}
+        answer={answer}
+        draft={draft}
+        practice={practice}
+        lang={lang}
+      />
     </li>
   );
 }

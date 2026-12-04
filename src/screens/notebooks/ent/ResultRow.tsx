@@ -8,7 +8,7 @@ import { cn } from '@/lib/cn';
 import { useEntResults } from '@/store/entResults';
 import { InlineMarkdown } from '../Markdown';
 import { formatClock } from './exam';
-import { badgesOf, type TaskBadge, type TaskRow } from './results';
+import { badgesOf, stemLine, type TaskBadge, type TaskRow } from './results';
 import { TaskReview } from './TaskReview';
 
 const BADGES: Record<TaskBadge, { icon: typeof Check; label: string }> = {
@@ -24,11 +24,12 @@ function Mark({ row }: { row: TaskRow }) {
     ? [Check, 'text-success', 'ent.results.right']
     : row.points === 0
       ? [X, 'text-danger', 'ent.results.wrong']
-      : [CircleDot, 'text-accent-text', 'ent.results.partly'];
+      : // The badge beside it says "Partly right".
+        [CircleDot, 'text-accent-text', null];
   return (
     <span className={cn('flex shrink-0', colour)}>
       <Icon size={16} strokeWidth={2} aria-hidden="true" />
-      <span className="sr-only">{t(label)}</span>
+      {label && <span className="sr-only">{t(label)}</span>}
     </span>
   );
 }
@@ -64,6 +65,7 @@ export function ResultRow({
   const panel = useId();
   const note = reviewNote(row, state);
   const { number } = row;
+  const line = stemLine(row.stem);
   return (
     <li data-task={number} className="border-border-subtle not-first:border-t-[0.5px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5">
@@ -83,10 +85,15 @@ export function ResultRow({
         )}
         <Mark row={row} />
         <div className="flex min-w-40 flex-1 flex-col items-start gap-1">
-          <p className="line-clamp-2 break-words text-body text-fg">
+          {/* As wide as its column, so that a long formula is cut and not the row stretched. */}
+          <p className="line-clamp-2 w-full min-w-0 break-words text-body text-fg">
             <span className="tabular-nums">{number}.</span>{' '}
             <span lang={row.item.lang}>
-              <InlineMarkdown text={row.stem.replace(/\s+/g, ' ')} />
+              {line.code ? (
+                <code className="font-mono text-callout">{line.text}</code>
+              ) : (
+                <InlineMarkdown text={line.text} />
+              )}
             </span>
           </p>
           <div className="flex flex-wrap gap-1 empty:hidden">

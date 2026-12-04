@@ -31,6 +31,12 @@ function SourceCard({ cite, gone }: { cite: Cite; gone: boolean }) {
       ) : (
         <Button
           size="sm"
+          data-source={cite.n}
+          // Starts with the words on the button, and says which source.
+          aria-label={t('ent.results.openSourceOf', {
+            n: cite.n,
+            title: titleWithPages(t, cite.title, cite),
+          })}
           icon={<BookOpen size={14} strokeWidth={1.6} aria-hidden="true" />}
           onClick={() => void useLibraryStore.getState().openNote(cite.document_id, cite)}
         >
@@ -66,12 +72,14 @@ export function TaskReview({
     <div
       id={panel}
       data-review={row.id}
-      // Opening the reader takes the screen away: the button used is where focus comes back to.
+      // Opening the reader takes the screen away: the control used is where focus comes back to.
       onClickCapture={(event) => {
-        const button = (event.target as Element).closest('button');
-        if (!button) return;
-        const index = [...event.currentTarget.querySelectorAll('button')].indexOf(button);
-        useEntResults.getState().remember(id, { focus: { task: row.id, index } });
+        const used = (event.target as Element).closest<HTMLElement>('[data-cite], [data-source]');
+        if (!used) return;
+        const { cite, source } = used.dataset;
+        useEntResults.getState().remember(id, {
+          focus: { task: row.id, kind: cite ? 'cite' : 'source', n: Number(cite ?? source) },
+        });
       }}
       className="flex flex-col gap-3 border-t-[0.5px] border-border-subtle bg-app px-4 py-4"
     >
@@ -102,6 +110,7 @@ export function TaskReview({
       <Explanation
         text={question?.explanation ?? item.explanation}
         sources={cites.filter((cite) => !gone(cite))}
+        lang={lang}
       />
       <h4 className="text-callout font-semibold text-fg-muted">{t('notebooks.item.sources')}</h4>
       <ul className="flex flex-col gap-2">

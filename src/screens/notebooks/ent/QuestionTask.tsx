@@ -47,7 +47,14 @@ export function QuestionTask({
         lang={lang}
         onPick={pick}
       />
-      <TaskStatus id={id} task={task} answer={answer} draft={draft} practice={practice} />
+      <TaskStatus
+        id={id}
+        task={task}
+        answer={answer}
+        draft={draft}
+        practice={practice}
+        lang={lang}
+      />
     </div>
   );
 }

@@ -9,6 +9,7 @@ import type {
   EntScore,
   EntTestRequest,
 } from '@/lib/api/ent';
+import { alignOf, FENCE, splitRow } from '../parseMarkdown';
 import { blankAnswer } from './exam';
 
 /** One task of the attempt, in the order of the test. */
@@ -118,4 +119,34 @@ export function practiceRequest({ attempt, results }: EntAttemptDetail): EntTest
     ...(results.unverified ? { unverified: true } : {}),
     test: { mode: 'items', ids: results.missed.slice(0, MAX_PRACTICE) },
   };
+}
+
+const oneLine = (lines: string[]) => lines.join(' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * The line a task goes by in the list. A stem may hold a block of code or a table: the words
+ * before it say what is asked, else the words after, else the first line of the block.
+ * `code` says that the line is code, to be shown as written.
+ */
+export function stemLine(stem: string): { text: string; code: boolean } {
+  const lines = stem.split(/\r\n?|\n/);
+  const before: string[] = [];
+  const after: string[] = [];
+  let block: { text: string; code: boolean } | null = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? '';
+    const next = lines[i + 1] ?? '';
+    const fence = FENCE.exec(line)?.[1];
+    if (fence) {
+      const code: string[] = [];
+      for (i += 1; i < lines.length && !lines[i]?.trimStart().startsWith(fence); i += 1)
+        code.push(lines[i] ?? '');
+      block ??= { text: code.find((row) => row.trim())?.trim() ?? '', code: true };
+    } else if (alignOf(next) && (line.includes('|') || next.includes('|'))) {
+      block ??= { text: splitRow(line).join(', '), code: false };
+      for (i += 1; lines[i + 1]?.includes('|'); i += 1);
+    } else (block ? after : before).push(line);
+  }
+  const words = oneLine(before) || oneLine(after);
+  return words || !block ? { text: words, code: false } : block;
 }

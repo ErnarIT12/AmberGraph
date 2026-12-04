@@ -239,6 +239,18 @@ describe('exam store', () => {
     expect(exam()).toMatchObject({ session: null, at: null, drafts: {}, flags: {}, error: null });
   });
 
+  it('gives a refused start to the caller who asks for it, not to the start screen', async () => {
+    const core = backend();
+    core.gone();
+    core.hooks.ent_start_test = () => Promise.reject('no_items');
+    const failed = vi.fn();
+    await useEntStore
+      .getState()
+      .start('nb', { lang: 'ru', test: { mode: 'items', ids: ['i'] } }, failed);
+    expect(failed).toHaveBeenCalledWith('ent.error.no_items');
+    expect(useEntStore.getState().exams.nb).toMatchObject({ error: null, busy: false });
+  });
+
   it('keeps a choice that could not be saved, and saves it on retry', async () => {
     const core = backend();
     core.hooks.ent_answer = () => Promise.reject('io');

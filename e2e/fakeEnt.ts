@@ -19,6 +19,14 @@ export interface FakeEntOptions {
   attempts?: FakeAttempt[];
   /** This many `ent_add_to_review` calls fail with `io` before they work. */
   failAdds?: number;
+  /** This many `ent_start_test` calls fail with `io` before they work. */
+  failStarts?: number;
+  /** This many `ent_list_attempts` calls fail with `io` before they work. */
+  failLists?: number;
+  /** This many previews of chosen items fail with `io` before they work. */
+  failPreviews?: number;
+  /** Stems of bank items to use instead of their own, by item id. */
+  stems?: Record<string, string>;
 }
 
 export interface FakeAttempt {
@@ -201,6 +209,8 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
       tasks: Task[];
     }
     interface Stored {
+      /** The subject the bank was composed in; any subject when it is not known. */
+      subject?: string;
       bank: string[];
       session: Session | null;
       attempts: Array<{ session: Session; finished: number; full?: boolean; gone?: string[] }>;
@@ -210,6 +220,8 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
       const kept = sessionStorage.getItem(`fake-ent:${id}`);
       if (kept) return JSON.parse(kept) as Stored;
       return {
+        // The attempts made before were in Mathematics, and so is the bank they drew from.
+        subject: id === 'nb-1' && opts.attempts ? 'mathematics' : undefined,
         bank: opts.emptyBank ? [] : (opts.bank ?? ALL),
         session: null,
         attempts: id === 'nb-1' ? (opts.attempts ?? []).map(finishedBefore) : [],
@@ -220,7 +232,9 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
       sessionStorage.setItem(`fake-ent:${id}`, JSON.stringify(stored));
 
     function keyed(lang: 'ru' | 'kk', itemId: string): BankItem {
-      const item = bank(lang).find((item) => item.id === baseId(itemId)) as BankItem;
+      const found = bank(lang).find((item) => item.id === baseId(itemId)) as BankItem;
+      const stem = opts.stems?.[found.id];
+      const item = stem ? { ...found, content: { ...found.content, stem } as Content } : found;
       const copy = itemId.slice(item.id.length);
       if (!copy) return item;
       const content =
@@ -513,12 +527,14 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
 
     type Test = { mode: string; types?: Kind[]; count?: number; ids?: string[] };
 
-    function chosen(stored: Stored, request: Args) {
+    function chosen(stored: Stored, subject: string, request: Args) {
       const test = request.test as Test;
       const lang = request.lang as 'ru' | 'kk';
       // With the second check on, the core takes only the items that passed it.
       const usable = (item: BankItem) =>
-        stored.bank.includes(baseId(item.id)) && (request.unverified === true || item.verified);
+        (!stored.subject || stored.subject === subject) &&
+        stored.bank.includes(baseId(item.id)) &&
+        (request.unverified === true || item.verified);
       if (test.mode === 'items') return test.ids!.map((id) => keyed(lang, id)).filter(usable);
       const all = bank(lang).filter(usable);
       return test.mode === 'subject_drill'
@@ -528,7 +544,7 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
 
     function preview(stored: Stored, subject: string, request: Args) {
       const test = request.test as Test;
-      const items = chosen(stored, request);
+      const items = chosen(stored, subject, request);
       const wanted =
         test.mode === 'subject_drill'
           ? BLUEPRINT
@@ -563,6 +579,17 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
 
     let failures = opts.failAnswers ?? 0;
     let failedAdds = opts.failAdds ?? 0;
+    const failing = {
+      ent_start_test: opts.failStarts ?? 0,
+      ent_list_attempts: opts.failLists ?? 0,
+      ent_preview_test: opts.failPreviews ?? 0,
+    };
+    /** Fails `cmd` while it has failures left. */
+    function fail(cmd: keyof typeof failing) {
+      if (failing[cmd] <= 0) return;
+      failing[cmd] -= 1;
+      throw 'io';
+    }
     const cancelled = new Set<string>();
 
     async function generate(args: Args, stored: Stored) {
@@ -630,15 +657,18 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
 
       switch (cmd) {
         case 'ent_preview_test':
+          if (((args.request as Args).test as Test).mode === 'items') fail('ent_preview_test');
           return preview(stored, notebook.ent_subject ?? '', args.request as Args);
         case 'ent_start_test': {
           if (stored.session) throw 'session_open';
           const request = args.request as Args;
           const test = request.test as Test;
-          const items = chosen(stored, request);
+          fail('ent_start_test');
+          const subject = notebook.ent_subject ?? '';
+          const items = chosen(stored, subject, request);
           if (!items.length) throw 'no_items';
           const lang = request.lang as 'ru' | 'kk';
-          const limit = preview(stored, '', request).limit_ms;
+          const limit = preview(stored, subject, request).limit_ms;
           stored.session = {
             id: `session-${Date.now()}`,
             subject: notebook.ent_subject as string,
@@ -672,6 +702,7 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
           stored.session = null;
           return done(null);
         case 'ent_list_attempts':
+          fail('ent_list_attempts');
           return stored.attempts
             .map((snapshot, index) => {
               const { attempt, results } = readAttempt(snapshot);

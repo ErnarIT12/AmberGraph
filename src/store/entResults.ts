@@ -7,10 +7,13 @@ import { entAddToReview, entErrorKey, entGetAttempt, type EntAttemptDetail } fro
 import { startTicks } from '@/screens/notebooks/ent/results';
 import { useSessionStore } from './session';
 
-/** A button of a task's review, by its place among them: where focus returns. */
+/** A control of a task's review that opens the reader: where focus returns. */
 export interface FocusSpot {
   task: string;
-  index: number;
+  /** A citation chip in the text, or the button of a source card. */
+  kind: 'cite' | 'source';
+  /** The number of the citation. */
+  n: number;
 }
 
 export interface ResultsState {
@@ -68,6 +71,8 @@ const toggled = (list: string[], id: string) =>
 
 // The newest read of each notebook: what an older one brings is dropped.
 const reads = new Map<string, number>();
+// The same for additions: one whose results were closed or replaced leaves the view alone.
+const adds = new Map<string, number>();
 let seq = 0;
 
 export const useEntResults = create<EntResultsStore>((set, get) => {
@@ -80,6 +85,7 @@ export const useEntResults = create<EntResultsStore>((set, get) => {
     open: (id, attempt) => {
       if (get().views[id]?.attempt === attempt) return;
       reads.set(id, ++seq);
+      adds.set(id, seq);
       set((s) => ({ views: { ...s.views, [id]: fresh(attempt) } }));
     },
 
@@ -97,7 +103,8 @@ export const useEntResults = create<EntResultsStore>((set, get) => {
         const ticks = now.data
           ? now.ticks.filter((task) => data.review[task] === 'can_add')
           : startTicks(data);
-        patch(id, { data, ticks });
+        // With nothing left to add, there is nothing to try again.
+        patch(id, { data, ticks, ...(ticks.length === 0 && { addError: null }) });
       } catch (error) {
         if (reads.get(id) === mine) patch(id, { error: entErrorKey(error) });
       }
@@ -106,6 +113,7 @@ export const useEntResults = create<EntResultsStore>((set, get) => {
     close: (id) => {
       if (!get().views[id]) return;
       reads.set(id, ++seq);
+      adds.set(id, seq);
       set((s) => {
         const views = { ...s.views };
         delete views[id];
@@ -131,16 +139,17 @@ export const useEntResults = create<EntResultsStore>((set, get) => {
       const view = get().views[id];
       if (!view?.data || view.adding || view.ticks.length === 0) return;
       const { attempt, ticks } = view;
+      const mine = ++seq;
+      adds.set(id, mine);
       patch(id, { adding: true, added: null, addError: null });
-      // Still the same results, waiting for this addition.
-      const waiting = () => {
-        const now = get().views[id];
-        return now?.attempt === attempt && now.adding && now.data ? now : null;
-      };
+      const waiting = () => (adds.get(id) === mine ? get().views[id] : undefined);
       try {
         const review = await entAddToReview(id, attempt, ticks);
+        if (!review) return patch(id, { adding: false });
+        // The notebook's Review tile counts the new cards, whatever became of the results.
+        void useSessionStore.getState().refresh();
         const now = waiting();
-        if (!review || !now?.data) return patch(id, { adding: false });
+        if (!now?.data) return;
         // A read that began before this would bring the old states back.
         reads.set(id, ++seq);
         patch(id, {
@@ -149,8 +158,6 @@ export const useEntResults = create<EntResultsStore>((set, get) => {
           ticks: now.ticks.filter((task) => review[task] === 'can_add'),
           added: ticks.filter((task) => review[task] === 'in_review').length,
         });
-        // The notebook's Review tile counts the new cards.
-        void useSessionStore.getState().refresh();
       } catch (error) {
         if (waiting()) patch(id, { adding: false, addError: entErrorKey(error) });
       }

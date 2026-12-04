@@ -20,6 +20,7 @@ export function CitationChip({ source }: { source: Source }) {
     >
       <button
         type="button"
+        data-cite={source.n}
         aria-label={t('notebooks.cite.label', { n: source.n, title })}
         onClick={() => void openNote(source.document_id, source)}
         className="focus-ring mx-px inline-flex h-4 min-w-4 -translate-y-1 items-center justify-center rounded-thumb bg-accent-soft px-1 align-baseline text-caption font-semibold tabular-nums text-accent-text transition-colors duration-120 ease-out hover:bg-active"

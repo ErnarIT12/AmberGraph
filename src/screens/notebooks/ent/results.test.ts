@@ -7,6 +7,7 @@ import {
   practiceRequest,
   sortTopics,
   startTicks,
+  stemLine,
   taskRows,
   timeUsed,
   timeUp,
@@ -122,5 +123,37 @@ describe('results', () => {
     const request = practiceRequest(long);
     expect(request.unverified).toBe(true);
     expect(request.test).toMatchObject({ ids: long.results.missed.slice(0, 60) });
+  });
+});
+
+describe('the line of a task in the list', () => {
+  const words = (text: string) => ({ text, code: false });
+
+  it('is the stem on one line', () => {
+    expect(stemLine('Найдите  $x$,\nесли `x > 0`.')).toEqual(words('Найдите $x$, если `x > 0`.'));
+  });
+
+  it('is the words before a block of code or a table', () => {
+    expect(stemLine('Что выведет код?\n\n```python\nprint(1)\n```\nПоясните.')).toEqual(
+      words('Что выведет код?'),
+    );
+    expect(stemLine('Дана таблица.\n| a | b |\n|---|---|\n| 1 | 2 |')).toEqual(
+      words('Дана таблица.'),
+    );
+  });
+
+  it('is the words after, when none stand before', () => {
+    expect(stemLine('~~~\nx = 1\n~~~\nЧему равно x?')).toEqual(words('Чему равно x?'));
+    expect(stemLine('| a | b |\n|:--|--:|\n| 1 | 2 |\n\nНайдите сумму.')).toEqual(
+      words('Найдите сумму.'),
+    );
+  });
+
+  it('is else the first line of the code, or the head of the table', () => {
+    expect(stemLine('```\n\n  print(a * b * c)\nprint(2)\n```')).toEqual({
+      text: 'print(a * b * c)',
+      code: true,
+    });
+    expect(stemLine('| День | Цена |\n|---|---|\n| 1 | 2 |')).toEqual(words('День, Цена'));
   });
 });

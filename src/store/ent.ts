@@ -76,7 +76,8 @@ interface EntState {
   /** Closes the view and any results in it; the session, if any, goes on. */
   hide: (id: string) => void;
   load: (id: string) => Promise<void>;
-  start: (id: string, request: EntTestRequest) => Promise<void>;
+  /** A refusal goes to `failed` when given, else to the start screen. */
+  start: (id: string, request: EntTestRequest, failed?: (key: string) => void) => Promise<void>;
   discard: (id: string) => Promise<void>;
   goTo: (id: string, taskId: string) => void;
   /** A choice: saved at once in a drill, kept for Check in practice. */
@@ -267,14 +268,14 @@ export const useEntStore = create<EntState>((set, get) => {
         }
       }),
 
-    start: async (id, request) => {
+    start: async (id, request, failed = (key) => patch(id, { error: key })) => {
       if (exam(id).busy) return;
       patch(id, { busy: true, error: null });
       await inOrder(id, async () => {
         try {
           apply(id, await entStartTest(id, request));
         } catch (error) {
-          patch(id, { error: entErrorKey(error) });
+          failed(entErrorKey(error));
         }
       });
       patch(id, { busy: false });

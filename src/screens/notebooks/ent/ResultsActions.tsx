@@ -25,24 +25,30 @@ export function ResultsActions({
   const { id } = notebook;
   const why = useId();
   const add = useId();
+  const practise = useId();
   const busy = useEntStore((s) => s.exams[id]?.busy ?? false);
-  const startError = useEntStore((s) => s.exams[id]?.error ?? null);
-  const [tried, setTried] = useState(false);
+  // Kept here, so that it goes with the results and never shows on the start screen.
+  const [startError, setStartError] = useState<string | null>(null);
 
   const request = practiceRequest(data);
   const asked = request.test.mode === 'items' ? request.test.ids.length : 0;
+  // The bank is asked for the notebook's subject, which may no longer be the test's.
+  const moved = notebook.ent_subject !== data.attempt.subject;
   // A source taken out or put back changes what the bank can give.
   const preview = useLoaded(
-    JSON.stringify([id, request, notebook.sources, notebook.excluded_sources]),
+    moved ? null : JSON.stringify([id, request, notebook.sources, notebook.excluded_sources]),
     () => entPreviewTest(id, request),
   );
   const bank = preview.fresh ? preview.data : null;
   const none = bank !== null && bank.items === 0;
   const ready = bank !== null && !none && !busy;
   const notes = [
+    moved && t('ent.results.otherSubject'),
     none && t('ent.results.practiseNone'),
     bank && !none && bank.items < asked && t('ent.results.practiseSome', { count: bank.tasks }),
-    data.results.missed.length > asked && t('ent.results.practiseFirst', { total: asked }),
+    !moved &&
+      data.results.missed.length > asked &&
+      t('ent.results.practiseFirst', { total: asked }),
   ].filter(Boolean);
 
   const chosen = view.ticks.length;
@@ -62,13 +68,14 @@ export function ResultsActions({
           {view.adding ? t('ent.results.adding') : t('ent.results.add', { total: chosen })}
         </Button>
         <Button
+          id={practise}
           className={OFF}
           aria-disabled={!ready}
           aria-describedby={notes.length > 0 ? why : undefined}
           onClick={() => {
             if (!ready) return;
-            setTried(true);
-            void useEntStore.getState().start(id, request);
+            setStartError(null);
+            void useEntStore.getState().start(id, request, setStartError);
           }}
         >
           {t('ent.results.practise')}
@@ -103,12 +110,19 @@ export function ResultsActions({
           <p role="alert" className="text-callout text-danger">
             {t(failure)}
           </p>
-          <Button size="sm" onClick={preview.reload}>
+          <Button
+            size="sm"
+            onClick={() => {
+              // This button goes while the bank is asked again.
+              document.getElementById(practise)?.focus();
+              preview.reload();
+            }}
+          >
             {t('notebooks.studio.retry')}
           </Button>
         </div>
       )}
-      {tried && startError && (
+      {startError && (
         <p role="alert" className="text-callout text-danger">
           {t(startError)}
         </p>

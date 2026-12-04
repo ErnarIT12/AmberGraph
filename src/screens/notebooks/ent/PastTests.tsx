@@ -38,6 +38,7 @@ function Row({ id, attempt }: { id: string; attempt: EntAttemptSummary }) {
             </span>
           )}
           {attempt.limit_ms === null && <span>{t('ent.start.timerOff')}</span>}
+          {attempt.pauses.count > 0 && <span>{t('ent.history.paused')}</span>}
           {attempt.unverified && <span>{t('ent.history.unverified')}</span>}
         </span>
       </span>
@@ -61,7 +62,14 @@ export function PastTests({ id }: { id: string }) {
         <p role="alert" className="text-callout text-danger">
           {t('ent.history.failed', { reason: t(entErrorKey(history.error)) })}
         </p>
-        <Button size="sm" onClick={history.reload}>
+        <Button
+          size="sm"
+          onClick={() => {
+            // This button goes while the tests are read again.
+            document.getElementById('ent-title')?.focus();
+            history.reload();
+          }}
+        >
           {t('notebooks.studio.retry')}
         </Button>
       </div>

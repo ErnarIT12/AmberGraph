@@ -4,6 +4,7 @@ import type { EntReviewStates } from '@/lib/api/ent';
 import { madeAttempt, type MadeTask } from '@/test/entAttempt';
 import { resetTauri } from '@/test/tauri';
 import { useEntResults } from './entResults';
+import { useSessionStore } from './session';
 
 const initial = useEntResults.getState();
 
@@ -77,7 +78,7 @@ describe('results store', () => {
     store().toggleOpen('nb', 'wrong');
     store().toggleTick('nb', 'wrong');
     store().toggleTick('nb', 'unverified');
-    store().remember('nb', { scroll: 240, focus: { task: 'wrong', index: 1 } });
+    store().remember('nb', { scroll: 240, focus: { task: 'wrong', kind: 'cite', n: 1 } });
     // The screen mounts again: opening the same attempt changes nothing, reading it keeps all.
     await opened();
     expect(view()).toMatchObject({
@@ -85,7 +86,7 @@ describe('results store', () => {
       open: ['wrong'],
       ticks: ['other', 'unverified'],
       scroll: 240,
-      focus: { task: 'wrong', index: 1 },
+      focus: { task: 'wrong', kind: 'cite', n: 1 },
     });
     expect(core.sent('ent_get_attempt')).toHaveLength(2);
   });
@@ -146,6 +147,78 @@ describe('results store', () => {
     delete core.hooks.ent_add_to_review;
     await store().add('nb');
     expect(view()).toMatchObject({ added: 2, addError: null });
+  });
+
+  /** Holds every addition back until `answer(i)` lets the i-th one through. */
+  function held(core: ReturnType<typeof backend>) {
+    const waiting: (() => void)[] = [];
+    core.hooks.ent_add_to_review = (args) =>
+      new Promise((resolve) => {
+        waiting.push(() => {
+          for (const id of args.taskIds as string[]) core.states[id] = 'in_review';
+          resolve({ ...core.states });
+        });
+      });
+    return (i: number) => waiting[i]?.();
+  }
+
+  it('leaves another attempt alone when an addition ends late, and still counts the cards', async () => {
+    const core = backend();
+    const answer = held(core);
+    const refresh = vi.fn(async () => undefined);
+    useSessionStore.setState({ refresh });
+    await opened('nb', 1);
+    const late = store().add('nb');
+    await opened('nb', 2);
+    const next = store().add('nb');
+    answer(0);
+    await late;
+    expect(view()).toMatchObject({ attempt: 2, adding: true, added: null });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    answer(1);
+    await next;
+    expect(view()).toMatchObject({ adding: false, added: 2 });
+  });
+
+  it('does not take the answer of an earlier addition after the same attempt was reopened', async () => {
+    const core = backend();
+    const answer = held(core);
+    const refresh = vi.fn(async () => undefined);
+    useSessionStore.setState({ refresh });
+    await opened();
+    const late = store().add('nb');
+    store().close('nb');
+    await opened();
+    const next = store().add('nb');
+    answer(0);
+    await late;
+    expect(view()).toMatchObject({ adding: true, added: null, ticks: ['wrong', 'other'] });
+    answer(1);
+    await next;
+    expect(view()).toMatchObject({ adding: false, added: 2 });
+    // Cards written for results that are gone are counted too.
+    store().close('nb');
+    core.states.wrong = 'can_add';
+    await opened();
+    const gone = store().add('nb');
+    store().close('nb');
+    answer(2);
+    await gone;
+    expect(view()).toBeUndefined();
+    expect(refresh).toHaveBeenCalledTimes(3);
+  });
+
+  it('drops the reason of a failed addition when nothing is left to add', async () => {
+    const core = backend();
+    core.hooks.ent_add_to_review = () => Promise.reject('io');
+    await opened();
+    await store().add('nb');
+    await store().read('nb');
+    expect(view().addError).toBe('library.error.io');
+    core.states.wrong = 'in_review';
+    core.states.other = 'in_review';
+    await store().read('nb');
+    expect(view()).toMatchObject({ ticks: [], addError: null });
   });
 
   it('is not undone by a read that started before an addition ended', async () => {

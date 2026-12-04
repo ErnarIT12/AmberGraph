@@ -9,12 +9,23 @@ import { Markdown } from '../Markdown';
 import type { ExamTask } from './exam';
 
 /** Why the key is what it is, with a chip for each passage it names. */
-export function Explanation({ text, sources }: { text: string; sources: Source[] }) {
+export function Explanation({
+  text,
+  sources,
+  lang,
+}: {
+  text: string;
+  sources: Source[];
+  /** The language of the task, which the explanation is written in. */
+  lang: string | undefined;
+}) {
   const { t } = useTranslation();
   return (
     <>
       <h4 className="text-callout font-semibold text-fg-muted">{t('ent.exam.explanation')}</h4>
-      <Markdown text={text} sources={sources} reading />
+      <div lang={lang}>
+        <Markdown text={text} sources={sources} reading />
+      </div>
     </>
   );
 }
@@ -23,7 +34,9 @@ export function Explanation({ text, sources }: { text: string; sources: Source[]
 export function Reveal({
   task,
   reveal,
+  lang,
 }: {
+  lang: string | undefined;
   task: ExamTask;
   reveal: NonNullable<EntTaskView['reveal']>;
 }) {
@@ -48,7 +61,7 @@ export function Reveal({
         <Icon size={16} strokeWidth={2} aria-hidden="true" />
         {t('ent.exam.points', { points: reveal.points, count: maximum })}
       </p>
-      <Explanation text={reveal.explanation} sources={reveal.cites} />
+      <Explanation text={reveal.explanation} sources={reveal.cites} lang={lang} />
       <p className="text-footnote text-fg-muted">
         {t('notebooks.item.sources')}{' '}
         {reveal.cites.map((source) => (

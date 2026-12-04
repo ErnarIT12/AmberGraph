@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { FakeAttempt, FakeEntOptions } from './fakeEnt';
 import { callsTo, installFakeTauri } from './fakeTauri';
-import { back, toNotebooks } from './nav';
+import { back, nav, toNotebooks } from './nav';
 
 const MATHS = { title: 'Maths', sources: ['calc', 'lec'], subject: 'mathematics' };
 const ITEMS = ['i-single', 'i-context', 'i-matching', 'i-multiple'];
@@ -13,8 +13,12 @@ const MIXED: FakeAttempt = {
 const copies = (count: number) =>
   Array.from({ length: count }, (_, i) => (i === 0 ? 'i-single' : `i-single~${i + 1}`));
 
-async function openTests(page: Page, ent: FakeEntOptions = {}) {
-  await installFakeTauri(page, { seeded: true, notebooks: { seed: [MATHS] }, ent });
+async function openTests(
+  page: Page,
+  ent: FakeEntOptions = {},
+  notebook: { title: string; sources: string[]; subject?: string } = MATHS,
+) {
+  await installFakeTauri(page, { seeded: true, notebooks: { seed: [notebook] }, ent });
   await page.goto('/');
   await toNotebooks(page);
   await page.getByRole('main').getByRole('heading', { level: 2, name: 'Maths' }).click();
@@ -58,7 +62,7 @@ test('the history lists the tests newest first, and a row leads to its results a
       { items: ITEMS, limitMs: null, mode: 'topic_practice' },
       { items: ['i-single'] },
       { items: ['i-single'] },
-      { items: ['i-single'] },
+      { items: ['i-single'], pauses: { count: 2, total_ms: 90_000 } },
       MIXED,
     ],
   });
@@ -68,6 +72,8 @@ test('the history lists the tests newest first, and a row leads to its results a
   await expect(past(page).first()).toContainText('2 of 7 · 28%');
   // Pass or fail only where the core says.
   await expect(past(page).first()).not.toContainText(/passed/i);
+  await expect(past(page).nth(1)).toContainText('Paused');
+  await expect(past(page).first()).not.toContainText('Paused');
   await expect(past(page).nth(4)).toContainText('No time limit');
   await button(page, 'Show all (7)').click();
   await expect(past(page)).toHaveCount(7);
@@ -105,7 +111,9 @@ test('a shorter drill at 90% is neutral, and the list opens on its mistake', asy
   ).toBeVisible();
   await expect(page.getByText('Time used: 14 minutes · 1 pause, 4 minutes in all')).toBeVisible();
   await expect(page.getByText(/not passed/i)).toHaveCount(0);
-  await expect(score(page, '9 of 10 points · 90%')).not.toHaveClass(/danger/);
+  // Neither the verdict's place nor anything else about the score as a whole is red.
+  const summary = score(page, '9 of 10 points · 90%').locator('..');
+  await expect(summary.locator('.text-danger, .text-success')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'What to repeat' })).toBeVisible();
 
   await expect(filter(page, 'Only mistakes · 1')).toBeChecked();
@@ -122,7 +130,8 @@ test('a review shows the whole task with a formula in every field', async ({ pag
   await expect(filter(page, 'Only mistakes · 4')).toBeChecked();
   await expect(page.locator('[data-review]')).toHaveCount(0);
   await expect(task(page, 3).getByText('Skipped', { exact: true })).toBeVisible();
-  await expect(task(page, 4).getByText('Partly right', { exact: true }).last()).toBeVisible();
+  // Said once, by the badge: the mark beside it is silent.
+  await expect(task(page, 4).getByText('Partly right', { exact: true })).toHaveCount(1);
   await expect(task(page, 4)).toContainText('1 of 2 points');
   await expect(task(page, 5).getByText('Not verified', { exact: true })).toBeVisible();
   await expect(task(page, 5)).toContainText('Check it against the textbook before adding.');
@@ -139,7 +148,22 @@ test('a review shows the whole task with a formula in every field', async ({ pag
   await expect(one.locator('blockquote .katex')).toHaveCount(1);
   await expect(one.locator('.katex')).toHaveCount(7);
   await expect(one.getByText('Calculus notes, p. 84')).toBeVisible();
-  await expect(one.getByRole('button', { name: 'Open in the reader' })).toBeVisible();
+  await expect(
+    one.getByRole('button', { name: 'Open in the reader: [1] Calculus notes, p. 84' }),
+  ).toBeVisible();
+  await expect(one.locator('[lang="ru"]').filter({ hasText: 'наклону касательной' })).toHaveCount(
+    1,
+  );
+
+  // Several answers: the student's, and both keys.
+  await button(page, 'Review task 5').click();
+  const several = review(page, 5);
+  await expect(several.getByRole('checkbox')).toHaveCount(6);
+  await expect(several.getByRole('checkbox', { checked: true })).toHaveCount(1);
+  await expect(several.locator('label').nth(0)).toContainText('Your answer');
+  await expect(several.locator('label').nth(1)).toContainText('Correct answer');
+  await expect(several.locator('label').nth(3)).toContainText('Correct answer');
+  await button(page, 'Hide the review of task 5').click();
 
   // Matching: the key of each row, and a skipped context question with its text once.
   await button(page, 'Review task 4').click();
@@ -182,11 +206,17 @@ test('back from the reader, the results are as they were left', async ({ page })
   await expect(tick(page, 5)).toBeChecked();
   await expect(add(page, 3)).toBeVisible();
 
-  // A citation inside the explanation leads back to itself.
+  // A citation inside the explanation leads back to itself, in view of a smaller window too.
   const chip = review(page, 1).getByRole('button', { name: /^Source 1/ });
   await chip.click();
+  await page.setViewportSize({ width: 1280, height: 420 });
   await back(page).click();
   await expect(chip).toBeFocused();
+  await expect(chip).toBeInViewport();
+  // The place is used once: a later return starts at the score.
+  await nav(page, 'Graph').click();
+  await back(page).click();
+  await expect(score(page, '2 of 7 points · 28%')).toBeFocused();
 
   // Left through Back, the results start afresh.
   await button(page, 'Back to the tests').click();
@@ -378,4 +408,85 @@ test('by keyboard alone, from finishing a drill to adding a card', async ({ page
   await expect(page.getByText('3 tasks added to review.')).toBeVisible();
   await expect(add(page, 0)).toBeFocused();
   await expect(page.getByRole('button', { name: 'Review (3 new)' })).toBeVisible();
+});
+
+test('a matching task with one row left blank shows which, and both keys', async ({ page }) => {
+  await openPast(page, {
+    attempts: [{ items: ['i-matching'], answers: { 'i-matching': [1, null] } }],
+  });
+  await expect(task(page, 1)).toContainText('1 of 2 points');
+  await button(page, 'Review task 1').click();
+  const rows = review(page, 1).locator('fieldset[data-row]');
+  await expect(rows.nth(0).getByRole('radio', { checked: true })).toHaveCount(1);
+  await expect(rows.nth(1).getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(rows.nth(0)).toContainText('Correct: B');
+  await expect(rows.nth(1)).toContainText('Correct: A');
+});
+
+test('a task with code or a long formula keeps its row to the column', async ({ page }) => {
+  // KaTeX breaks a line only after an operator: a long number cannot be broken at all.
+  const long = `$${'1234567890'.repeat(20)}$`;
+  await openPast(page, {
+    stems: {
+      'i-single': '```python\nprint(2 ** 10)\n```',
+      'i-multiple': long,
+    },
+    attempts: [
+      { items: ['i-single', 'i-multiple'], answers: { 'i-single': 1, 'i-multiple': [0] } },
+    ],
+  });
+  const first = task(page, 1).locator('p').first();
+  await expect(first).toHaveText('1. print(2 ** 10)');
+  const second = task(page, 2).locator('p').first();
+  const line = (await second.boundingBox())!;
+  const column = (await second.locator('..').boundingBox())!;
+  expect(line.width).toBeLessThanOrEqual(column.width + 1);
+});
+
+test('more than 60 mistakes are practised 60 at a time', async ({ page }) => {
+  const items = copies(61);
+  await openPast(page, {
+    attempts: [{ items, answers: Object.fromEntries(items.map((id) => [id, 1])) }],
+  });
+  await expect(page.getByText('A practice takes the first 60 items with mistakes.')).toBeVisible();
+  await practise(page).click();
+  await expect(page.getByRole('heading', { level: 3, name: 'Task 1 of 60' })).toBeFocused();
+  expect(await callsTo(page, 'ent_start_test')).toMatchObject([
+    { request: { test: { mode: 'items', ids: items.slice(0, 60) } } },
+  ]);
+});
+
+for (const subject of ['physics', undefined])
+  test(`practice is off when the notebook's subject is ${subject ?? 'gone'}`, async ({ page }) => {
+    await openTests(page, { attempts: [MIXED] }, { ...MATHS, subject });
+    await past(page).first().getByRole('button').click();
+    await expect(
+      page.getByText('This test was in another subject than the notebook has now.'),
+    ).toBeVisible();
+    await expect(practise(page)).toBeDisabled();
+    await practise(page).click({ force: true });
+    const asked = (await callsTo(page, 'ent_preview_test')) as {
+      request: { test: { mode: string } };
+    }[];
+    expect(asked.filter((call) => call.request.test.mode === 'items')).toHaveLength(0);
+    expect(await callsTo(page, 'ent_start_test')).toHaveLength(0);
+  });
+
+test('a practice that cannot start says so in the results only', async ({ page }) => {
+  await openPast(page, { attempts: [MIXED], failStarts: 1 });
+  await practise(page).click();
+  await expect(view(page).getByRole('alert')).toBeVisible();
+  await button(page, 'Back to the tests').click();
+  await expect(past(page)).toHaveCount(1);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('Retry keeps the focus, in the history and for the practice', async ({ page }) => {
+  await openTests(page, { attempts: [MIXED], failLists: 1, failPreviews: 1 });
+  await button(page, 'Retry').click();
+  await expect(page.getByRole('heading', { name: 'New ENT test' })).toBeFocused();
+  await past(page).first().getByRole('button').click();
+  await button(page, 'Retry').click();
+  await expect(practise(page)).toBeFocused();
+  await expect(practise(page)).toBeEnabled();
 });

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import type { Notebook } from '@/lib/api/notebooks';
@@ -47,6 +47,8 @@ function Results({
   const { id } = notebook;
   const scroller = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  // Read once: the spot is forgotten as soon as it has been used.
+  const [spot] = useState(() => view.focus);
   const rows = taskRows(data);
   const mistakes = rows.some((row) => row.missed);
 
@@ -55,14 +57,19 @@ function Results({
     const kept = useEntResults.getState().views[id];
     if (!box || !kept) return;
     box.scrollTop = kept.scroll;
-    const spot = kept.focus;
     const used =
       spot &&
-      box.querySelector(`[data-review="${spot.task}"]`)?.querySelectorAll('button')[spot.index];
+      box.querySelector<HTMLElement>(
+        `[data-review="${spot.task}"] [data-${spot.kind}="${spot.n}"]`,
+      );
     (used || heading.current)?.focus({ preventScroll: true });
+    // The window may have shrunk meanwhile.
+    used?.scrollIntoView({ block: 'nearest' });
+    // Used once: a later visit starts at the score.
+    if (spot) useEntResults.getState().remember(id, { focus: null });
     // Read on the way out, while the box is still on the page.
     return () => useEntResults.getState().remember(id, { scroll: box.scrollTop });
-  }, [id]);
+  }, [id, spot]);
 
   return (
     // Relative, so that the labels hidden for screen readers scroll with it, not the window.
