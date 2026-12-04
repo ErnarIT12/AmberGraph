@@ -29,14 +29,11 @@ pub enum ReviewState {
 
 pub type States = BTreeMap<Uuid, ReviewState>;
 
-/// `text` with the line endings of `body`: a source saved again may have changed them.
-fn with_endings_of(body: &str, text: &str) -> String {
+/// `text` as it is, then with either line ending: a source saved again may have changed them.
+fn with_any_endings(text: &str) -> [String; 3] {
     let lf = text.replace("\r\n", "\n");
-    if body.contains("\r\n") {
-        lf.replace('\n', "\r\n")
-    } else {
-        lf
-    }
+    let crlf = lf.replace('\n', "\r\n");
+    [text.to_owned(), lf, crlf]
 }
 
 /// Where the cited passage is in `note`, in UTF-16 units. A long passage is saved cut, ending
@@ -71,7 +68,7 @@ fn locate(
     let (found, at) = [Some(s.quote.as_str()), cut]
         .into_iter()
         .flatten()
-        .flat_map(|quote| [quote.to_owned(), with_endings_of(body, quote)])
+        .flat_map(with_any_endings)
         .find_map(|quote| body.find(&quote).map(|at| (quote, at)))?;
     // Advancing by a character also catches overlapping occurrences.
     if body[at + found.chars().next()?.len_utf8()..].contains(&found) {

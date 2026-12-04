@@ -47,10 +47,7 @@ export function RevealStep({
   const anchors = concept.sources.slice(0, 2);
   return (
     <div className="flex flex-col gap-4">
-      <CardHeading
-        concept={concept}
-        heading={concept.task === undefined ? t('review.reveal.title') : undefined}
-      />
+      <CardHeading concept={concept} heading={t('review.reveal.title')} />
       {step.check && !step.idk && <Feedback check={step.check} />}
       {/* Columns that may shrink: a wide table or formula scrolls on its own. */}
       <div className={cn('grid grid-cols-1 gap-4', shown && 'md:grid-cols-2')}>

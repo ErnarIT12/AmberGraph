@@ -106,6 +106,9 @@ describe('review of a task card', () => {
       />,
     );
     await formulas(container, 5);
+    expect(
+      within(container).getByRole('heading', { name: 'Check against your source' }),
+    ).toHaveFocus();
     expect(within(container).getByRole('heading', { name: 'Answer key' })).toBeInTheDocument();
     expect(container).toHaveTextContent('Умножьте');
     expect(within(container).getByRole('textbox', { name: 'Your answer' })).toBeInTheDocument();

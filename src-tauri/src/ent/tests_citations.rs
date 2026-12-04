@@ -122,6 +122,8 @@ fn a_cut_passage_is_found_again_where_it_now_stands() {
         ),
         (crlf.clone(), lf.clone()),
         (lf.clone(), crlf.clone()),
+        // Only a part of the note was saved with other line endings.
+        (crlf.clone(), format!("{lf}Ещё строка.\r\n")),
     ] {
         let (_temp, lib, docs) = indexed_vault(&[("n.md", &before)]);
         let a = cited(&lib, docs[0].1);

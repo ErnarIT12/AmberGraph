@@ -67,7 +67,7 @@ test('reviews a missed task with a formula, from recall to the reveal, by keyboa
   await page.keyboard.press('Control+Enter');
 
   // Reveal: the task stays, the key with its formula and the explanation appear.
-  await expect(review.getByRole('heading', { name: 'ENT task' })).toBeFocused();
+  await expect(review.getByRole('heading', { name: 'Check against your source' })).toBeFocused();
   await expect(review.getByRole('heading', { name: 'Answer key' })).toBeVisible();
   await expect(review.getByText('Сверьте выбранные варианты')).toBeVisible();
   await expect(review.locator('p', { hasText: /^A\) / })).toHaveCount(2);

@@ -44,7 +44,7 @@ recall ──Check──▶ checking ──▶ feedback ──Try again──▶
 
 **Summary.** Concepts reviewed, new ones learned, how many come back tomorrow, the weakest three, and "Unlocked: …" for concepts that became available. `Continue` starts another session when the queue is not empty.
 
-**Task cards** (concepts with a `task`, see [concepts.md](concepts.md)) have the heading "ENT task" in place of their title, and the task stands under it during recall, feedback, reveal, connect and rating. Connect and rating ask their question under the task; that question, not the shared label, is the heading of the step (Connect puts the focus on it, rating on the suggested button). Recall asks "Solve the task and write your answer. You can add why." and the field is "Your answer". Reveal shows the key and explanation under "Answer key".
+**Task cards** (concepts with a `task`, see [concepts.md](concepts.md)) have the heading "ENT task" in place of their title, and the task stands under it during recall, feedback, reveal, connect and rating. Reveal, connect and rating have a heading of their own under the task; that, not the shared label, is the heading of the step (reveal and connect put the focus on it, rating on the suggested button). Recall asks "Solve the task and write your answer. You can add why." and the field is "Your answer". Reveal shows the key and explanation under "Answer key".
 
 **Markdown.** Tasks, definitions, passages, hints and the model's feedback use the Markdown and local KaTeX renderer of the chat (definitions, passages and tasks as blocks, hints, feedback and titles inline); passages and definitions keep their line breaks and indentation. What the student typed stays plain text.
 
