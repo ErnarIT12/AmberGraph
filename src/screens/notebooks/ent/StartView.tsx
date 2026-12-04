@@ -28,6 +28,7 @@ import {
   testRequest,
   type Settings,
 } from './setup';
+import { PastTests } from './PastTests';
 import { StartActions } from './StartActions';
 import { useLoaded } from './useLoaded';
 
@@ -179,6 +180,7 @@ export function StartView({ notebook }: { notebook: Notebook }) {
           />
         </>
       )}
+      <PastTests key={id} id={id} />
     </>
   );
 }

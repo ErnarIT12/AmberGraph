@@ -101,9 +101,7 @@ test('a drill takes every task type and ends with the score', async ({ page }) =
   const dialog = page.getByRole('dialog', { name: 'Finish the test?' });
   await expect(dialog.getByText('0 tasks have no answer.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Finish' }).click();
-  await expect(page.getByRole('heading', { name: 'Test finished' })).toBeVisible();
-  await expect(page.getByText('7 of 7 points')).toBeVisible();
-  await expect(page.getByText('100%')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '7 of 7 points · 100%' })).toBeFocused();
   await button(page, 'Back to the notebook').click();
   await expect(tile(page)).toBeFocused();
   expect(await callsTo(page, 'ent_submit')).toHaveLength(1);
@@ -148,8 +146,8 @@ test('the test ends by itself when the time runs out', async ({ page }) => {
   await openApp(page, { ent: { limitMs: 2500 } });
   await startDrill(page);
   await options(page).nth(0).check();
-  await expect(page.getByRole('heading', { name: 'Time is up' })).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText('1 of 7 points')).toBeVisible();
+  await expect(page.getByText('Time is up', { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('heading', { name: '1 of 7 points · 14%' })).toBeVisible();
   expect(await callsTo(page, 'ent_submit')).toHaveLength(0);
 });
 
@@ -233,7 +231,7 @@ test('while a test is open it takes the whole width, then the panels come back',
 
   await button(page, 'Finish').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Finish' }).click();
-  await expect(page.getByRole('heading', { name: 'Test finished' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '0 of 7 points · 0%' })).toBeVisible();
   await expect(panel('Studio')).toBeVisible();
   await expect(button(page, 'Show sources')).toBeVisible();
 });

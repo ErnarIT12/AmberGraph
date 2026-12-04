@@ -76,6 +76,12 @@ export function tally(
   };
 }
 
+/** The ticked options of a task with one list of them. */
+export function chosenOptions(answer: EntAnswer): number[] {
+  if (answer.kind === 'multiple') return answer.selected;
+  return answer.kind === 'single' && answer.selected !== null ? [answer.selected] : [];
+}
+
 export const optionCount = (kind: EntItemType) => (kind === 'multiple' ? 6 : 4);
 export const LETTERS = 'ABCDEF';
 

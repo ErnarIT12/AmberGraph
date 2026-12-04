@@ -19,7 +19,9 @@ export function TaskStatus({
   answer,
   draft,
   practice,
+  lang,
 }: {
+  lang: string | undefined;
   id: string;
   task: ExamTask;
   answer: EntAnswer;
@@ -28,7 +30,7 @@ export function TaskStatus({
 }) {
   const { t } = useTranslation();
   const store = useEntStore.getState();
-  if (task.view.reveal) return <Reveal task={task} reveal={task.view.reveal} />;
+  if (task.view.reveal) return <Reveal task={task} reveal={task.view.reveal} lang={lang} />;
   const failed = draft?.state === 'failed';
   // A radio cannot be unticked: this takes the choice back.
   const clearable = answer.kind !== 'multiple' && !isBlank(answer);

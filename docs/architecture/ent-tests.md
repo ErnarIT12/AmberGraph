@@ -1,6 +1,6 @@
 # ENT practice tests (design)
 
-Status: Phase 4 of the ENT-RAG roadmap (#44). Built: the item model, scoring, blueprints and storage (#59) and the official topic lists (#63), in `src-tauri/src/ent/`. In work: generation (#64). Next: the exam runner, then results. Ernar's decisions of 2026-12-02 are in "Decisions".
+Status: Phase 4 of the ENT-RAG roadmap (#44). Built: the item model, scoring, blueprints and storage (#59), the official topic lists (#63), generation (#64) and the exam engine (#67), in `src-tauri/src/ent/`; the exam runner (#68), mistakes as review cards (#74) and the results with the attempt history (#69). Next: the full mock ENT. Ernar's decisions of 2026-12-02 are in "Decisions".
 
 ## Goal
 A student practises the ENT (ҰБТ / ЕНТ) inside Amber with questions generated from their own sources, in the format of the real exam, in Russian or Kazakh, and sees which topics to work on. Every question cites the passage it comes from, so the student can check it, and nothing is shown that the sources do not support.
@@ -105,17 +105,23 @@ As built (#68), in `src/screens/notebooks/ent/` with the stores `src/store/ent.t
 - Shortcuts act only while the focus is in the test or on the page body.
 - Screen time counts only while the task is visible; a gap longer than two report intervals is the computer asleep. Time warnings are given only while time is left.
 - The calculator works like a pocket one: left to right; √, x², 1/x and % apply to the number shown, and after + or − a percent is that share of the left side; ± right after an operator starts a negative number. Digits are read by their physical key, so they work on the Kazakh layout.
-- The end screen shows only the score, the maximum and the percent; the review is #69.
+- A finished test opens its results (see "Results and review").
 
 Reference data:
 - The periodic table's masses and mass numbers, the solubility table (20 cations, 14 anions) and the activity series of metals are those of the National Testing Centre's trial exam (https://prob-ent.testcenter.kz/, the tools that open inside the test), read on 2026-12-03. Only the values are taken: the tables are Amber's own, and the masses take the decimal mark of the interface language.
 - The calculator has the keys of the exam's calculator.
 
 ## Results and review
-- Score and maximum, pass or fail against the subject's own threshold (a shorter test says that the threshold is for the full one), the pauses, points per task type and per topic, time per task.
-- Each task can be reviewed with the student's answer, the key, the explanation and the cited passage (opens in the reader).
+- Score and maximum, the percent rounded down (100 means every point), time used, pauses, "Time is up" when the deadline ended the test, and points per task type and per topic; the topics that lost points come first, as "What to repeat". The time used of a timed drill runs from start to end without the pauses; of an untimed one it is the sum of the time per task.
+- Pass or fail only for a full drill, against the subject's own threshold (`passed` is null otherwise). A shorter drill or a practice stays in neutral colours, with one line that the threshold is for the full test.
 - Each task below its maximum counts as missed, including partial credit and each skipped context question. A blank selection is skipped. A task is slow when it took at least one minute and at least twice the average recorded time per task across an attempt of five or more tasks.
-- `ent_get_attempt` returns `{attempt, results, review}`. The `review` map contains the current state by missed task id. `results.missed` still lists item ids for “Practise my mistakes”, which starts a topic practice on those items. Verified mistakes in state `can_add` start selected on the results screen. Unverified mistakes need an explicit selection. `in_review` and `no_source` have no checkbox.
+- The task list filters "Only mistakes / All" and opens on mistakes. A row has the task's number in the test, one line of its question (the words before a block of code or a table, else the words after, else the first line of the code), points, time and the badges "Skipped", "Slow", "Partly right" and "Not verified". "Review" opens the task in place: the whole task (a context text once), the student's answer and the key, the explanation, and each source with its title, page, quote and a way into the reader. A review is rendered only while it is open.
+- `ent_get_attempt` returns `{attempt, results, review}`. The `review` map contains the current state by missed task id. Verified mistakes in state `can_add` start ticked. Unverified mistakes are not ticked and say to check them against the textbook first. `in_review` and `no_source` have no checkbox and say why. Nothing is added without "Add to review".
+- "Practise my mistakes" starts a practice of `results.missed` (item ids, at most 60) in the attempt's language, with unchecked items allowed when the attempt had them. `ent_preview_test` first says how many of them the bank still has; with none the button is off. It is also off, without asking, when the notebook's subject is no longer the attempt's. A refused start is shown in the results only.
+- With no mistakes there is no filter, no ticks and neither button, only one line that there is nothing to repeat.
+- A source deleted since keeps its saved title and quote, with a note in place of "Open in the reader".
+- The start screen lists past tests, newest first, five until "Show all", and marks those without a time limit, with pauses or with unchecked tasks. While a session is open, results cannot be opened.
+- The open results live in `src/store/entResults.ts`, per notebook: filter, open reviews, ticks and scroll position come back after the reader, focus returns once to the citation chip or source card that opened it, and the review states are read again. Leaving through Back drops them.
 - `ent_add_to_review(notebookId, attempt, taskIds)` validates the entire nonempty selection and returns the refreshed map. It writes one atomic Markdown file per selected, eligible task under `Concepts/`, preserving any existing card with that id. Every usable citation becomes an anchor. A passage over 300 characters is saved cut, ending in `…`, while its offsets cover all of it: in an unchanged source whose text at those offsets still starts with the saved words, the anchor keeps that range. Otherwise the saved words (if need be without the `…`, or with the line endings the file has now) must stand in exactly one place of the note's body, its frontmatter and page markers left out, and the anchor covers the words found. Its quote stays as saved. With no usable citation the task stays `no_source`. Opening an attempt still works when `Concepts/` cannot be read (no card counts as existing); adding then fails.
 - Attempts are Markdown files in `<notebook>/ent/attempts/` (frontmatter: subject, mode, score, maximum, started, finished; an `amber-json` block with a snapshot of the items, the answers, results and times), so later changes to the bank never rewrite history. The notebook's `updated_at` and delete cover `ent/`. Phase 5 builds weak topics on these attempts.
 
@@ -138,7 +144,7 @@ Official question banks or shipped ENT content (licensing), picture-based items 
 - P4.1 Item model, shapes, point-18 scoring, blueprints, storage in the `ent` module, Rust and TS types: done (#59). Official topic lists: done (#63).
 - P4.2 Generation, deterministic checks, blind verification and item bank as a background job with batch progress: #64, on top of #36, #37, #38 and #56.
 - P4.3 Exam engine without UI: #67. Exam runner and topic practice UI (screenshots in light/dark, EN/RU/KZ; design confirmed by Ernar): #68.
-- P4.4 Mistakes as review cards, review eligibility API and formulas in review: implemented (#74). Results screen and attempt history: #69.
+- P4.4 Mistakes as review cards, review eligibility API and formulas in review: implemented (#74). Results screen and attempt history: done (#69).
 - P4.5 Full mock ENT across notebooks.
 
 Textbooks as sources: text cleanup and size limits (#57 stage 1) and page numbers in citations (#57 stage 2; an item's sources carry `page` and `page_end`, see [library-core.md](library-core.md#page-numbers)) are done; layout-aware PDF, OCR for scans and formulas follow in #57, and one-click import of official textbooks in #58.

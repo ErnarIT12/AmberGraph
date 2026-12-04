@@ -329,6 +329,13 @@ export interface EntVerdict extends EntScore {
 
 export type EntReviewStates = Record<string, 'can_add' | 'in_review' | 'no_source'>;
 
+export interface EntAttemptDetail {
+  attempt: EntAttempt;
+  results: EntResults;
+  /** The state of every task below its maximum, by task id. */
+  review: EntReviewStates;
+}
+
 export interface EntResults extends EntVerdict {
   types: (EntScore & { kind: EntItemType })[];
   topics: (EntScore & { topic: string; title: string | null })[];
@@ -401,10 +408,7 @@ export const entDiscard = (notebookId: string) => call<null>('ent_discard', { no
 export const entListAttempts = (notebookId: string) =>
   call<EntAttemptSummary[]>('ent_list_attempts', { notebookId });
 export const entGetAttempt = (notebookId: string, attempt: number) =>
-  call<{ attempt: EntAttempt; results: EntResults; review: EntReviewStates }>('ent_get_attempt', {
-    notebookId,
-    attempt,
-  });
+  call<EntAttemptDetail>('ent_get_attempt', { notebookId, attempt });
 
 export const entAddToReview = (notebookId: string, attempt: number, taskIds: string[]) =>
   call<EntReviewStates>('ent_add_to_review', { notebookId, attempt, taskIds });

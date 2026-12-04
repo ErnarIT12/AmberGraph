@@ -3,21 +3,26 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import type { Notebook } from '@/lib/api/notebooks';
 import { NO_EXAM, useEntStore } from '@/store/ent';
+import { useEntResults } from '@/store/entResults';
 import { DamagedView } from './DamagedView';
-import { EndView } from './EndView';
 import { ExamView } from './ExamView';
+import { ResultsView } from './ResultsView';
 import { StartView } from './StartView';
 import { ViewHeader } from './ViewHeader';
 
 /** The ENT test of a notebook, in place of the chat. */
 export function EntView({ notebook }: { notebook: Notebook }) {
   const { t } = useTranslation();
-  const { phase, session, error } = useEntStore((s) => s.exams[notebook.id] ?? NO_EXAM);
+  const { phase, session, end, error } = useEntStore((s) => s.exams[notebook.id] ?? NO_EXAM);
+  const opened = useEntResults((s) => s.views[notebook.id]?.attempt);
+  // The results of the test that just ended, or of an older one opened from the start screen.
+  const results = phase === 'finished' ? end?.attempt : phase === 'setup' ? opened : undefined;
+  const atHeading = (phase === 'setup' && results === undefined) || phase === 'damaged';
 
-  // The exam focuses its task, the end screen its result; the others start at their heading.
+  // The exam focuses its task, the results their score; the others start at their heading.
   useEffect(() => {
-    if (phase === 'setup' || phase === 'damaged') document.getElementById('ent-title')?.focus();
-  }, [phase]);
+    if (atHeading) document.getElementById('ent-title')?.focus();
+  }, [atHeading, phase]);
 
   return (
     // Focusable, so that a click on its text leaves the focus in the test and the keys working.
@@ -28,6 +33,8 @@ export function EntView({ notebook }: { notebook: Notebook }) {
     >
       {phase === 'open' && session ? (
         <ExamView key={session.id} id={notebook.id} session={session} />
+      ) : results !== undefined ? (
+        <ResultsView notebook={notebook} attempt={results} />
       ) : (
         <>
           <ViewHeader
@@ -58,7 +65,6 @@ export function EntView({ notebook }: { notebook: Notebook }) {
               )}
               {phase === 'setup' && <StartView notebook={notebook} />}
               {phase === 'damaged' && <DamagedView id={notebook.id} />}
-              {phase === 'finished' && <EndView id={notebook.id} />}
             </div>
           </div>
         </>

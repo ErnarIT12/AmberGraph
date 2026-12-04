@@ -93,7 +93,7 @@ export function parseInline(text: string): Inline[] {
 }
 
 /** Splits a table row on `|`, ignoring `\|`, code spans and `$…$` formulas, and the outer pipes. */
-function splitRow(line: string): string[] {
+export function splitRow(line: string): string[] {
   const text = line.trim();
   const dollarCloser = nextCloser(/(?<![\s\\])\$(?!\d)/gu);
   const codeCloser = nextCloser(/`/gu);
@@ -129,7 +129,7 @@ function splitRow(line: string): string[] {
 
 const ALIGN_CELL = /^(:)?-+(:)?$/;
 
-function alignOf(line: string): Align[] | null {
+export function alignOf(line: string): Align[] | null {
   if (!/^[\s|:-]+$/.test(line) || !line.includes('-')) return null;
   const aligns: Align[] = [];
   for (const cell of splitRow(line)) {
@@ -203,7 +203,7 @@ function readMathBlock(
   return null;
 }
 
-const FENCE = /^\s{0,3}(```|~~~)\s*([^\s`]*)/;
+export const FENCE = /^\s{0,3}(```|~~~)\s*([^\s`]*)/;
 const HEADING_PREFIX = /^\s{0,3}#{1,6}\s+/;
 
 function headingText(line: string): string | null {

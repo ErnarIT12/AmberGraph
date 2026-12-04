@@ -3,6 +3,8 @@ import type { Page } from '@playwright/test';
 export interface FakeEntOptions {
   /** The question bank is empty until a test is composed. */
   emptyBank?: boolean;
+  /** The items in the bank, instead of all of them. */
+  bank?: string[];
   /** The time allowed for a timed drill, instead of 2 minutes per task. */
   limitMs?: number;
   /** This many `ent_answer` calls fail with `io` before they work. */
@@ -13,6 +15,37 @@ export interface FakeEntOptions {
   damaged?: boolean;
   /** Milliseconds a batch takes (80 by default). */
   delay?: number;
+  /** Attempts finished before the app started, oldest first, in the notebook `nb-1`. */
+  attempts?: FakeAttempt[];
+  /** This many `ent_add_to_review` calls fail with `io` before they work. */
+  failAdds?: number;
+  /** This many `ent_start_test` calls fail with `io` before they work. */
+  failStarts?: number;
+  /** This many `ent_list_attempts` calls fail with `io` before they work. */
+  failLists?: number;
+  /** This many previews of chosen items fail with `io` before they work. */
+  failPreviews?: number;
+  /** Stems of bank items to use instead of their own, by item id. */
+  stems?: Record<string, string>;
+}
+
+export interface FakeAttempt {
+  /** Bank items; `i-single~2` is another copy of one, with its own task ids. */
+  items: string[];
+  /** Tasks answered otherwise than the key, by task id; null is skipped. The rest are right. */
+  answers?: Record<string, unknown>;
+  /** Time on screen by task id; 30 seconds when left out. */
+  elapsed?: Record<string, number>;
+  mode?: 'subject_drill' | 'topic_practice';
+  /** A drill with every task of the blueprint: it passes or fails. */
+  full?: boolean;
+  lang?: 'ru' | 'kk';
+  /** Null for an untimed test. */
+  limitMs?: number | null;
+  tookMs?: number;
+  pauses?: { count: number; total_ms: number };
+  /** Items whose cited document has since left the library. */
+  gone?: string[];
 }
 
 type Kind = 'single' | 'context' | 'matching' | 'multiple';
@@ -152,6 +185,7 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
       ];
     }
     const ALL = bank('ru').map((item) => item.id);
+    const baseId = (itemId: string) => itemId.split('~')[0];
 
     interface Task {
       id: string;
@@ -175,31 +209,88 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
       tasks: Task[];
     }
     interface Stored {
+      /** The subject the bank was composed in; any subject when it is not known. */
+      subject?: string;
       bank: string[];
       session: Session | null;
-      attempts: Array<{ session: Session; finished: number }>;
+      attempts: Array<{ session: Session; finished: number; full?: boolean; gone?: string[] }>;
       damaged: boolean;
     }
     const read = (id: string): Stored => {
       const kept = sessionStorage.getItem(`fake-ent:${id}`);
       if (kept) return JSON.parse(kept) as Stored;
       return {
-        bank: opts.emptyBank ? [] : ALL,
+        // The attempts made before were in Mathematics, and so is the bank they drew from.
+        subject: id === 'nb-1' && opts.attempts ? 'mathematics' : undefined,
+        bank: opts.emptyBank ? [] : (opts.bank ?? ALL),
         session: null,
-        attempts: [],
+        attempts: id === 'nb-1' ? (opts.attempts ?? []).map(finishedBefore) : [],
         damaged: opts.damaged ?? false,
       };
     };
     const write = (id: string, stored: Stored) =>
       sessionStorage.setItem(`fake-ent:${id}`, JSON.stringify(stored));
 
-    const keyed = (lang: 'ru' | 'kk', itemId: string) =>
-      bank(lang).find((item) => item.id === itemId) as BankItem;
+    function keyed(lang: 'ru' | 'kk', itemId: string): BankItem {
+      const found = bank(lang).find((item) => item.id === baseId(itemId)) as BankItem;
+      const stem = opts.stems?.[found.id];
+      const item = stem ? { ...found, content: { ...found.content, stem } as Content } : found;
+      const copy = itemId.slice(item.id.length);
+      if (!copy) return item;
+      const content =
+        item.content.kind === 'context'
+          ? {
+              ...item.content,
+              questions: item.content.questions.map((q) => ({ ...q, id: q.id + copy })),
+            }
+          : item.content;
+      const keys = Object.entries(item.keys).map(([id, key]) => [id + copy, key]);
+      return { ...item, id: itemId, content, keys: Object.fromEntries(keys) };
+    }
+
+    /** A session as it was when the attempt of `seed` was submitted. */
+    function finishedBefore(seed: FakeAttempt, index: number): Stored['attempts'][number] {
+      const lang = seed.lang ?? 'ru';
+      // A minute apart, the last one a minute ago.
+      const finished = Date.now() - ((opts.attempts?.length ?? 0) - index) * 60_000;
+      const took = seed.tookMs ?? 600_000;
+      const pauses = seed.pauses ?? { count: 0, total_ms: 0 };
+      const session: Session = {
+        id: `seed-${index}`,
+        subject: 'mathematics',
+        mode: seed.mode ?? 'subject_drill',
+        lang,
+        started: finished - took - pauses.total_ms,
+        limit_ms: seed.limitMs === undefined ? 4_800_000 : seed.limitMs,
+        deadline: null,
+        remaining_ms: null,
+        paused: false,
+        pauses,
+        pausedAt: 0,
+        items: seed.items,
+        tasks: seed.items.flatMap((itemId) =>
+          Object.entries(keyed(lang, itemId).keys).map(([taskId, key]) => {
+            const other = seed.answers?.[taskId];
+            const answer =
+              other === undefined ? key : other === null ? null : { ...key, selected: other };
+            return {
+              id: taskId,
+              answer,
+              flagged: false,
+              elapsed_ms: seed.elapsed?.[taskId] ?? 30000,
+            };
+          }),
+        ),
+      };
+      return { session, finished, full: seed.full, gone: seed.gone };
+    }
 
     const blank = (answer: Answer) =>
       Array.isArray(answer.selected)
         ? answer.selected.every((s) => s === null)
         : answer.selected === null;
+
+    const worth = (key: Answer) => (key.kind === 'single' ? 1 : 2);
 
     function points(answer: Answer | null, key: Answer): number {
       if (!answer) return 0;
@@ -222,6 +313,122 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
         source_sha256: 'abc',
       },
     ];
+
+    /** An item as the attempt keeps it, with its key, and a formula in every text. */
+    function snapshotItem(item: BankItem, lang: 'ru' | 'kk', gone: boolean) {
+      const why =
+        lang === 'kk'
+          ? `${item.id}: туынды $f'(x)$ жанаманың көлбеулігіне тең [1].`
+          : `${item.id}: производная $f'(x)$ равна наклону касательной [1].`;
+      const keys = Object.values(item.keys);
+      const content =
+        item.content.kind === 'context'
+          ? {
+              ...item.content,
+              questions: item.content.questions.map((q) => ({
+                ...q,
+                difficulty: 'A',
+                explanation: why,
+                correct: item.keys[q.id].selected,
+              })),
+            }
+          : { ...item.content, correct: keys[0].selected };
+      const quote =
+        lang === 'kk'
+          ? "Туынды $f'(x)$ жанаманың бұрыштық коэффициенті."
+          : "Производная $f'(x)$ есть угловой коэффициент касательной.";
+      return {
+        schema: 1,
+        id: item.id,
+        topic: `${item.topic}`,
+        difficulty: 'A',
+        lang,
+        explanation: why,
+        cites: [{ ...cites[0], quote, page: 84, ...(gone ? { document_id: 'removed' } : {}) }],
+        content,
+        verified: item.verified,
+      };
+    }
+
+    /** What `ent_get_attempt` says about a finished attempt, apart from the review states. */
+    function readAttempt(snapshot: Stored['attempts'][number]) {
+      const { session, finished } = snapshot;
+      const total = session.tasks.reduce((ms, t) => ms + t.elapsed_ms, 0);
+      const items = session.items.map((itemId) => {
+        const item = keyed(session.lang, itemId);
+        const lines = Object.entries(item.keys).map(([taskId, key]) => {
+          const task = session.tasks.find((t) => t.id === taskId) as Task;
+          return {
+            task_id: taskId,
+            item_id: itemId,
+            points: points(task.answer, key),
+            maximum: worth(key),
+            elapsed_ms: task.elapsed_ms,
+            skipped: !task.answer,
+            slow:
+              session.tasks.length >= 5 &&
+              task.elapsed_ms >= 60000 &&
+              task.elapsed_ms * session.tasks.length >= 2 * total,
+            answer: task.answer ?? {
+              ...key,
+              selected:
+                key.kind === 'matching' ? [null, null] : key.kind === 'multiple' ? [] : null,
+            },
+          };
+        });
+        return { item, lines };
+      });
+      const tasks = items.flatMap((entry) => entry.lines);
+      const sum = (lines: typeof tasks) => ({
+        score: lines.reduce((n, t) => n + t.points, 0),
+        maximum: lines.reduce((n, t) => n + t.maximum, 0),
+      });
+      const grouped = <K>(key: (item: BankItem) => K) =>
+        [...new Set(items.map((e) => key(e.item)))].map((value) => ({
+          value,
+          ...sum(items.filter((e) => key(e.item) === value).flatMap((e) => e.lines)),
+        }));
+      const { score, maximum } = sum(tasks);
+      const full = snapshot.full ?? false;
+      return {
+        attempt: {
+          schema: 1,
+          id: session.id,
+          subject: session.subject,
+          mode: session.mode,
+          started: session.started,
+          finished,
+          limit_ms: session.limit_ms,
+          pauses: session.pauses,
+          items: items.map(({ item, lines }) => ({
+            item: snapshotItem(item, session.lang, snapshot.gone?.includes(item.id) ?? false),
+            results: lines.map(({ task_id, answer, points, elapsed_ms }) => ({
+              task_id,
+              answer,
+              points,
+              elapsed_ms,
+              flagged: false,
+            })),
+          })),
+        },
+        results: {
+          score,
+          maximum,
+          threshold: 5,
+          full,
+          passed: full ? score >= 5 : null,
+          unverified: items.some((e) => !e.item.verified),
+          types: grouped((item) => item.kind).map(({ value, ...of }) => ({ kind: value, ...of })),
+          topics: grouped((item) => item.topic).map(({ value, ...of }) => ({
+            topic: `${value}`,
+            title: TOPICS[session.lang][value - 1],
+            ...of,
+          })),
+          tasks: tasks.map((task) => ({ ...task, answer: undefined })),
+          missed: [...new Set(tasks.filter((t) => t.points < t.maximum).map((t) => t.item_id))],
+        },
+      };
+    }
 
     /** A task card as `ent/review.rs` writes it. */
     function reviewCard(item: BankItem, id: string, lang: 'ru' | 'kk') {
@@ -318,30 +525,35 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
       return { state: 'finished', attempt: stored.attempts.length };
     }
 
-    const worth = (key: Answer) => (key.kind === 'single' ? 1 : 2);
+    type Test = { mode: string; types?: Kind[]; count?: number; ids?: string[] };
 
-    function chosen(stored: Stored, request: Args) {
-      const test = request.test as { mode: string; types?: Kind[]; count?: number };
+    function chosen(stored: Stored, subject: string, request: Args) {
+      const test = request.test as Test;
       const lang = request.lang as 'ru' | 'kk';
       // With the second check on, the core takes only the items that passed it.
-      const usable = bank(lang).filter(
-        (item) => stored.bank.includes(item.id) && (request.unverified === true || item.verified),
-      );
+      const usable = (item: BankItem) =>
+        (!stored.subject || stored.subject === subject) &&
+        stored.bank.includes(baseId(item.id)) &&
+        (request.unverified === true || item.verified);
+      if (test.mode === 'items') return test.ids!.map((id) => keyed(lang, id)).filter(usable);
+      const all = bank(lang).filter(usable);
       return test.mode === 'subject_drill'
-        ? usable
-        : usable.filter((item) => test.types?.includes(item.kind)).slice(0, test.count);
+        ? all
+        : all.filter((item) => test.types?.includes(item.kind)).slice(0, test.count);
     }
 
     function preview(stored: Stored, subject: string, request: Args) {
-      const test = request.test as { mode: string; types?: Kind[]; count?: number };
-      const items = chosen(stored, request);
+      const test = request.test as Test;
+      const items = chosen(stored, subject, request);
       const wanted =
         test.mode === 'subject_drill'
           ? BLUEPRINT
-          : (test.types ?? []).map((kind) => ({
-              kind,
-              tasks: Math.ceil((test.count ?? 0) / (test.types?.length ?? 1)),
-            }));
+          : test.mode === 'items'
+            ? [...new Set(items.map((item) => item.kind))].map((kind) => ({ kind, tasks: 0 }))
+            : (test.types ?? []).map((kind) => ({
+                kind,
+                tasks: Math.ceil((test.count ?? 0) / (test.types?.length ?? 1)),
+              }));
       const types = wanted.map(({ kind, tasks }) => {
         const of = items.filter((item) => item.kind === kind);
         const have = of.reduce((n, item) => n + Object.keys(item.keys).length, 0);
@@ -366,6 +578,18 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
     }
 
     let failures = opts.failAnswers ?? 0;
+    let failedAdds = opts.failAdds ?? 0;
+    const failing = {
+      ent_start_test: opts.failStarts ?? 0,
+      ent_list_attempts: opts.failLists ?? 0,
+      ent_preview_test: opts.failPreviews ?? 0,
+    };
+    /** Fails `cmd` while it has failures left. */
+    function fail(cmd: keyof typeof failing) {
+      if (failing[cmd] <= 0) return;
+      failing[cmd] -= 1;
+      throw 'io';
+    }
     const cancelled = new Set<string>();
 
     async function generate(args: Args, stored: Stored) {
@@ -433,19 +657,22 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
 
       switch (cmd) {
         case 'ent_preview_test':
+          if (((args.request as Args).test as Test).mode === 'items') fail('ent_preview_test');
           return preview(stored, notebook.ent_subject ?? '', args.request as Args);
         case 'ent_start_test': {
           if (stored.session) throw 'session_open';
           const request = args.request as Args;
-          const test = request.test as { mode: Session['mode'] };
-          const items = chosen(stored, request);
+          const test = request.test as Test;
+          fail('ent_start_test');
+          const subject = notebook.ent_subject ?? '';
+          const items = chosen(stored, subject, request);
           if (!items.length) throw 'no_items';
           const lang = request.lang as 'ru' | 'kk';
-          const limit = preview(stored, '', request).limit_ms;
+          const limit = preview(stored, subject, request).limit_ms;
           stored.session = {
             id: `session-${Date.now()}`,
             subject: notebook.ent_subject as string,
-            mode: test.mode,
+            mode: test.mode === 'subject_drill' ? 'subject_drill' : 'topic_practice',
             lang,
             started: Date.now(),
             limit_ms: limit,
@@ -474,75 +701,58 @@ export async function installFakeEnt(page: Page, options: FakeEntOptions = {}) {
           stored.damaged = false;
           stored.session = null;
           return done(null);
+        case 'ent_list_attempts':
+          fail('ent_list_attempts');
+          return stored.attempts
+            .map((snapshot, index) => {
+              const { attempt, results } = readAttempt(snapshot);
+              const { subject, mode, started, finished, limit_ms, pauses } = attempt;
+              const { score, maximum, threshold, full, passed, unverified } = results;
+              return {
+                ...{ attempt: index + 1, subject, mode, started, finished, limit_ms, pauses },
+                ...{ score, maximum, threshold, full, passed, unverified },
+              };
+            })
+            .reverse();
         case 'ent_add_to_review':
         case 'ent_get_attempt': {
           const snapshot = stored.attempts[(args.attempt as number) - 1];
           if (!snapshot) throw 'not_found';
-          const { session, finished } = snapshot;
+          const read = readAttempt(snapshot);
+          const { session } = snapshot;
           const cards = JSON.parse(sessionStorage.getItem('fake-ent-cards') ?? '[]') as ReturnType<
             typeof reviewCard
           >[];
           const library = (await base('list_documents')) as { id: string }[];
-          const hasSource = library.some((d) => d.id === cites[0].document_id);
           const review: Record<string, 'can_add' | 'in_review' | 'no_source'> = {};
-          const tasks = [];
-          const total = session.tasks.reduce((ms, t) => ms + t.elapsed_ms, 0);
-          for (const itemId of session.items) {
-            const item = keyed(session.lang, itemId);
-            for (const [taskId, key] of Object.entries(item.keys)) {
-              const task = session.tasks.find((t) => t.id === taskId)!;
-              const earned = points(task.answer, key);
-              tasks.push({
-                task_id: taskId,
-                item_id: itemId,
-                points: earned,
-                maximum: worth(key),
-                elapsed_ms: task.elapsed_ms,
-                skipped: !task.answer,
-                slow:
-                  session.tasks.length >= 5 &&
-                  task.elapsed_ms >= 60000 &&
-                  task.elapsed_ms * session.tasks.length >= 2 * total,
-              });
-              if (earned < worth(key))
-                review[taskId] = cards.some((c) => c.id === taskId)
-                  ? 'in_review'
-                  : hasSource
-                    ? 'can_add'
-                    : 'no_source';
-            }
+          for (const task of read.results.tasks) {
+            if (task.points === task.maximum) continue;
+            const item = read.attempt.items.find((e) => e.item.id === task.item_id)!.item;
+            review[task.task_id] = cards.some((c) => c.id === task.task_id)
+              ? 'in_review'
+              : library.some((d) => d.id === item.cites[0].document_id)
+                ? 'can_add'
+                : 'no_source';
           }
-          if (cmd === 'ent_add_to_review') {
-            const ids = args.taskIds as string[];
-            if (
-              !ids.length ||
-              new Set(ids).size !== ids.length ||
-              ids.some((id) => !Object.hasOwn(review, id))
-            )
-              throw 'invalid_input';
-            for (const id of ids.filter((id) => review[id] === 'can_add')) {
-              const item = keyed(session.lang, tasks.find((t) => t.task_id === id)!.item_id);
-              cards.push(reviewCard(item, id, session.lang));
-              review[id] = 'in_review';
-            }
-            sessionStorage.setItem('fake-ent-cards', JSON.stringify(cards));
-            return review;
+          if (cmd === 'ent_get_attempt') return { ...read, review };
+          if (failedAdds > 0) {
+            failedAdds -= 1;
+            throw 'io';
           }
-          return {
-            attempt: {
-              started: session.started,
-              finished,
-              limit_ms: session.limit_ms,
-              pauses: session.pauses,
-            },
-            results: {
-              score: tasks.reduce((n, t) => n + t.points, 0),
-              maximum: tasks.reduce((n, t) => n + t.maximum, 0),
-              tasks,
-              missed: [...new Set(tasks.filter((t) => t.points < t.maximum).map((t) => t.item_id))],
-            },
-            review,
-          };
+          const ids = args.taskIds as string[];
+          if (
+            !ids.length ||
+            new Set(ids).size !== ids.length ||
+            ids.some((id) => !Object.hasOwn(review, id))
+          )
+            throw 'invalid_input';
+          for (const id of ids.filter((id) => review[id] === 'can_add')) {
+            const line = read.results.tasks.find((t) => t.task_id === id)!;
+            cards.push(reviewCard(keyed(session.lang, line.item_id), id, session.lang));
+            review[id] = 'in_review';
+          }
+          sessionStorage.setItem('fake-ent-cards', JSON.stringify(cards));
+          return review;
         }
         case 'ent_estimate': {
           if (!(await base('get_default_model'))) throw 'no_model';

@@ -4,7 +4,6 @@ import {
   entDiscard,
   entErrorKey,
   entFlag,
-  entGetAttempt,
   entPause,
   entRecordTime,
   entResume,
@@ -18,6 +17,7 @@ import {
 } from '@/lib/api/ent';
 import { isBlank, listTasks, splitTime } from '@/screens/notebooks/ent/exam';
 import type { Settings } from '@/screens/notebooks/ent/setup';
+import { useEntResults } from './entResults';
 
 /** A choice the core does not have yet. */
 export interface Draft {
@@ -34,8 +34,6 @@ export interface EndOfTest {
   attempt: number;
   /** Answers that were chosen but did not reach the test. */
   unsaved: number;
-  /** Null until the attempt has been read. */
-  result: { score: number; maximum: number; timeUp: boolean } | null;
 }
 
 export interface NotebookExam {
@@ -75,10 +73,11 @@ interface EntState {
   settings: Record<string, Settings>;
   setSettings: (id: string, settings: Settings) => void;
   show: (id: string) => void;
-  /** Closes the view; the session, if any, goes on. */
+  /** Closes the view and any results in it; the session, if any, goes on. */
   hide: (id: string) => void;
   load: (id: string) => Promise<void>;
-  start: (id: string, request: EntTestRequest) => Promise<void>;
+  /** A refusal goes to `failed` when given, else to the start screen. */
+  start: (id: string, request: EntTestRequest, failed?: (key: string) => void) => Promise<void>;
   discard: (id: string) => Promise<void>;
   goTo: (id: string, taskId: string) => void;
   /** A choice: saved at once in a drill, kept for Check in practice. */
@@ -92,8 +91,7 @@ interface EntState {
   finish: (id: string, force?: boolean) => Promise<boolean>;
   /** The deadline has passed: asks the core, which submits the test. */
   expire: (id: string) => Promise<void>;
-  loadResult: (id: string) => Promise<void>;
-  /** Leaves the end screen for the notebook. */
+  /** Leaves the results of the test that just ended for the notebook. */
   leaveEnd: (id: string) => void;
   /** These tasks are on screen from now on. */
   watch: (id: string, taskIds: string[]) => void;
@@ -158,9 +156,8 @@ export const useEntStore = create<EntState>((set, get) => {
       drafts: {},
       flags: {},
       error: null,
-      end: { attempt, unsaved, result: null },
+      end: { attempt, unsaved },
     });
-    void get().loadResult(id);
   }
 
   /** Takes over what a session call left behind. Outside the desktop app there is nothing. */
@@ -175,6 +172,8 @@ export const useEntStore = create<EntState>((set, get) => {
       return;
     }
     const { session } = outcome;
+    // The keys of old results are not to be had beside a running test.
+    useEntResults.getState().close(id);
     const same = before.session?.id === session.id;
     const tasks = listTasks(session.items);
     // A paused session has no items: the place is kept for when they are back.
@@ -246,9 +245,12 @@ export const useEntStore = create<EntState>((set, get) => {
       if (exam(id).phase !== 'finished') void get().load(id);
     },
 
-    // Leaving the end screen by any way ends it, so that the tile then offers a new test.
-    hide: (id) =>
-      exam(id).phase === 'finished' ? get().leaveEnd(id) : patch(id, { visible: false }),
+    // Leaving the end of a test by any way ends it, so that the tile then offers a new test.
+    hide: (id) => {
+      if (exam(id).phase === 'finished') return get().leaveEnd(id);
+      useEntResults.getState().close(id);
+      patch(id, { visible: false });
+    },
 
     load: (id) =>
       inOrder(id, async () => {
@@ -266,14 +268,14 @@ export const useEntStore = create<EntState>((set, get) => {
         }
       }),
 
-    start: async (id, request) => {
+    start: async (id, request, failed = (key) => patch(id, { error: key })) => {
       if (exam(id).busy) return;
       patch(id, { busy: true, error: null });
       await inOrder(id, async () => {
         try {
           apply(id, await entStartTest(id, request));
         } catch (error) {
-          patch(id, { error: entErrorKey(error) });
+          failed(entErrorKey(error));
         }
       });
       patch(id, { busy: false });
@@ -376,25 +378,10 @@ export const useEntStore = create<EntState>((set, get) => {
       return onSession(id, () => entSession(id));
     },
 
-    loadResult: async (id) => {
-      const end = exam(id).end;
-      if (!end) return;
-      patch(id, { error: null });
-      try {
-        const read = await entGetAttempt(id, end.attempt);
-        if (!read || exam(id).end?.attempt !== end.attempt) return;
-        const { attempt, results } = read;
-        const ran = attempt.finished - attempt.started - attempt.pauses.total_ms;
-        const timeUp = attempt.limit_ms !== null && ran >= attempt.limit_ms;
-        const { score, maximum } = results;
-        patch(id, { end: { ...end, result: { score, maximum, timeUp } } });
-      } catch (error) {
-        // Too late to matter: the student has left, or finished another test.
-        if (exam(id).end?.attempt === end.attempt) patch(id, { error: entErrorKey(error) });
-      }
+    leaveEnd: (id) => {
+      useEntResults.getState().close(id);
+      patch(id, { phase: 'setup', visible: false, end: null, error: null });
     },
-
-    leaveEnd: (id) => patch(id, { phase: 'setup', visible: false, end: null, error: null }),
 
     watch: (id, taskIds) => {
       get().unwatch();

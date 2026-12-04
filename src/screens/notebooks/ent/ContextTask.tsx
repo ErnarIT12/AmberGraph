@@ -5,7 +5,7 @@ import { cn } from '@/lib/cn';
 import { useEntStore } from '@/store/ent';
 import { Markdown } from '../Markdown';
 import { ChoiceList } from './ChoiceList';
-import { choose, shownAnswer, type ExamTask } from './exam';
+import { choose, chosenOptions, shownAnswer, type ExamTask } from './exam';
 import { FlagButton } from './FlagButton';
 import { TaskStatus } from './TaskStatus';
 
@@ -29,7 +29,6 @@ function Question({
   const stem = useId();
   const draft = useEntStore((s) => s.exams[id]?.drafts[task.id]);
   const answer = shownAnswer(task, draft);
-  const selected = answer.kind === 'single' && answer.selected !== null ? [answer.selected] : [];
   const key = task.view.reveal?.key;
   return (
     // Working in a question makes it the current one, so F and the digits go to it.
@@ -60,13 +59,43 @@ function Question({
         labelledBy={stem}
         multiple={false}
         options={question.options}
-        selected={selected}
-        correct={key?.kind === 'single' && key.selected !== null ? [key.selected] : null}
+        selected={chosenOptions(answer)}
+        correct={key ? chosenOptions(key) : null}
         lang={lang}
         onPick={(option) => void useEntStore.getState().answer(id, task.id, choose(answer, option))}
       />
-      <TaskStatus id={id} task={task} answer={answer} draft={draft} practice={practice} />
+      <TaskStatus
+        id={id}
+        task={task}
+        answer={answer}
+        draft={draft}
+        practice={practice}
+        lang={lang}
+      />
     </li>
+  );
+}
+
+/** The text or table the questions of a context block are about. */
+export function Stimulus({
+  text,
+  lang,
+  className,
+}: {
+  text: string;
+  lang: string | undefined;
+  className?: string;
+}) {
+  return (
+    <div
+      lang={lang}
+      className={cn(
+        'min-w-0 rounded-card border-[0.5px] border-border-subtle bg-app px-4 py-3',
+        className,
+      )}
+    >
+      <Markdown text={text} sources={[]} reading />
+    </div>
   );
 }
 
@@ -93,12 +122,11 @@ export function ContextTask({
         {t('ent.exam.hintContext', { count: content.questions.length })}
       </p>
       <div className="flex flex-col gap-5 @min-[720px]:flex-row @min-[720px]:items-start">
-        <div
+        <Stimulus
+          text={content.stimulus}
           lang={lang}
-          className="min-w-0 rounded-card border-[0.5px] border-border-subtle bg-app px-4 py-3 @min-[720px]:sticky @min-[720px]:top-3 @min-[720px]:max-h-[70vh] @min-[720px]:flex-1 @min-[720px]:overflow-y-auto"
-        >
-          <Markdown text={content.stimulus} sources={[]} reading />
-        </div>
+          className="@min-[720px]:sticky @min-[720px]:top-3 @min-[720px]:max-h-[70vh] @min-[720px]:flex-1 @min-[720px]:overflow-y-auto"
+        />
         <ol className="flex min-w-0 flex-col gap-6 @min-[720px]:flex-1">
           {content.questions.map((question) => {
             const task = tasks.find((other) => other.id === question.id);
