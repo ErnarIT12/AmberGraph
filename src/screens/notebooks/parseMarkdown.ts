@@ -13,7 +13,8 @@ export type Align = 'left' | 'center' | 'right' | null;
 
 export type Block =
   | { type: 'paragraph' | 'heading' | 'quote'; children: Inline[] }
-  | { type: 'list'; ordered: boolean; items: Inline[][] }
+  /** `start` is the number an ordered list begins at, when it is not 1. */
+  | { type: 'list'; ordered: boolean; start?: number; items: Inline[][] }
   | { type: 'code'; text: string; lang: string }
   /** A display formula: TeX source only. */
   | { type: 'math'; text: string }
@@ -283,7 +284,14 @@ export function parseMarkdown(source: string): Block[] {
         } else break;
       }
       i -= 1;
-      blocks.push({ type: 'list', ordered, items: items.map(parseInline) });
+      // "3. Newton's third law" on its own must not turn into "1.".
+      const start = ordered ? parseInt(line.trim(), 10) : 1;
+      blocks.push({
+        type: 'list',
+        ordered,
+        ...(start !== 1 && { start }),
+        items: items.map(parseInline),
+      });
     } else if (quote) {
       flush();
       blocks.push({ type: 'quote', children: parseInline(quote[1] ?? '') });

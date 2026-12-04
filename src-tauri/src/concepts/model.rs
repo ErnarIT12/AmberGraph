@@ -18,6 +18,8 @@ pub struct Anchor {
 pub struct Concept {
     pub id: Uuid,
     pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
     pub aliases: Vec<String>,
     /// Markdown body of the file.
     pub definition: String,

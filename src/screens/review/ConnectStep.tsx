@@ -4,17 +4,20 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/cn';
 import type { ConnectQuestion } from '@/lib/session';
+import type { Concept } from '@/lib/api/concepts';
+import { InlineMarkdown } from '../notebooks/Markdown';
 import { StepHeading } from './StepHeading';
+import { CardHeading } from './CardHeading';
 
 /** One single-choice question from the graph. The answer shows right away and changes no rating. */
 export function ConnectStep({
   question,
-  title,
+  concept,
   titles,
   onContinue,
 }: {
   question: ConnectQuestion;
-  title: string;
+  concept: Concept;
   /** Concept titles by id. */
   titles: (id: string) => string;
   onContinue: () => void;
@@ -25,10 +28,18 @@ export function ConnectStep({
   useEffect(() => {
     if (picked) next.current?.focus();
   }, [picked]);
+  const title = concept.task === undefined ? concept.title : t('review.entTask');
+  const prompt = t(`review.connect.${question.kind}`, { title });
   const correct = picked === question.answer;
   return (
     <div className="flex flex-col gap-4">
-      <StepHeading>{t(`review.connect.${question.kind}`, { title })}</StepHeading>
+      {concept.task === undefined ? (
+        <StepHeading>
+          <InlineMarkdown text={prompt} />
+        </StepHeading>
+      ) : (
+        <CardHeading concept={concept} heading={prompt} />
+      )}
       <ul className="flex flex-col gap-2">
         {question.options.map((id) => {
           const isAnswer = picked !== null && id === question.answer;
@@ -50,7 +61,9 @@ export function ConnectStep({
                   picked === null && 'hover:bg-btn-hover active:bg-btn-active',
                 )}
               >
-                <span className="min-w-0 flex-1 wrap-break-word">{titles(id)}</span>
+                <span className="min-w-0 flex-1 wrap-break-word">
+                  <InlineMarkdown text={titles(id)} />
+                </span>
                 {(isAnswer || isWrong) && (
                   <span
                     className={cn(
@@ -69,9 +82,11 @@ export function ConnectStep({
       </ul>
       {picked && (
         <p className="text-callout text-fg-muted">
-          {correct
-            ? t('review.connect.correct')
-            : t('review.connect.wrong', { title: titles(question.answer) })}
+          {correct ? (
+            t('review.connect.correct')
+          ) : (
+            <InlineMarkdown text={t('review.connect.wrong', { title: titles(question.answer) })} />
+          )}
         </p>
       )}
       {picked && (

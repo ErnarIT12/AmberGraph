@@ -105,7 +105,8 @@ pub fn run() {
             ent::session_commands::ent_submit,
             ent::session_commands::ent_discard,
             ent::session_commands::ent_list_attempts,
-            ent::session_commands::ent_get_attempt
+            ent::session_commands::ent_get_attempt,
+            ent::session_commands::ent_add_to_review
         ])
         .run(tauri::generate_context!())
         .expect("error while running Amber");

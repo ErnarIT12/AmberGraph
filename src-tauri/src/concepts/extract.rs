@@ -204,6 +204,7 @@ fn annotate(candidate: &mut Candidate, key: &str, existing: &[Concept], note: Uu
     let same = |title: &String| title_key(title) == key;
     let Some(concept) = existing
         .iter()
+        .filter(|c| c.task.is_none())
         .find(|c| same(&c.title) || c.aliases.iter().any(same))
     else {
         return;
@@ -252,7 +253,12 @@ pub(super) fn known_titles(run: &[Candidate], existing: &[Concept]) -> Vec<Strin
     run.iter()
         .rev()
         .map(|c| &c.title)
-        .chain(existing.iter().map(|c| &c.title))
+        .chain(
+            existing
+                .iter()
+                .filter(|c| c.task.is_none())
+                .map(|c| &c.title),
+        )
         .filter(|title| {
             let key = title_key(title);
             !key.is_empty() && seen.insert(key)

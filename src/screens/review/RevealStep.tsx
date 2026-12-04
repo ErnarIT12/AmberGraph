@@ -4,12 +4,17 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Kbd } from '@/components/ui/Kbd';
 import type { Anchor, Concept } from '@/lib/api/concepts';
+import { cn } from '@/lib/cn';
 import { canSay, type StepState } from '@/lib/session';
 import { modKeyLabel } from '@/lib/platform';
 import { MAX_ANSWER } from '@/store/session';
 import { Feedback } from './Feedback';
 import { FIELD } from './RecallStep';
-import { StepHeading } from './StepHeading';
+import { Markdown } from '../notebooks/Markdown';
+import { CardHeading } from './CardHeading';
+
+/** Passages and definitions keep their line breaks and indentation as written. */
+const AS_WRITTEN = 'min-w-0 break-words [&_li]:whitespace-pre-wrap [&_p]:whitespace-pre-wrap';
 
 interface RevealStepProps {
   concept: Concept;
@@ -42,19 +47,17 @@ export function RevealStep({
   const anchors = concept.sources.slice(0, 2);
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <StepHeading>{t('review.reveal.title')}</StepHeading>
-        <p className="mt-1 text-body text-fg-muted">{concept.title}</p>
-      </div>
+      <CardHeading concept={concept} heading={t('review.reveal.title')} />
       {step.check && !step.idk && <Feedback check={step.check} />}
-      <div className={shown ? 'grid gap-4 md:grid-cols-2' : 'grid gap-4'}>
+      {/* Columns that may shrink: a wide table or formula scrolls on its own. */}
+      <div className={cn('grid grid-cols-1 gap-4', shown && 'md:grid-cols-2')}>
         {shown && (
-          <Card className="p-4">
+          <Card className="min-w-0 p-4">
             <h3 className="text-headline text-fg">{t('review.feedback.yourAnswer')}</h3>
             <p className="mt-2 whitespace-pre-wrap wrap-break-word text-body text-fg">{shown}</p>
           </Card>
         )}
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           {anchors.map((anchor) => {
             const name = sourceName(anchor);
             return (
@@ -69,18 +72,20 @@ export function RevealStep({
                     {t('review.reveal.open')}
                   </Button>
                 </div>
-                <blockquote className="mt-2 max-w-[68ch] whitespace-pre-wrap font-serif text-reading text-fg">
-                  {anchor.quote}
+                <blockquote className={cn('mt-2 [&>div]:text-reading', AS_WRITTEN)}>
+                  <Markdown reading text={anchor.quote} />
                 </blockquote>
               </Card>
             );
           })}
           {concept.definition.trim() && (
             <section>
-              <h3 className="text-headline text-fg">{t('review.reveal.definition')}</h3>
-              <p className="mt-1 whitespace-pre-wrap wrap-break-word text-body text-fg">
-                {concept.definition.trim()}
-              </p>
+              <h3 className="text-headline text-fg">
+                {t(concept.task === undefined ? 'review.reveal.definition' : 'review.answerKey')}
+              </h3>
+              <div className={cn('mt-1 [&>div]:text-body', AS_WRITTEN)}>
+                <Markdown text={concept.definition} />
+              </div>
             </section>
           )}
         </div>
@@ -93,7 +98,9 @@ export function RevealStep({
             maxLength={MAX_ANSWER}
             value={answer}
             disabled={checking}
-            aria-label={t('review.recall.label')}
+            aria-label={t(
+              concept.task === undefined ? 'review.recall.label' : 'review.recall.taskLabel',
+            )}
             onChange={(event) => onAnswer(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {

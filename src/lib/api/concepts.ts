@@ -15,6 +15,7 @@ export interface Anchor {
 export interface Concept {
   id: string;
   title: string;
+  task?: string;
   aliases: string[];
   definition: string;
   requires: string[];

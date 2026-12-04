@@ -628,10 +628,11 @@ fn history_lists_the_newest_attempt_first() {
     let stamps: Vec<u64> = found.iter().map(|s| s.attempt).collect();
     assert_eq!(stamps, [20_000, 100]);
     assert_eq!((found[0].score, found[0].maximum), (0, 10));
-    let one = detail(&dir, 100).unwrap();
+    let (_vault, lib, _) = indexed_vault(&[]);
+    let one = detail(&lib, &dir, 100).unwrap();
     assert_eq!((one.attempt.started, one.results.maximum), (100, 10));
     assert_eq!(
-        detail(&dir, 8).unwrap_err(),
+        detail(&lib, &dir, 8).unwrap_err(),
         Error::Tutor(TutorError::NotFound)
     );
 }

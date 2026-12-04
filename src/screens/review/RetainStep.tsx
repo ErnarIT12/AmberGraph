@@ -5,11 +5,12 @@ import { Kbd } from '@/components/ui/Kbd';
 import { RATINGS, type Intervals, type Rating } from '@/lib/api/session';
 import { formatInterval, type RatingReason } from '@/lib/session';
 import { useNow } from '../graph/useNow';
-import { StepHeading } from './StepHeading';
+import type { Concept } from '@/lib/api/concepts';
+import { CardHeading } from './CardHeading';
 
 /** Four ratings with when each brings the concept back. Keys 1 to 4 rate; the suggestion is prominent. */
 export function RetainStep({
-  title,
+  concept,
   suggested,
   reason,
   intervals,
@@ -17,7 +18,7 @@ export function RetainStep({
   failedRating,
   onRate,
 }: {
-  title: string;
+  concept: Concept;
   suggested: Rating | null;
   reason: RatingReason;
   intervals: Intervals | null;
@@ -45,10 +46,7 @@ export function RetainStep({
   useEffect(() => start.current?.focus({ preventScroll: true }), []);
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <StepHeading focus={false}>{t('review.retain.title')}</StepHeading>
-        <p className="mt-1 text-body text-fg-muted">{title}</p>
-      </div>
+      <CardHeading concept={concept} focus={false} heading={t('review.retain.title')} />
       <div>
         {suggested && (
           <p className="text-callout text-fg">

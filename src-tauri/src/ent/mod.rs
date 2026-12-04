@@ -13,10 +13,12 @@ pub mod model;
 pub mod plan;
 pub mod prepare;
 pub mod results;
+mod review;
 pub mod scoring;
 pub mod session;
 pub mod session_commands;
 pub mod store;
+mod task_title;
 pub mod topics;
 mod verify;
 pub mod view;
@@ -30,11 +32,15 @@ mod tests_bank;
 #[cfg(test)]
 mod tests_checks;
 #[cfg(test)]
+mod tests_citations;
+#[cfg(test)]
 mod tests_control;
 #[cfg(test)]
 mod tests_job;
 #[cfg(test)]
 mod tests_plan;
+#[cfg(test)]
+mod tests_review;
 #[cfg(test)]
 mod tests_session;
 #[cfg(test)]

@@ -4,6 +4,7 @@ use super::{
     attempt::Attempt,
     bank,
     results::{results, summary, Results, Summary},
+    review::{review, States},
     scoring::Answer,
     session::{act, Action, Session, State},
     store,
@@ -136,12 +137,15 @@ pub(super) fn history(notebook: &Path) -> Result<Vec<Summary>> {
 pub struct AttemptDetail {
     pub attempt: Attempt,
     pub results: Results,
+    pub review: States,
 }
 
-pub(super) fn detail(notebook: &Path, stamp: u64) -> Result<AttemptDetail> {
+pub(super) fn detail(lib: &Library, notebook: &Path, stamp: u64) -> Result<AttemptDetail> {
     let attempt = store::load_attempt(notebook, stamp)?;
+    let results = results(&attempt)?;
     Ok(AttemptDetail {
-        results: results(&attempt)?,
+        review: review(lib, &attempt, &results, None)?,
+        results,
         attempt,
     })
 }
@@ -260,5 +264,24 @@ pub async fn ent_get_attempt(
     notebook_id: Uuid,
     attempt: u64,
 ) -> Result<AttemptDetail> {
-    with_dir(app, notebook_id, move |dir| detail(dir, attempt)).await
+    blocking(app, move |lib| {
+        Ok(dir(lib, notebook_id).and_then(|d| detail(lib, &d, attempt)))
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn ent_add_to_review(
+    app: tauri::AppHandle,
+    notebook_id: Uuid,
+    attempt: u64,
+    task_ids: Vec<Uuid>,
+) -> Result<States> {
+    blocking(app, move |lib| {
+        Ok((|| {
+            let attempt = store::load_attempt(&dir(lib, notebook_id)?, attempt)?;
+            review(lib, &attempt, &results(&attempt)?, Some(&task_ids))
+        })())
+    })
+    .await?
 }

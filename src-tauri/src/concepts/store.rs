@@ -91,6 +91,12 @@ fn parse(path: &Path, text: &str) -> Option<Entry> {
         concept: Concept {
             id,
             title,
+            // Only text makes a card: `task: false` in a user's own note is their key.
+            task: map
+                .get("task")
+                .and_then(Value::as_str)
+                .filter(|task| !task.trim().is_empty())
+                .map(str::to_owned),
             aliases: strings(map.get("aliases")),
             definition: body.replace("\r\n", "\n").trim().to_owned(),
             requires: vec![],
@@ -136,13 +142,15 @@ impl<T: Copy> Lookup<T> {
             stems: HashMap::new(),
             keys: HashMap::new(),
         };
-        for (i, e) in entries.iter().enumerate() {
+        let concepts = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.concept.task.is_none());
+        for (i, e) in concepts.clone() {
             lookup.stem(&e.stem, slot(i));
-        }
-        for (i, e) in entries.iter().enumerate() {
             lookup.key(&e.concept.title, slot(i));
         }
-        for (i, e) in entries.iter().enumerate() {
+        for (i, e) in concepts.clone() {
             for alias in &e.concept.aliases {
                 lookup.key(alias, slot(i));
             }
@@ -164,10 +172,6 @@ impl<T: Copy> Lookup<T> {
             .get(&name.trim().to_lowercase())
             .or_else(|| self.keys.get(&key_of(name)))
             .copied()
-    }
-
-    fn link(&self, link: &str) -> Option<T> {
-        self.name(link_target(link))
     }
 }
 
@@ -215,11 +219,25 @@ fn read_entries(vault: &Path) -> Result<Vec<Entry>> {
         }
     }
     let lookup = Lookup::new(&entries, |i| entries[i].concept.id);
+    // Collected backwards, so that of two stems differing only in case the first file wins.
+    let files: HashMap<_, _> = entries
+        .iter()
+        .rev()
+        .map(|e| (e.stem.to_lowercase(), e.concept.id))
+        .collect();
     let requires: Vec<Vec<Uuid>> = entries
         .iter()
         .map(|e| {
             let mut ids: Vec<Uuid> = Vec::new();
-            for id in e.links.iter().filter_map(|l| lookup.link(l)) {
+            for id in e.links.iter().filter_map(|link| {
+                let target = link_target(link);
+                if link.trim().starts_with("[[") {
+                    if let Some(id) = files.get(&target.to_lowercase()) {
+                        return Some(*id);
+                    }
+                }
+                lookup.name(target)
+            }) {
                 if id != e.concept.id && !ids.contains(&id) {
                     ids.push(id);
                 }
@@ -341,7 +359,11 @@ fn group(entries: &[Entry], note: Uuid, note_path: &str, items: &[AcceptedConcep
         let key = key_of(title);
         let old = item
             .existing
-            .and_then(|id| entries.iter().position(|e| e.concept.id == id))
+            .and_then(|id| {
+                entries
+                    .iter()
+                    .position(|e| e.concept.id == id && e.concept.task.is_none())
+            })
             .or_else(|| existing.name(title));
         let at = groups.iter().position(|g| match old {
             Some(_) => g.old == old,
@@ -381,6 +403,61 @@ fn group(entries: &[Entry], note: Uuid, note_path: &str, items: &[AcceptedConcep
     groups
 }
 
+fn destination(vault: &Path) -> Result<(PathBuf, HashSet<String>)> {
+    let dir = ensure_checked_dir(&vault.canonicalize()?.join(DIR))?;
+    let mut taken = HashSet::new();
+    for entry in fs::read_dir(&dir)? {
+        taken.insert(entry?.file_name().to_string_lossy().to_lowercase());
+    }
+    Ok((dir, taken))
+}
+
+/// A task selected for review, with its immutable exam id.
+pub(crate) struct TaskCard {
+    pub id: Uuid,
+    pub title: String,
+    pub task: String,
+    pub definition: String,
+    pub sources: Vec<Anchor>,
+}
+
+/// Writes one file per card, each whole or not at all. The caller holds the library lock and
+/// has checked which ids are absent.
+pub(crate) fn save_tasks(vault: &Path, cards: &[TaskCard]) -> Result<()> {
+    save_tasks_with(vault, cards, write_atomic)
+}
+
+pub(crate) fn save_tasks_with(
+    vault: &Path,
+    cards: &[TaskCard],
+    mut write: impl FnMut(&Path, &str) -> std::result::Result<(), crate::library::Error>,
+) -> Result<()> {
+    if cards.is_empty() {
+        return Ok(());
+    }
+    let (dir, mut taken) = destination(vault)?;
+    for card in cards {
+        let stem = unique_stem(
+            &file_name(&card.title, &card.id.to_string()),
+            ".md",
+            &mut taken,
+        );
+        let mut header = Mapping::new();
+        header.insert(key("task"), Value::String(card.task.clone()));
+        let doc = Doc {
+            id: card.id,
+            title: &card.title,
+            definition: &card.definition,
+            sources: &card.sources,
+            aliases: &[],
+            links: &[],
+            stray_sources: &[],
+        };
+        write(&dir.join(format!("{stem}.md")), &render(header, &doc)?)?;
+    }
+    Ok(())
+}
+
 /// Creates or merges the accepted concepts of one note and returns them as stored.
 pub fn save(
     vault: &Path,
@@ -401,11 +478,7 @@ pub fn save(
     let entries = read_entries(vault)?;
     let mut groups = group(&entries, note, note_path, items);
 
-    let dir = ensure_checked_dir(&vault.canonicalize()?.join(DIR))?;
-    let mut taken = HashSet::new();
-    for entry in fs::read_dir(&dir)? {
-        taken.insert(entry?.file_name().to_string_lossy().to_lowercase());
-    }
+    let (dir, mut taken) = destination(vault)?;
     for g in groups.iter_mut().filter(|g| g.old.is_none()) {
         g.stem = unique_stem(&file_name(&g.title, "Concept"), ".md", &mut taken);
     }
@@ -508,12 +581,13 @@ pub fn delete(vault: &Path, id: Uuid) -> Result<()> {
 
 // ---------------------------------------------------------------- marks
 
-/// The passages of `note` that concepts cite, located in the current `text`.
+/// The passages of `note` that concepts cite, located in the current `text`. Task cards do not
+/// mark theirs: a cited passage of a textbook is often half a page.
 pub fn marks(vault: &Path, note: Uuid, text: &str) -> Result<Vec<ConceptMark>> {
     let book = BookText::from_note(text);
     let units: Vec<u16> = book.text().encode_utf16().collect();
     let mut marks = Vec::new();
-    for concept in load_all(vault)? {
+    for concept in load_all(vault)?.into_iter().filter(|c| c.task.is_none()) {
         for anchor in concept.sources.iter().filter(|a| a.note == note) {
             if anchor.quote.is_empty() {
                 continue;

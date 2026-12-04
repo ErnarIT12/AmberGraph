@@ -114,7 +114,9 @@ Reference data:
 ## Results and review
 - Score and maximum, pass or fail against the subject's own threshold (a shorter test says that the threshold is for the full one), the pauses, points per task type and per topic, time per task.
 - Each task can be reviewed with the student's answer, the key, the explanation and the cited passage (opens in the reader).
-- "Practise my mistakes" starts a topic practice on the missed items; the missed items are listed with all of them selected, and one "Add selected to review" button keeps them as flashcards (through `concepts::store::save`, as Studio flashcards do), so they enter FSRS. Nothing is added without that click.
+- Each task below its maximum counts as missed, including partial credit and each skipped context question. A blank selection is skipped. A task is slow when it took at least one minute and at least twice the average recorded time per task across an attempt of five or more tasks.
+- `ent_get_attempt` returns `{attempt, results, review}`. The `review` map contains the current state by missed task id. `results.missed` still lists item ids for “Practise my mistakes”, which starts a topic practice on those items. Verified mistakes in state `can_add` start selected on the results screen. Unverified mistakes need an explicit selection. `in_review` and `no_source` have no checkbox.
+- `ent_add_to_review(notebookId, attempt, taskIds)` validates the entire nonempty selection and returns the refreshed map. It writes one atomic Markdown file per selected, eligible task under `Concepts/`, preserving any existing card with that id. Every usable citation becomes an anchor. A passage over 300 characters is saved cut, ending in `…`, while its offsets cover all of it: in an unchanged source whose text at those offsets still starts with the saved words, the anchor keeps that range. Otherwise the saved words (if need be without the `…`, or with the line endings the file has now) must stand in exactly one place of the note's body, its frontmatter and page markers left out, and the anchor covers the words found. Its quote stays as saved. With no usable citation the task stays `no_source`. Opening an attempt still works when `Concepts/` cannot be read (no card counts as existing); adding then fails.
 - Attempts are Markdown files in `<notebook>/ent/attempts/` (frontmatter: subject, mode, score, maximum, started, finished; an `amber-json` block with a snapshot of the items, the answers, results and times), so later changes to the bank never rewrite history. The notebook's `updated_at` and delete cover `ent/`. Phase 5 builds weak topics on these attempts.
 
 ## Out of scope
@@ -125,7 +127,7 @@ Official question banks or shipped ENT content (licensing), picture-based items 
 2. Subject: the optional `ent_subject` field of a notebook; when it is unset, starting a drill asks for it and saves it.
 3. Timing: 2 minutes per task scaled to the actual number of tasks, with a switch to an untimed drill; topic practice is untimed by default.
 4. Pause: allowed in a timed drill; the task is hidden while paused and the attempt is marked as paused in the history.
-5. Missed items reach FSRS only when the student confirms: preselected on the results screen, one click to add them.
+5. Missed items reach FSRS only when the student confirms: only verified, eligible mistakes start selected on the results screen. The student can select unverified mistakes before adding.
 6. Topics: the official НЦТ 2026 list per subject.
 7. Partial coverage: a shorter drill strictly from the notebook's sources, with the uncovered official topics listed.
 8. Programme thresholds (70, 75), the 40 extra minutes and creative programmes wait for the full mock ENT; a drill shows only the subject's threshold.
@@ -136,7 +138,7 @@ Official question banks or shipped ENT content (licensing), picture-based items 
 - P4.1 Item model, shapes, point-18 scoring, blueprints, storage in the `ent` module, Rust and TS types: done (#59). Official topic lists: done (#63).
 - P4.2 Generation, deterministic checks, blind verification and item bank as a background job with batch progress: #64, on top of #36, #37, #38 and #56.
 - P4.3 Exam engine without UI: #67. Exam runner and topic practice UI (screenshots in light/dark, EN/RU/KZ; design confirmed by Ernar): #68.
-- P4.4 Results, review, attempt history, missed items to flashcards: #69.
+- P4.4 Mistakes as review cards, review eligibility API and formulas in review: implemented (#74). Results screen and attempt history: #69.
 - P4.5 Full mock ENT across notebooks.
 
 Textbooks as sources: text cleanup and size limits (#57 stage 1) and page numbers in citations (#57 stage 2; an item's sources carry `page` and `page_end`, see [library-core.md](library-core.md#page-numbers)) are done; layout-aware PDF, OCR for scans and formulas follow in #57, and one-click import of official textbooks in #58.

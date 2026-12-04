@@ -125,6 +125,7 @@ fn progress_of(vault: &Path, reviews: &Path, sources: &[Uuid], passages: &[Sourc
     };
     let concepts: Vec<Concept> = all
         .into_iter()
+        .filter(|c| c.task.is_none())
         .filter(|c| c.sources.iter().any(|a| sources.contains(&a.note)))
         .collect();
     // The memory call refuses more than 5,000 ids; the block lists 40 anyway.
