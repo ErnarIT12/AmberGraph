@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntAnswer, EntMode, EntSessionView } from '@/lib/api/ent';
 import { resetTauri } from '@/test/tauri';
 import { NO_EXAM, useEntStore } from './ent';
+import { useEntResults } from './entResults';
 
 const initial = useEntStore.getState();
 const four: [string, string, string, string] = ['a', 'b', 'c', 'd'];
@@ -63,12 +64,6 @@ function backend(mode: EntMode = 'subject_drill') {
     if (cmd === 'ent_submit') {
       finished = true;
       return outcome();
-    }
-    if (cmd === 'ent_get_attempt') {
-      return {
-        attempt: { limit_ms: 240_000, started: 0, finished: 250_000, pauses: { total_ms: 0 } },
-        results: { score: 1, maximum: 2 },
-      };
     }
     return null;
   });
@@ -214,21 +209,23 @@ describe('exam store', () => {
     expect(exam()).toMatchObject({ phase: 'setup', visible: false, end: null });
   });
 
-  it('drops a result that fails to load after the end screen is gone', async () => {
+  it('drops the open results when their view is left, and when a session is open', async () => {
     const core = backend();
-    let fail = (): void => undefined;
-    core.hooks.ent_get_attempt = () =>
-      new Promise((_, reject) => {
-        fail = () => reject('io');
-      });
+    const results = () => useEntResults.getState().views.nb;
     await store().load('nb');
     store().show('nb');
     await store().finish('nb');
-    const late = store().loadResult('nb');
-    store().leaveEnd('nb');
-    fail();
-    await late;
-    expect(exam()).toMatchObject({ phase: 'setup', end: null, error: null });
+    useEntResults.getState().open('nb', 1);
+    store().hide('nb');
+    expect(results()).toBeUndefined();
+    // An old attempt, opened from the start screen.
+    useEntResults.getState().open('nb', 1);
+    store().hide('nb');
+    expect(results()).toBeUndefined();
+    useEntResults.getState().open('nb', 1);
+    core.hooks.ent_session = () => ({ state: 'open', session: view('subject_drill') });
+    await store().load('nb');
+    expect(results()).toBeUndefined();
   });
 
   it.each(['none', 'damaged'])('keeps nothing of a session once it reads as %s', async (state) => {
@@ -276,9 +273,7 @@ describe('exam store', () => {
     expect(core.sent('ent_submit')).toEqual([]);
     expect(core.sent('ent_answer')).toHaveLength(2);
     expect(await store().finish('nb', true)).toBe(true);
-    await vi.waitFor(() => expect(exam().end?.result).not.toBeNull());
     expect(exam()).toMatchObject({ phase: 'finished', end: { attempt: 1, unsaved: 1 } });
-    expect(exam().end?.result).toEqual({ score: 1, maximum: 2, timeUp: true });
   });
 
   it('goes to the end screen when any call finds the test over, and drops later calls', async () => {

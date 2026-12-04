@@ -15,7 +15,7 @@ async function press(page: Page, target: Locator) {
   await page.keyboard.press('Enter');
 }
 
-/** The results screen is #69's: the missed task goes into review through its command. */
+/** A missed task goes into review through its command; the screen has its own spec. */
 async function addMissedTask(page: Page) {
   return page.evaluate(async () => {
     const { invoke } = (
