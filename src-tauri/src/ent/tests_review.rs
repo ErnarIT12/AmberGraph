@@ -2,7 +2,7 @@ use super::{
     attempt::{Attempt, Mode},
     bank::source_hash,
     blueprint::Subject,
-    model::{Content, Item},
+    model::{Content, Item, MAX_STEM},
     results::results,
     review::{review, ReviewState::*, States},
     scoring::Answer,
@@ -244,7 +244,7 @@ fn every_option_and_row_stays_one_paragraph_whatever_its_line_breaks() {
     let Content::Single { options, .. } = &mut single else {
         unreachable!()
     };
-    options[0] = "first\n- second\n\n\nthird".into();
+    options[0] = "first\n- second\r\r\nthird".into();
     options[1] = "$$\n\\frac{1}{2}\n$$".into();
     let mut matching = matching([1, 2]);
     let Content::Matching { left, right, .. } = &mut matching else {
@@ -297,6 +297,18 @@ fn a_changed_source_with_the_quote_twice_gives_no_card() {
     fs::write(vault.join("n.md"), "A passage. And again: A passage.").unwrap();
     assert_eq!(states(&lib, &a, Some(&[id])).unwrap()[&id], NoSource);
     assert!(store::load_all(&vault).unwrap().is_empty());
+}
+
+#[test]
+fn an_unreadable_concepts_folder_leaves_the_attempt_open() {
+    let (_temp, lib, docs) = indexed_vault(&[("n.md", "A passage.")]);
+    let mut a = attempt(vec![item(single(4, 0))]);
+    a.items[0].item.cites[0].passage.document_id = docs[0].1;
+    let id = a.items[0].item.id;
+    // A file where the folder belongs.
+    fs::write(lib.vault_root().unwrap().join("Concepts"), "not a folder").unwrap();
+    assert_eq!(states(&lib, &a, None).unwrap()[&id], CanAdd);
+    assert!(states(&lib, &a, Some(&[id])).is_err());
 }
 
 #[test]
@@ -366,6 +378,46 @@ fn titles_write_formulas_out() {
     ] {
         assert_eq!(title(stem, "Тақырып"), expected, "{stem}");
     }
+}
+
+#[test]
+fn titles_part_the_rows_of_a_system_and_keep_a_root_index() {
+    for (stem, expected) in [
+        (
+            r"$\begin{cases} x+y=5 \\ x-y=1 \end{cases}$",
+            "x+y=5; x-y=1",
+        ),
+        (r"$\begin{cases} x=1 \\ y=2 \\ \end{cases}$", "x=1; y=2"),
+        (
+            r"$\begin{cases} x=1 \end{cases} \\ y=2$ и $$z \\$$",
+            "x=1 y=2 и z",
+        ),
+        (r"$$\\ a=1 \\$$", "a=1"),
+        (r"$\sqrt[n]{x} + \sqrt[k]{a}$", "ⁿ√x + ^k√a"),
+        (r"$\sqrt[\alpha]{b}$", "^α√b"),
+    ] {
+        assert_eq!(title(stem, "Тақырып"), expected, "{stem}");
+    }
+}
+
+#[test]
+fn titles_of_the_deepest_nesting_fit_a_small_stack() {
+    std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(|| {
+            for open in ["^{", r"\frac{", r"\sqrt{", r"\sqrt["] {
+                // As many as a stem allows, closed too where that nests the root indices.
+                let count = (MAX_STEM - 3) / open.len();
+                for end in ["$", "]$"] {
+                    let stem = format!("${}{end}", open.repeat(count));
+                    assert!(stem.chars().count() <= MAX_STEM);
+                    title(&stem, "Тақырып");
+                }
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 #[test]

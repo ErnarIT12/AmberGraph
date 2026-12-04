@@ -12,6 +12,7 @@ use crate::{
         Anchor,
     },
     library::{BookText, Library},
+    mdfile::split_frontmatter,
     tutor::{Result, TutorError},
 };
 use serde::Serialize;
@@ -28,7 +29,19 @@ pub enum ReviewState {
 
 pub type States = BTreeMap<Uuid, ReviewState>;
 
-/// An unchanged passage may occur several times. Once it moves, its text must identify one place.
+/// `text` with the line endings of `body`: a source saved again may have changed them.
+fn with_endings_of(body: &str, text: &str) -> String {
+    let lf = text.replace("\r\n", "\n");
+    if body.contains("\r\n") {
+        lf.replace('\n', "\r\n")
+    } else {
+        lf
+    }
+}
+
+/// Where the cited passage is in `note`, in UTF-16 units. A long passage is saved cut, ending
+/// in `…`, while its offsets cover all of it. In an unchanged source the saved place holds, and
+/// the passage may occur several times; otherwise the saved words must identify one place.
 fn locate(
     note: &str,
     book: &BookText,
@@ -37,21 +50,35 @@ fn locate(
     cite: &Citation,
 ) -> Option<(u32, u32)> {
     let s = &cite.passage;
+    let cut = s.quote.strip_suffix('…');
     if hash.eq_ignore_ascii_case(&cite.source_sha256)
         && book
             .clean_units(s.start_utf16..s.end_utf16)
             .and_then(|range| units.get(range))
-            .is_some_and(|slice| slice.iter().copied().eq(s.quote.encode_utf16()))
+            .is_some_and(|slice| {
+                slice.iter().copied().eq(s.quote.encode_utf16())
+                    || cut.is_some_and(|head| {
+                        slice.starts_with(&head.encode_utf16().collect::<Vec<_>>())
+                    })
+            })
     {
         return Some((s.start_utf16, s.end_utf16));
     }
+    // A title may repeat the passage, so only the body counts. The frontmatter holds no page
+    // marker, so the body ends the text without markers as it ends the note.
     let clean = book.text();
-    let start = clean.find(&s.quote)?;
+    let body = split_frontmatter(clean).map_or(clean, |(_, body)| body);
+    let (found, at) = [Some(s.quote.as_str()), cut]
+        .into_iter()
+        .flatten()
+        .flat_map(|quote| [quote.to_owned(), with_endings_of(body, quote)])
+        .find_map(|quote| body.find(&quote).map(|at| (quote, at)))?;
     // Advancing by a character also catches overlapping occurrences.
-    if clean[start + s.quote.chars().next()?.len_utf8()..].contains(&s.quote) {
+    if body[at + found.chars().next()?.len_utf8()..].contains(&found) {
         return None;
     }
-    let raw = book.raw_bytes(start..start + s.quote.len());
+    let start = clean.len() - body.len() + at;
+    let raw = book.raw_bytes(start..start + found.len());
     let start = note[..raw.start].encode_utf16().count() as u32;
     Some((start, start + note[raw].encode_utf16().count() as u32))
 }
@@ -102,8 +129,9 @@ fn anchors(lib: &Library, items: &[&Item]) -> Result<HashMap<Uuid, Vec<Anchor>>>
 /// One option or row as a paragraph of its own. A line break inside it would read as the next
 /// one, or break it apart, so its lines are joined.
 fn entry(mark: impl std::fmt::Display, text: &str) -> String {
+    // A lone `\r` breaks a line too in the app's Markdown.
     let lines: Vec<_> = text
-        .lines()
+        .split(['\n', '\r'])
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .collect();
@@ -220,7 +248,12 @@ pub(super) fn review(
         return Ok(States::new());
     }
     let vault = lib.vault_root()?;
-    let existing: HashSet<_> = store::load_all(&vault)?.into_iter().map(|c| c.id).collect();
+    let concepts = match store::load_all(&vault) {
+        // Only reading: a `Concepts/` that cannot be read must not keep the attempt closed.
+        Err(_) if selection.is_none() => Vec::new(),
+        loaded => loaded?,
+    };
+    let existing: HashSet<_> = concepts.into_iter().map(|c| c.id).collect();
     let needed: Vec<_> = attempt
         .items
         .iter()

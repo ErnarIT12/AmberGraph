@@ -91,10 +91,12 @@ fn parse(path: &Path, text: &str) -> Option<Entry> {
         concept: Concept {
             id,
             title,
+            // Only text makes a card: `task: false` in a user's own note is their key.
             task: map
                 .get("task")
-                .and_then(string)
-                .filter(|task| !task.trim().is_empty()),
+                .and_then(Value::as_str)
+                .filter(|task| !task.trim().is_empty())
+                .map(str::to_owned),
             aliases: strings(map.get("aliases")),
             definition: body.replace("\r\n", "\n").trim().to_owned(),
             requires: vec![],
@@ -217,8 +219,10 @@ fn read_entries(vault: &Path) -> Result<Vec<Entry>> {
         }
     }
     let lookup = Lookup::new(&entries, |i| entries[i].concept.id);
+    // Collected backwards, so that of two stems differing only in case the first file wins.
     let files: HashMap<_, _> = entries
         .iter()
+        .rev()
         .map(|e| (e.stem.to_lowercase(), e.concept.id))
         .collect();
     let requires: Vec<Vec<Uuid>> = entries

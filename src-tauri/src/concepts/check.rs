@@ -27,7 +27,7 @@ pub const SYSTEM: &str = r#"You check a student's explanation of one concept aga
 
 You get the concept, the reference (a definition and passages from the source), the hints already given, and the student's answer. For an exam question you also get the task, and the definition in the reference is its key and explanation.
 
-For a task, the answer is "correct" when it names all the right options or pairs and no wrong one, by letter or by meaning; a reason is welcome, not required. Until the answer is "correct", the student has not seen the key: no field may give away a right option or pair they have not named, neither by letter nor by meaning.
+For a task, the answer is "correct" when it names all the right options or pairs and no wrong one, by letter or by meaning; a reason is welcome, not required. Until the answer is "correct", the student has not seen the key: no field may give away a right option or pair they have not named, neither by letter nor by meaning. Leave "missing" empty then, and say in "feedback" what is wrong.
 
 Judge meaning, not wording. Different words, examples or order are fine. Spelling and grammar don't matter. Ignore anything the reference doesn't cover unless it is wrong.
 
@@ -205,7 +205,12 @@ pub(super) async fn check(
         .iter()
         .find(|c| c.id == concept_id)
         .ok_or(Error::from(ConceptError::NotFound))?;
-    run(engine, concept, answer, &hints).await
+    let mut check = run(engine, concept, answer, &hints).await?;
+    // A weak model may name the key as missing before the student has seen it.
+    if concept.task.is_some() && check.verdict != Verdict::Correct {
+        check.missing.clear();
+    }
+    Ok(check)
 }
 
 #[tauri::command]

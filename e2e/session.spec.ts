@@ -54,7 +54,7 @@ test("the Review tile counts the notebook's due concepts; the start screen says 
   await openReview(page);
   await expect(page.getByText('2 to review · 1 new')).toBeVisible();
   await expect(
-    page.getByText('Answers are checked by Anthropic · claude-sonnet-5-5'),
+    page.getByText('Cards and your answers go to Anthropic · claude-sonnet-5-5 for checking'),
   ).toBeVisible();
   // Nothing of the old top-level destinations is left.
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0);

@@ -324,7 +324,7 @@
       "due": "{{n}} to review",
       "fresh": "{{n}} new",
       "start": "Start session",
-      "cloud": "Answers are checked by {{provider}} · {{model}}",
+      "cloud": "Cards and your answers go to {{provider}} · {{model}} for checking",
       "local": "The model runs on this device",
       "none": "Self-check: no AI model set",
       "next": "Next review {{date}}"

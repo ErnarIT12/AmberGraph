@@ -661,6 +661,62 @@ fn a_blank_task_is_no_task() {
 }
 
 #[test]
+fn only_a_text_task_makes_a_card_and_a_foreign_task_key_survives() {
+    let tmp = TempDir::new().unwrap();
+    for (n, task) in [(1, "false"), (2, "3")] {
+        write_concept(
+            tmp.path(),
+            &format!("{n}.md"),
+            &format!(
+                "---\nid: {}\ntitle: Title {n}\ntask: {task}\n---\n",
+                id_text(n)
+            ),
+        );
+    }
+    assert!(load_all(tmp.path())
+        .unwrap()
+        .iter()
+        .all(|c| c.task.is_none()));
+    for (n, task) in [(1, "false"), (2, "3")] {
+        let accepted = item(&format!("Title {n}"), "quote", 0, 5);
+        let merged = save_one(tmp.path(), Uuid::new_v4(), accepted);
+        assert_eq!(merged.id, Uuid::from_u128(n));
+        let rewritten = concept_file(tmp.path(), &format!("{n}.md"));
+        assert!(
+            rewritten.contains(&format!("task: {task}\n")),
+            "{rewritten}"
+        );
+    }
+}
+
+#[test]
+fn a_link_to_stems_that_differ_only_in_case_takes_the_first_file() {
+    let tmp = TempDir::new().unwrap();
+    // `ß` and `ẞ` are two cases of one letter, which NTFS and ext4 keep as two files.
+    for (n, name) in [(1, "Maß.md"), (2, "Maẞ.md")] {
+        write_concept(
+            tmp.path(),
+            name,
+            &format!("---\nid: {}\ntitle: Title {n}\n---\n", id_text(n)),
+        );
+    }
+    write_concept(
+        tmp.path(),
+        "Z.md",
+        &format!(
+            "---\nid: {}\ntitle: Z\nrequires: ['[[maß]]']\n---\n",
+            id_text(3)
+        ),
+    );
+    // A file system that folds the two names holds only one of them.
+    if count_files(tmp.path()) < 3 {
+        return;
+    }
+    let all = load_all(tmp.path()).unwrap();
+    assert_eq!(all[2].requires, [Uuid::from_u128(1)]);
+}
+
+#[test]
 fn a_task_card_does_not_mark_its_passage_in_the_reader() {
     let tmp = TempDir::new().unwrap();
     let note = Uuid::new_v4();

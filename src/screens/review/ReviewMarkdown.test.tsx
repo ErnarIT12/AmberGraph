@@ -122,7 +122,10 @@ describe('review of a task card', () => {
       />,
     );
     await formulas(connect.container, 3);
-    expect(connect.container).toHaveTextContent('Which of these does ENT task build on?');
+    const question = within(connect.container).getByRole('heading', { level: 2 });
+    expect(question).toHaveTextContent('Which of these does ENT task build on?');
+    expect(question).toHaveFocus();
+    expect(within(connect.container).getByText('ENT task')).toHaveClass('text-title2');
     expect(connect.container).not.toHaveTextContent(task.title);
     connect.unmount();
 
@@ -138,8 +141,11 @@ describe('review of a task card', () => {
       />,
     );
     await formulas(retain.container, 3);
-    expect(heading(retain.container)).toHaveTextContent('ENT task');
-    expect(retain.container).toHaveTextContent('How well did you know it?');
+    expect(within(retain.container).getByRole('heading', { level: 2 })).toHaveTextContent(
+      'How well did you know it?',
+    );
+    expect(within(retain.container).getByRole('button', { name: /Good/ })).toHaveFocus();
+    expect(retain.container).toHaveTextContent('ENT task');
     expect(retain.container).not.toHaveTextContent(task.title);
   });
 });

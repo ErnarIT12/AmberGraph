@@ -32,6 +32,8 @@ mod tests_bank;
 #[cfg(test)]
 mod tests_checks;
 #[cfg(test)]
+mod tests_citations;
+#[cfg(test)]
 mod tests_control;
 #[cfg(test)]
 mod tests_job;

@@ -189,6 +189,23 @@ fn argument(tex: &[char], at: &mut usize) -> String {
     }
 }
 
+/// How many spaces and line breaks `tex` starts with.
+fn spaces(tex: &[char]) -> usize {
+    tex.iter().take_while(|c| c.is_whitespace()).count()
+}
+
+/// `\\` between two rows reads `; `; with no row before or after it, it is only a space.
+fn row_break(rest: &[char], out: &mut String) {
+    let rest = &rest[spaces(rest)..];
+    let last = rest.is_empty() || rest.starts_with(&['\\', 'e', 'n', 'd']);
+    if last || out.trim().is_empty() {
+        out.push(' ');
+    } else {
+        out.truncate(out.trim_end().len());
+        out.push_str("; ");
+    }
+}
+
 /// The command after a backslash.
 fn command(tex: &[char], at: &mut usize, out: &mut String) {
     let start = *at;
@@ -200,7 +217,8 @@ fn command(tex: &[char], at: &mut usize, out: &mut String) {
         if let Some(&c) = tex.get(start) {
             *at += 1;
             match c {
-                ',' | ';' | ':' | ' ' | '\\' => out.push(' '),
+                '\\' => row_break(&tex[*at..], out),
+                ',' | ';' | ':' | ' ' => out.push(' '),
                 '!' => (),
                 c => out.push(c),
             }
@@ -223,8 +241,8 @@ fn command(tex: &[char], at: &mut usize, out: &mut String) {
                 let from = *at + 1;
                 let end = tex[from..].iter().position(|&c| c == ']');
                 if let Some(end) = end {
-                    let index: String = tex[from..from + end].iter().collect();
-                    out.extend(index.chars().filter_map(raised));
+                    let index = formula(&tex[from..from + end]);
+                    out.push_str(&script(&index, '^', raised));
                     *at = from + end + 1;
                 }
             }
@@ -239,6 +257,13 @@ fn command(tex: &[char], at: &mut usize, out: &mut String) {
         "left" | "right" => *at += usize::from(tex.get(*at) == Some(&'.')),
         "begin" | "end" => {
             argument(tex, at);
+            // A break after a system parts no rows of it.
+            if name == "end" {
+                let next = *at + spaces(&tex[*at..]);
+                if tex[next..].starts_with(&['\\', '\\']) {
+                    *at = next + 2;
+                }
+            }
             out.push(' ');
         }
         "quad" | "qquad" => out.push(' '),

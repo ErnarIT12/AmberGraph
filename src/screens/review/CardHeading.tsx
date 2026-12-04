@@ -14,14 +14,20 @@ export function CardHeading({
 }) {
   const { t } = useTranslation();
   if (concept.task !== undefined) {
+    const label = t('review.entTask');
     return (
       <div className="flex min-w-0 flex-col gap-2 break-words">
-        <StepHeading focus={focus}>{t('review.entTask')}</StepHeading>
+        {/* Every step shares this label, so a step with its own heading puts it under the task. */}
+        {heading === undefined ? (
+          <StepHeading focus={focus}>{label}</StepHeading>
+        ) : (
+          <p className="text-title2 text-fg">{label}</p>
+        )}
         <Markdown text={concept.task} />
-        {heading && (
-          <p className="text-headline text-fg">
+        {heading !== undefined && (
+          <StepHeading focus={focus} type="text-headline">
             <InlineMarkdown text={heading} />
-          </p>
+          </StepHeading>
         )}
       </div>
     );

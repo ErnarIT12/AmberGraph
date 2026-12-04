@@ -52,14 +52,15 @@ export function RevealStep({
         heading={concept.task === undefined ? t('review.reveal.title') : undefined}
       />
       {step.check && !step.idk && <Feedback check={step.check} />}
-      <div className={shown ? 'grid gap-4 md:grid-cols-2' : 'grid gap-4'}>
+      {/* Columns that may shrink: a wide table or formula scrolls on its own. */}
+      <div className={cn('grid grid-cols-1 gap-4', shown && 'md:grid-cols-2')}>
         {shown && (
-          <Card className="p-4">
+          <Card className="min-w-0 p-4">
             <h3 className="text-headline text-fg">{t('review.feedback.yourAnswer')}</h3>
             <p className="mt-2 whitespace-pre-wrap wrap-break-word text-body text-fg">{shown}</p>
           </Card>
         )}
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           {anchors.map((anchor) => {
             const name = sourceName(anchor);
             return (
