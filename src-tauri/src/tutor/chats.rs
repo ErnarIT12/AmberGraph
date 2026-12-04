@@ -25,6 +25,12 @@ pub struct Source {
     pub quote: String,
     pub start_utf16: u32,
     pub end_utf16: u32,
+    /// The pages of a book on which the passage starts and ends; files written before them
+    /// have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_end: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]

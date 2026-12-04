@@ -63,7 +63,7 @@ fn candidate_statement<'a>(
         "WITH lexical(doc,start) AS ({lexical_rows}), wanted(id) AS (
            SELECT c.id FROM lexical JOIN chunks c ON c.document_id=lexical.doc AND c.start=lexical.start
            UNION SELECT id FROM chunks WHERE id IN ({rowids}))
-         SELECT c.id,d.id,d.title,c.text,c.start,c.end,c.start_utf16,c.end_utf16,v.data
+         SELECT c.id,d.id,d.title,c.text,c.start,c.end,c.start_utf16,c.end_utf16,v.data,c.page,c.page_end
          FROM wanted JOIN chunks c ON c.id=wanted.id JOIN documents d ON d.id=c.document_id
          LEFT JOIN vectors v ON v.chunk_id=c.id"
     );
@@ -135,6 +135,8 @@ fn passages(
                 end: row.get(5)?,
                 start_utf16: row.get(6)?,
                 end_utf16: row.get(7)?,
+                page: row.get(9)?,
+                page_end: row.get(10)?,
             },
         };
         let score = score(fusion, lexical_rank, semantic_rank);
@@ -315,6 +317,28 @@ mod tests {
         let hits = hybrid(&lib, Some(&Fixed(target)), "zzzz", None, 3).unwrap();
         assert_eq!(ids(&hits)[0], "physics");
         assert!(search::find(&db, "zzzz", 5).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_passage_found_by_meaning_only_carries_its_pages() {
+        let book = format!(
+            "---\nid: {}\ntitle: Optics\nsource_sha256: abc\nimported_at: 0\nkind: pdf\n---\n\
+             <!-- page 44 -->\nLight is a wave.\n<!-- page 45 -->\nIt travels fast.",
+            uuid::Uuid::from_u128(7)
+        );
+        let (_t, lib, mut db) = indexed(&[("optics.md", &book)]);
+        embed_all(&mut db);
+        let mut target = Fake
+            .embed(&[BookText::from_note(&book).text()], Kind::Query)
+            .unwrap()
+            .remove(0);
+        normalize(&mut target);
+        let hits = hybrid(&lib, Some(&Fixed(target)), "zzzz", None, 3).unwrap();
+        assert!(search::find(&db, "zzzz", 5).unwrap().is_empty());
+        assert_eq!(
+            (hits[0].hit.page, hits[0].hit.page_end),
+            (Some(44), Some(45))
+        );
     }
 
     #[test]

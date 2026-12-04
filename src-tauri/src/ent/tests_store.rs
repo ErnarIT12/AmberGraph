@@ -89,6 +89,17 @@ fn bank_items_round_trip_through_a_markdown_file() {
 }
 
 #[test]
+fn a_bank_task_keeps_the_pages_of_its_citation() {
+    let (_tmp, dir) = notebook();
+    let mut task = item(single(4, 1));
+    (task.cites[0].passage.page, task.cites[0].passage.page_end) = (Some(44), Some(45));
+    save_item(&dir, subject(), &task).unwrap();
+    let (_, loaded) = load_item(&dir, task.id).unwrap();
+    let passage = &loaded.cites[0].passage;
+    assert_eq!((passage.page, passage.page_end), (Some(44), Some(45)));
+}
+
+#[test]
 fn bank_refuses_invalid_items_and_foreign_files() {
     let (_tmp, dir) = notebook();
     let bad = item(single(3, 0));

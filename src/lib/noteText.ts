@@ -1,3 +1,5 @@
+import type { TFunction } from 'i18next';
+
 /** Offsets are UTF-16 code units, the unit of JS string indexes and of `start_utf16`/`end_utf16`. */
 export interface TextRange {
   start: number;
@@ -16,14 +18,25 @@ export interface NoteView {
   offset: number;
   /** The cited range inside `body`, or null when absent or empty. */
   range: TextRange | null;
+  /** The marker lines of an imported book inside `body`; empty for any other note. */
+  pages: PageLine[];
+}
+
+/** One page marker line, its line ending included. */
+export interface PageLine extends TextRange {
+  /** The page that starts here; null when the line was edited and no longer says. */
+  page: number | null;
 }
 
 /** A run of body text: plain, part of one mark, or the search citation (which wins). */
-export interface Segment {
+export interface TextSegment {
   text: string;
   markId: string | null;
   citation: boolean;
 }
+
+/** What is shown, in order: runs of text, and the places where a page of a book starts. */
+export type Segment = TextSegment | { page: number };
 
 /**
  * UTF-16 length of a leading `---` ... `---` frontmatter block, including its closing line;
@@ -40,14 +53,58 @@ export function frontmatterLength(text: string): number {
   return 0;
 }
 
+const BOOK_KIND = /^kind: +(["']?)(pdf|epub)\1\s*$/m;
+/** A UUID, hyphenated or not, as the backend reads one. */
+const UUID_ID = /^id: +(["']?)([0-9a-f]{32}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})\1\s*$/im;
+
+/** Amber writes page markers only into a PDF or EPUB it imported, under all of its fields. */
+function isImportedBook(header: string): boolean {
+  return (
+    BOOK_KIND.test(header) &&
+    UUID_ID.test(header) &&
+    /^title: +\S/m.test(header) &&
+    /^source_sha256: +\S/m.test(header) &&
+    /^imported_at: +\d+\s*$/m.test(header)
+  );
+}
+
+const MAX_PAGE = 999_999;
+
+/**
+ * The `<!-- page N -->` lines of a book's body, read as the backend reads them. Numbers that run
+ * backwards were changed by hand, so then no line names a page.
+ */
+function pageLines(body: string): PageLine[] {
+  const lines: PageLine[] = [];
+  let start = 0;
+  let last = 0;
+  let backwards = false;
+  for (const line of body.split(/(?<=\n)/)) {
+    const end = start + line.length;
+    const label = /^<!-- page (\S+) -->$/.exec(line.trim())?.[1];
+    if (label !== undefined) {
+      const number = /^\d+$/.test(label) ? Number(label) : 0;
+      const page = number >= 1 && number <= MAX_PAGE ? number : null;
+      if (page !== null) {
+        backwards ||= page < last;
+        last = page;
+      }
+      lines.push({ start, end, page });
+    }
+    start = end;
+  }
+  return backwards ? lines.map((line) => ({ ...line, page: null })) : lines;
+}
+
 /** Hides the frontmatter and shifts a citation range (in full-note offsets) to match the body. */
 export function prepareNote(text: string, citation: TextRange | null): NoteView {
   const offset = frontmatterLength(text);
   const body = text.slice(offset);
-  if (!citation) return { body, offset, range: null };
+  const pages = isImportedBook(text.slice(0, offset)) ? pageLines(body) : [];
+  if (!citation) return { body, offset, range: null, pages };
   const start = Math.min(Math.max(citation.start - offset, 0), body.length);
   const end = Math.min(Math.max(citation.end - offset, 0), body.length);
-  return { body, offset, range: end > start ? { start, end } : null };
+  return { body, offset, range: end > start ? { start, end } : null, pages };
 }
 
 /** Shifts marks into body offsets, drops empty ones, sorts them and clips overlaps (earlier wins). */
@@ -95,20 +152,48 @@ export function segmentNote(view: NoteView, marks: NoteMark[] = []): Segment[] {
   pieces.sort((a, b) => a.start - b.start);
 
   const segments: Segment[] = [];
+  // A marker line is never shown as text: a run that reaches over one is cut around it.
+  const push = ({ start, end, markId, citation }: Piece) => {
+    let from = start;
+    const text = (to: number) => {
+      if (to > from) segments.push({ text: body.slice(from, to), markId, citation });
+    };
+    for (const line of view.pages) {
+      if (line.end <= start || line.start >= end) continue;
+      text(line.start);
+      if (line.start >= start && line.page !== null) segments.push({ page: line.page });
+      from = line.end;
+    }
+    text(end);
+  };
+  const plain = (start: number, end: number) => push({ start, end, markId: null, citation: false });
   let cursor = 0;
   for (const piece of pieces) {
-    if (piece.start > cursor) {
-      segments.push({ text: body.slice(cursor, piece.start), markId: null, citation: false });
-    }
-    segments.push({
-      text: body.slice(piece.start, piece.end),
-      markId: piece.markId,
-      citation: piece.citation,
-    });
+    plain(cursor, piece.start);
+    push(piece);
     cursor = piece.end;
   }
-  if (cursor < body.length) {
-    segments.push({ text: body.slice(cursor), markId: null, citation: false });
-  }
+  plain(cursor, body.length);
   return segments;
+}
+
+/** The pages of a book a cited passage starts and ends on, where its note marks them. */
+export interface Pages {
+  page?: number;
+  page_end?: number;
+}
+
+/** "p. 45" or "pp. 45–46" in the interface language; null for a passage without pages. */
+export function pagesLabel(t: TFunction, { page, page_end }: Pages): string | null {
+  const first = page ?? page_end;
+  if (first === undefined) return null;
+  return page_end !== undefined && page_end > first
+    ? t('pages.range', { from: first, to: page_end })
+    : t('pages.single', { page: first });
+}
+
+/** A source's title, followed by the pages of the cited passage. */
+export function titleWithPages(t: TFunction, title: string, pages: Pages): string {
+  const label = pagesLabel(t, pages);
+  return label ? `${title}, ${label}` : title;
 }

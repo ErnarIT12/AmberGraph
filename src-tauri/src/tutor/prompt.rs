@@ -57,6 +57,8 @@ pub struct Found {
     pub text: String,
     pub start_utf16: u32,
     pub end_utf16: u32,
+    pub page: Option<u32>,
+    pub page_end: Option<u32>,
 }
 
 impl Found {
@@ -68,6 +70,8 @@ impl Found {
             text: passage.text,
             start_utf16: u32::try_from(hit.start_utf16).ok()?,
             end_utf16: u32::try_from(hit.end_utf16).ok()?,
+            page: hit.page,
+            page_end: hit.page_end,
         })
     }
 }
@@ -94,6 +98,8 @@ pub fn number(found: impl IntoIterator<Item = Found>) -> Vec<Cited> {
                 quote: quote(&text),
                 start_utf16: f.start_utf16,
                 end_utf16: f.end_utf16,
+                page: f.page,
+                page_end: f.page_end,
             },
             text,
         });

@@ -85,14 +85,32 @@ fn pdf_text_within(bytes: Vec<u8>, cap: usize) -> Result<String> {
         if size > cap {
             return Err(Error::TooLarge);
         }
-        sections.push(cleanup::join_words(&extracted));
+        sections.push(cleanup::join_words(&extracted.replace('\0', "")));
     }
+    // Read the page numbers before they go with the running lines.
+    let numbers: Vec<_> = sections.iter().map(|s| cleanup::edge_numbers(s)).collect();
     cleanup::drop_running_lines(&mut sections);
-    let text = sections.join(
-        "
-",
-    );
-    if text.trim().is_empty() {
+    let pages = cleanup::printed_pages(&numbers);
+    // A page runs on into the next without a gap, so that a sentence over the two reads as one.
+    let mut text = String::new();
+    for (at, section) in sections.iter().enumerate() {
+        let section = section.trim();
+        if section.is_empty() {
+            continue;
+        }
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        if let Some(page) = pages.as_ref().and_then(|pages| pages[at]) {
+            text.push_str(&cleanup::marker(page));
+            text.push('\n');
+        }
+        text.push_str(&cleanup::escape_markers(section));
+    }
+    if text.len() > cap {
+        return Err(Error::TooLarge);
+    }
+    if text.is_empty() {
         return Err(Error::NoText);
     }
     Ok(text)
@@ -655,6 +673,139 @@ mod tests {
         for line in ["Answer: 12", "x = 5", "1991", "Solution."] {
             assert_eq!(text.matches(line).count(), 3, "{line}: {text}");
         }
+    }
+
+    /// A book of `pages` physical pages with five lines of text and, where `number` gives one,
+    /// a number at the foot.
+    fn numbered_pdf(pages: usize, number: impl Fn(usize) -> Option<String>) -> Vec<u8> {
+        let pages: Vec<Vec<(i64, Vec<u8>)>> = (1..=pages)
+            .map(|page| {
+                let body = (0..5).map(|line| {
+                    let text = format!("Sheet {page} line {line} of the book");
+                    (700 - 20 * line, text.into_bytes())
+                });
+                let foot = number(page).map(|n| (50, n.into_bytes()));
+                body.chain(foot).collect()
+            })
+            .collect();
+        let borrowed: Vec<Vec<(i64, &[u8])>> = pages
+            .iter()
+            .map(|p| p.iter().map(|(y, t)| (*y, t.as_slice())).collect())
+            .collect();
+        pdf_of(&borrowed)
+    }
+
+    /// The page numbers of the marker lines, and the sheet each one stands before.
+    fn marked_sheets(text: &str) -> Vec<(u32, u32)> {
+        let lines: Vec<&str> = text.lines().collect();
+        lines
+            .windows(2)
+            .filter_map(|pair| {
+                let page = cleanup::page_number(cleanup::marker_label(pair[0])?)?;
+                let sheet = pair[1].strip_prefix("Sheet ")?.split(' ').next()?;
+                Some((page, sheet.parse().ok()?))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn pdf_pages_are_marked_with_their_printed_numbers() {
+        // Two covers; sheet 5 shows no number.
+        let bytes = numbered_pdf(8, |sheet| {
+            (sheet > 2 && sheet != 5).then(|| (sheet - 2).to_string())
+        });
+        let text = pdf_text(bytes).unwrap();
+        assert_eq!(
+            marked_sheets(&text),
+            [(1, 3), (2, 4), (3, 5), (4, 6), (5, 7), (6, 8)]
+        );
+        // The covers have no page, and a page runs on into the next without a gap.
+        assert!(text.starts_with("Sheet 1 line 0"), "{text}");
+        assert!(
+            text.contains("of the book\n<!-- page 2 -->\nSheet 4 line 0"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_pdf_without_agreeing_numbers_is_marked_by_physical_page() {
+        let text = pdf_text(numbered_pdf(3, |_| None)).unwrap();
+        assert_eq!(marked_sheets(&text), [(1, 1), (2, 2), (3, 3)]);
+    }
+
+    #[test]
+    fn a_pdf_page_keeps_a_first_line_that_looks_like_an_empty_list_item() {
+        for first in ["1.", "-", ">"] {
+            let pages: Vec<Vec<(i64, Vec<u8>)>> = (1..=4)
+                .map(|sheet| {
+                    let top = (sheet == 3).then(|| (720, first.as_bytes().to_vec()));
+                    let body = format!("Sheet {sheet} of the book").into_bytes();
+                    top.into_iter().chain([(700, body)]).collect()
+                })
+                .collect();
+            let borrowed: Vec<Vec<(i64, &[u8])>> = pages
+                .iter()
+                .map(|p| p.iter().map(|(y, t)| (*y, t.as_slice())).collect())
+                .collect();
+            let text = pdf_text(pdf_of(&borrowed)).unwrap();
+            assert!(
+                text.contains(&format!("<!-- page 3 -->\n{first}\nSheet 3")),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pdf_whose_numbers_contradict_each_other_gets_no_markers() {
+        let bytes = numbered_pdf(8, |sheet| Some(((sheet - 1) % 4 + 1).to_string()));
+        let text = pdf_text(bytes).unwrap();
+        assert!(!text.contains("<!--"), "{text}");
+        assert!(text.contains("Sheet 8 line 4"), "{text}");
+    }
+
+    #[test]
+    fn page_markers_count_toward_the_text_limit_and_never_make_text() {
+        // One long line a page, so that the markers weigh more than the page streams do.
+        let line = [b'a'; 200];
+        let page = vec![(700, &line[..])];
+        let bytes = pdf_of(&[page.clone(), page.clone(), page.clone(), page.clone(), page]);
+        let text = pdf_text(bytes.clone()).unwrap();
+        assert_eq!(text.matches("<!-- page").count(), 5);
+        assert_eq!(
+            pdf_text_within(bytes.clone(), text.len()).unwrap().len(),
+            text.len()
+        );
+        assert_eq!(pdf_text_within(bytes, text.len() - 1), Err(Error::TooLarge));
+        // A scan: pages without text are not text for their markers' sake.
+        let scan = pdf_of(&[vec![], vec![], vec![]]);
+        assert_eq!(pdf_text(scan), Err(Error::NoText));
+    }
+
+    #[test]
+    fn an_imported_pdf_keeps_its_markers_out_of_search() {
+        let bytes = numbered_pdf(4, |sheet| Some((sheet + 44).to_string()));
+        let (_temp, lib, outcome) = super::super::import_tests::import_file("book.pdf", &bytes);
+        let note = super::super::import_tests::note_of(&lib, &outcome);
+        assert!(note.contains("<!-- page 45 -->\nSheet 1"), "{note}");
+        let db = lib.connection(&lib.vault().unwrap()).unwrap();
+        let hits = super::super::search::find(&db, "sheet", 5).unwrap();
+        assert_eq!((hits[0].page, hits[0].page_end), (Some(45), Some(48)));
+        assert!(!hits[0].snippet.contains("page"));
+        assert!(super::super::search::find(&db, "page", 5)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn a_downloaded_textbook_gets_page_numbers_too() {
+        let (temp, lib) = super::super::tests::setup();
+        let bytes = numbered_pdf(4, |sheet| Some(sheet.to_string()));
+        let file = super::super::tests::write(temp.path(), "download.part", &bytes);
+        let result = lib
+            .import_download(&file, "pdf", "Физика 10", "https://example.org/b.pdf")
+            .unwrap();
+        let note = super::super::import_tests::note_of(&lib, &result.outcome);
+        assert!(note.contains("<!-- page 4 -->\nSheet 4"), "{note}");
     }
 
     #[test]

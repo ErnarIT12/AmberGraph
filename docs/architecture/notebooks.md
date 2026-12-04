@@ -67,6 +67,7 @@ type Mode = "tutor" | "reference";
 type Source = {                    // a passage a tutor answer cites as [n]
   n: number; document_id: string; title: string; quote: string;  // quote <= 300 chars
   start_utf16: number; end_utf16: number;                        // offsets in read_note text
+  page?: number; page_end?: number;                              // pages of a book; absent in older files
 };
 type Turn = { role: "user" | "tutor"; text: string; sources: Source[] };
 type ChatSummary = { id: string; title: string; created: string; mode: Mode };  // id: 8 hex digits; created: ISO UTC

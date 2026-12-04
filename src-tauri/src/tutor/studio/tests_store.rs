@@ -19,6 +19,8 @@ pub(super) fn source(n: u32) -> Source {
         quote: format!("Quote number {n} with: colon and \"quotes\"."),
         start_utf16: 10 * n,
         end_utf16: 10 * n + 7,
+        page: None,
+        page_end: None,
     }
 }
 
@@ -94,6 +96,21 @@ fn an_item_is_written_as_markdown_with_a_data_block_and_reads_back() {
         ),
         (made.id.as_str(), Kind::Theory, "Derivatives: a #topic")
     );
+}
+
+#[test]
+fn an_item_keeps_the_pages_of_its_sources() {
+    let (tmp, nb) = setup();
+    let mut made = item(Kind::Theory, "2026-11-26T10:00:00Z");
+    (made.sources[0].page, made.sources[0].page_end) = (Some(44), Some(45));
+    create(tmp.path(), nb, made.clone(), "x").unwrap();
+    let loaded = load(tmp.path(), nb, &made.id).unwrap();
+    let pages: Vec<_> = loaded
+        .sources
+        .iter()
+        .map(|s| (s.page, s.page_end))
+        .collect();
+    assert_eq!(pages, [(Some(44), Some(45)), (None, None)]);
 }
 
 #[test]

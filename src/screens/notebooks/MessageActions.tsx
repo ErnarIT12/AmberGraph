@@ -38,7 +38,7 @@ export function MessageActions({
   const save = async () => {
     setNotice(null);
     const date = formatShortDate(new Date(), i18n.language);
-    const entry = noteEntry(date, question, turn.text, turn.sources, t('notebooks.notes.sources'));
+    const entry = noteEntry(date, question, turn.text, turn.sources, t);
     // The store reads the notes when its turn comes, so two quick saves both land.
     const error = await useNotebooksStore.getState().addNote(notebook.id, entry);
     setNotice(

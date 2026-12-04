@@ -2,8 +2,9 @@ use super::*;
 use notes::Metadata;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
+use std::{borrow::Cow, ops::Range};
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 const SCHEMA: &str = "
 CREATE TABLE catalog(vault TEXT NOT NULL, dirty INTEGER NOT NULL);
 CREATE TABLE documents(id TEXT PRIMARY KEY, title TEXT NOT NULL, path TEXT NOT NULL UNIQUE,
@@ -11,7 +12,8 @@ CREATE TABLE documents(id TEXT PRIMARY KEY, title TEXT NOT NULL, path TEXT NOT N
 CREATE TABLE skipped_paths(path TEXT NOT NULL, error TEXT NOT NULL);
 CREATE INDEX documents_sha ON documents(source_sha256);
 CREATE TABLE chunks(id INTEGER PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents,
- start INTEGER NOT NULL, end INTEGER NOT NULL, start_utf16 INTEGER NOT NULL,end_utf16 INTEGER NOT NULL, text TEXT NOT NULL);
+ start INTEGER NOT NULL, end INTEGER NOT NULL, start_utf16 INTEGER NOT NULL,end_utf16 INTEGER NOT NULL, text TEXT NOT NULL,
+ page INTEGER, page_end INTEGER);
 CREATE INDEX chunks_document_start ON chunks(document_id,start);
 CREATE TABLE vectors(chunk_id INTEGER PRIMARY KEY, dim INTEGER NOT NULL, data BLOB NOT NULL);
 CREATE VIRTUAL TABLE terms USING fts5(tokens, tokenize='unicode61 remove_diacritics 0');";
@@ -72,6 +74,126 @@ fn frontmatter(note: &str) -> Option<(&str, usize)> {
     None
 }
 
+/// Kinds of imported notes whose page markers are read.
+fn has_pages(kind: &str) -> bool {
+    matches!(kind, "pdf" | "epub")
+}
+
+/// A note as search, embeddings and models read it: the page marker lines of an imported book
+/// left out, with the way back to places in the saved note. Any other note reads as it is.
+pub(crate) struct BookText<'a> {
+    text: Cow<'a, str>,
+    cuts: Vec<Cut>,
+}
+
+/// One marker line left out.
+struct Cut {
+    /// Where it was in the text without markers, in bytes and in UTF-16 units.
+    byte: usize,
+    unit: usize,
+    /// How much is left out up to and including this line.
+    bytes: usize,
+    units: usize,
+    /// The page that starts here, if the line says.
+    page: Option<u32>,
+}
+
+impl<'a> BookText<'a> {
+    /// Reads a full note: markers count only under Amber's frontmatter of a PDF or EPUB.
+    pub fn from_note(note: &'a str) -> Self {
+        let body = frontmatter(note).and_then(|(header, body)| {
+            let meta: Metadata = serde_yaml_ng::from_str(header).ok()?;
+            has_pages(&meta.kind).then_some(body)
+        });
+        Self::new(note, body)
+    }
+
+    /// `body`: where the markers may start, or `None` for a note without pages.
+    fn new(note: &'a str, body: Option<usize>) -> Self {
+        let (mut clean, mut cuts) = (String::new(), Vec::<Cut>::new());
+        // Where the last marker ended, and where the next line starts.
+        let (mut kept, mut at) = (0, body.unwrap_or(note.len()));
+        let (mut unit, mut bytes, mut units) = (0, 0, 0);
+        let (mut last, mut backwards) = (0, false);
+        for line in note[at..].split_inclusive('\n') {
+            let start = at;
+            at += line.len();
+            let Some(label) = cleanup::marker_label(line) else {
+                continue;
+            };
+            let page = cleanup::page_number(label);
+            if let Some(page) = page {
+                backwards |= page < last;
+                last = page;
+            }
+            clean.push_str(&note[kept..start]);
+            unit += note[kept..start].encode_utf16().count();
+            bytes += line.len();
+            units += line.encode_utf16().count();
+            cuts.push(Cut {
+                byte: clean.len(),
+                unit,
+                bytes,
+                units,
+                page,
+            });
+            kept = at;
+        }
+        if cuts.is_empty() {
+            return Self {
+                text: note.into(),
+                cuts,
+            };
+        }
+        // Numbers that run backwards were changed by hand: none of them can be trusted.
+        if backwards {
+            cuts.iter_mut().for_each(|cut| cut.page = None);
+        }
+        clean.push_str(&note[kept..]);
+        Self {
+            text: clean.into(),
+            cuts,
+        }
+    }
+
+    /// The note without its marker lines.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The pages on which the passage at bytes `range` of `text` starts and ends.
+    pub fn pages(&self, range: Range<usize>) -> (Option<u32>, Option<u32>) {
+        let page = |cuts: usize| self.cuts[..cuts].last().and_then(|cut| cut.page);
+        (
+            page(self.cuts.partition_point(|cut| cut.byte <= range.start)),
+            page(self.cuts.partition_point(|cut| cut.byte < range.end)),
+        )
+    }
+
+    /// The bytes of the saved note that hold the passage at bytes `range` of `text`: markers
+    /// within it are included, one just before or after it is not.
+    pub fn raw_bytes(&self, range: Range<usize>) -> Range<usize> {
+        let left_out = |cuts: usize| self.cuts[..cuts].last().map_or(0, |cut| cut.bytes);
+        let start = self.cuts.partition_point(|cut| cut.byte <= range.start);
+        let end = self.cuts.partition_point(|cut| cut.byte < range.end);
+        let from = range.start + left_out(start);
+        from..(range.end + left_out(end)).max(from)
+    }
+
+    /// Where the passage at UTF-16 offsets `raw` of the saved note is in `text`, in UTF-16
+    /// units. `None` when an end falls inside a marker line.
+    pub fn clean_units(&self, raw: Range<u32>) -> Option<Range<usize>> {
+        let clean = |raw: u32| {
+            let raw = raw as usize;
+            let before = self.cuts.partition_point(|cut| cut.unit + cut.units <= raw);
+            let at = raw - self.cuts[..before].last().map_or(0, |cut| cut.units);
+            let inside = self.cuts.get(before).is_some_and(|cut| at > cut.unit);
+            (!inside).then_some(at)
+        };
+        Some(clean(raw.start)?..clean(raw.end)?)
+    }
+}
+
 pub(super) fn insert(
     tx: &Transaction,
     vault: &Path,
@@ -122,24 +244,33 @@ pub(super) fn insert(
         return Err(Error::ConflictingId);
     }
     let mut chunk = tx.prepare(
-        "INSERT INTO chunks(document_id,start,end,start_utf16,end_utf16,text) VALUES (?,?,?,?,?,?)",
+        "INSERT INTO chunks(document_id,start,end,start_utf16,end_utf16,text,page,page_end) VALUES (?,?,?,?,?,?,?,?)",
     )?;
     let mut terms = tx.prepare("INSERT INTO terms(rowid,tokens) VALUES (?,?)")?;
     let stemmer = search::russian();
     let (mut previous_byte, mut previous_utf16) = (0, 0);
-    for (from, to) in search::chunks(&note[body_start..]) {
-        let (from, to) = (body_start + from, body_start + to);
-        let text = &note[from..to];
+    let book = BookText::new(note, has_pages(&kind).then_some(body_start));
+    // The frontmatter holds no markers, so the body starts at the same place without them.
+    for (from, to) in search::chunks(&book.text()[body_start..]) {
+        let clean = body_start + from..body_start + to;
+        let text = &book.text()[clean.clone()];
+        let (page, page_end) = book.pages(clean.clone());
+        let Range {
+            start: from,
+            end: to,
+        } = book.raw_bytes(clean);
         let tokens = search::analyze(text, &stemmer);
         let start_utf16 = previous_utf16 + note[previous_byte..from].encode_utf16().count();
-        let end_utf16 = start_utf16 + text.encode_utf16().count();
+        let end_utf16 = start_utf16 + note[from..to].encode_utf16().count();
         chunk.execute(params![
             id,
             (bom + from) as i64,
             (bom + to) as i64,
             start_utf16 as i64,
             end_utf16 as i64,
-            text
+            text,
+            page,
+            page_end
         ])?;
         previous_byte = to;
         previous_utf16 = end_utf16;

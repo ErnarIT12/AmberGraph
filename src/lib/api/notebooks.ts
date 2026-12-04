@@ -63,6 +63,9 @@ export interface Source {
   quote: string;
   start_utf16: number;
   end_utf16: number;
+  /** The pages of a book the passage starts and ends on; absent where none are marked. */
+  page?: number;
+  page_end?: number;
 }
 
 export interface Turn {

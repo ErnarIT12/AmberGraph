@@ -25,6 +25,8 @@ export interface FakeOptions {
    * (use with `seeded`), with `concept_memory` answers. Two have no links.
    */
   graph?: boolean;
+  /** The library also holds `physics`, an imported PDF textbook with pages 44 and 45. */
+  book?: boolean;
   /**
    * The learning session (use with `seeded`): six calculus concepts, two due, one new and
    * unlocked, two locked behind Derivative, with `concept_memory` that `record_review` moves.
@@ -185,6 +187,28 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
         });
       }
     }
+    if (opts.book) {
+      catalogue.push({
+        id: 'physics',
+        title: 'Physics 10',
+        path: 'Sources/physics.md',
+        kind: 'pdf',
+        text:
+          '---\nid: 00000000-0000-4000-8000-000000000045\ntitle: Physics 10\nsource_sha256: x\nimported_at: 0\nkind: pdf\n---\n' +
+          '<!-- page 44 -->\n§ 12. Light\n\nLight is an electromagnetic wave. In a vacuum it travels at\n' +
+          '<!-- page 45 -->\nabout three hundred thousand kilometres per second.\n\n' +
+          'In water and glass it is slower.\n',
+        source: '/Users/demo/Course/physics.pdf',
+      });
+    }
+    /** The pages on which the text between two offsets of a note starts and ends. */
+    const pagesIn = (text: string, start: number, end: number) => {
+      const at = (offset: number) => {
+        const found = [...text.slice(0, offset).matchAll(/<!-- page (\d+) -->/g)].pop();
+        return found ? Number(found[1]) : undefined;
+      };
+      return { page: at(start), page_end: at(end) };
+    };
     let documents = opts.seeded ? [...catalogue] : [];
     let vault = '/Users/demo/Documents/Amber';
     const calls: Array<{ cmd: string; args: unknown }> = [];
@@ -693,14 +717,18 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
       `c0de${String(notebook + 1).padStart(2, '0')}${String(chat + 1).padStart(2, '0')}`;
     const passage = (documentId: string, quote: string, n: number) => {
       const doc = catalogue.find((d) => d.id === documentId);
-      const start = doc?.text.indexOf(quote) ?? 0;
+      const text = doc?.text ?? '';
+      // A quote of the book may run over the break onto page 45.
+      const saved = text.includes(quote) ? quote : quote.replace('\n', '\n<!-- page 45 -->\n');
+      const start = text.indexOf(saved);
       return {
         n,
         document_id: documentId,
         title: doc?.title ?? '',
         quote,
         start_utf16: start,
-        end_utf16: start + quote.length,
+        end_utf16: start + saved.length,
+        ...pagesIn(text, start, start + saved.length),
       };
     };
     const dayString = (offset: number) => {
@@ -1273,7 +1301,9 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
             if (at < 0) return [];
             const end = at + query.length;
             const from = Math.max(at - 20, 0);
-            const snippet = `${doc.text.slice(from, at)}⟦${doc.text.slice(at, end)}⟧${doc.text.slice(end, end + 30)}`;
+            // Like the core, a snippet never shows a page marker.
+            const clean = (text: string) => text.replace(/<!-- page \d+ -->\n/g, '');
+            const snippet = `${clean(doc.text.slice(from, at))}⟦${doc.text.slice(at, end)}⟧${clean(doc.text.slice(end)).slice(0, 30)}`;
             return [
               {
                 document_id: doc.id,
@@ -1284,6 +1314,8 @@ export async function installFakeTauri(page: Page, options: FakeOptions = {}) {
                 end,
                 start_utf16: at,
                 end_utf16: end,
+                // The whole book is the one passage the fake finds.
+                ...(doc.id === 'physics' ? pagesIn(doc.text, at, doc.text.length) : {}),
               },
             ];
           });

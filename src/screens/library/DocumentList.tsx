@@ -2,6 +2,7 @@ import { useEffect, useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/Badge';
 import type { LibraryDocument, SearchHit } from '@/lib/api/library';
+import { pagesLabel } from '@/lib/noteText';
 import { conceptCounts, useConceptsStore } from '@/store/concepts';
 import { useLibraryStore } from '@/store/library';
 import { KIND_ICONS } from './kindIcons';
@@ -63,19 +64,26 @@ export function DocumentList({ documents }: { documents: LibraryDocument[] }) {
 }
 
 export function SearchResults({ hits }: { hits: SearchHit[] }) {
+  const { t } = useTranslation();
   const openNote = useLibraryStore((s) => s.openNote);
   return (
     <ul>
-      {hits.map((hit) => (
-        <Row key={hit.chunk_id} onOpen={() => void openNote(hit.document_id, hit)}>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-body font-medium text-fg">{hit.title}</span>
-            <span className="line-clamp-2 text-callout text-fg-muted">
-              <Snippet text={hit.snippet} />
+      {hits.map((hit) => {
+        const pages = pagesLabel(t, hit);
+        return (
+          <Row key={hit.chunk_id} onOpen={() => void openNote(hit.document_id, hit)}>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-baseline gap-2">
+                <span className="truncate text-body font-medium text-fg">{hit.title}</span>
+                {pages && <span className="shrink-0 text-footnote text-fg-muted">{pages}</span>}
+              </span>
+              <span className="line-clamp-2 text-callout text-fg-muted">
+                <Snippet text={hit.snippet} />
+              </span>
             </span>
-          </span>
-        </Row>
-      ))}
+          </Row>
+        );
+      })}
     </ul>
   );
 }

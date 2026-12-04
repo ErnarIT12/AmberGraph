@@ -491,6 +491,37 @@ async fn when_nothing_matches_the_openings_of_the_sources_are_used() {
 }
 
 #[tokio::test]
+async fn a_book_is_asked_about_without_page_markers_and_cited_with_pages() {
+    let w = world(|_| answer_json(&quiz_answer()), true).await;
+    let id = Uuid::new_v4();
+    let note = format!(
+        "---\nid: {id}\ntitle: Physics\nsource_sha256: x\nimported_at: 0\nkind: pdf\n---\n<!-- page 44 -->\nLight in vacuum travels\n<!-- page 45 -->\nfaster than in glass."
+    );
+    std::fs::write(w.vault.join("Sources").join(format!("{id}.md")), &note).unwrap();
+    let patch = NotebookPatch {
+        sources: Some(vec![id]),
+        ..Default::default()
+    };
+    update(&w.vault, w.vague, patch).unwrap();
+    // First the opening, as nothing matches the goal; then a passage found for a topic.
+    for (request, topic) in [None, Some("vacuum glass")].into_iter().enumerate() {
+        let item = w.generate(w.vague, Kind::Quiz, topic, None).await.unwrap();
+        let source = &item.sources[0];
+        assert_eq!(
+            source.quote,
+            "Light in vacuum travels\nfaster than in glass."
+        );
+        assert_eq!((source.page, source.page_end), (Some(44), Some(45)));
+        let units = |at: usize| note[..at].encode_utf16().count() as u32;
+        assert_eq!(source.start_utf16, units(note.find("Light").unwrap()));
+        assert_eq!(source.end_utf16, units(note.len()));
+        let context = &w.request(request)[1].1;
+        assert!(context.contains("Light in vacuum travels"), "{context}");
+        assert!(!context.contains("<!--"), "{context}");
+    }
+}
+
+#[tokio::test]
 async fn a_plan_spans_from_today_to_the_exam_date_or_fourteen_days() {
     let w = world(|_| answer_json(&json!({"days": []})), true).await;
     let _ = w.generate(w.calc, Kind::Plan, None, None).await;
