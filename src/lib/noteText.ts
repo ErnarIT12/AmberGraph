@@ -53,18 +53,18 @@ export function frontmatterLength(text: string): number {
   return 0;
 }
 
-const BOOK_KIND = /^kind: *(["']?)(pdf|epub)\1\s*$/m;
+const BOOK_KIND = /^kind: +(["']?)(pdf|epub)\1\s*$/m;
 /** A UUID, hyphenated or not, as the backend reads one. */
-const UUID_ID = /^id: *(["']?)([0-9a-f]{32}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})\1\s*$/im;
+const UUID_ID = /^id: +(["']?)([0-9a-f]{32}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})\1\s*$/im;
 
 /** Amber writes page markers only into a PDF or EPUB it imported, under all of its fields. */
 function isImportedBook(header: string): boolean {
   return (
     BOOK_KIND.test(header) &&
     UUID_ID.test(header) &&
-    ['title', 'source_sha256', 'imported_at'].every((key) =>
-      new RegExp(`^${key}:`, 'm').test(header),
-    )
+    /^title: +\S/m.test(header) &&
+    /^source_sha256: +\S/m.test(header) &&
+    /^imported_at: +\d+\s*$/m.test(header)
   );
 }
 

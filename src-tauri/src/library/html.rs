@@ -519,11 +519,11 @@ fn close_empty(xhtml: &str) -> Cow<'_, str> {
         };
         i = end + 1;
         if bytes[end - 1] == b'/' {
-            if !VOID.contains(&name) {
+            if !VOID.iter().any(|void| void.eq_ignore_ascii_case(name)) {
                 out.extend([&xhtml[done..end - 1], "></", name, ">"]);
                 done = i;
             }
-        } else if RAW.contains(&name) {
+        } else if RAW.iter().any(|raw| raw.eq_ignore_ascii_case(name)) {
             let Some(close) = find_ignoring_case(bytes, i, &format!("</{name}")) else {
                 break;
             };
@@ -882,6 +882,10 @@ mod tests {
             (
                 "<script>'<!--'</script><i/>",
                 "<script>'<!--'</script><i></i>",
+            ),
+            (
+                "<SCRIPT>'<!--'</SCRIPT><BR/><I/>",
+                "<SCRIPT>'<!--'</SCRIPT><BR/><I></I>",
             ),
         ] {
             assert_eq!(close_empty(xhtml), html);

@@ -224,6 +224,9 @@ describe('page markers', () => {
       book(comment, 'md'),
       book(comment, 'pdf', 'abc'),
       book(comment).replace('title: Физика\n', ''),
+      book(comment).replace('title: Физика', 'title:'),
+      book(comment).replace('imported_at: 0', 'imported_at: 2026-12-03'),
+      book(comment).replace('kind: pdf', 'kind:pdf'),
     ]) {
       expect(shown(text).join('')).toBe(prepareNote(text, null).body);
     }
