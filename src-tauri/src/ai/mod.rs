@@ -1,4 +1,5 @@
 mod anthropic;
+pub(crate) mod boundary;
 mod http;
 mod keys;
 mod openai;

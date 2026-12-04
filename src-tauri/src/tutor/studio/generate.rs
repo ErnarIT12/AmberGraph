@@ -8,13 +8,13 @@
 use super::data::Data;
 use super::parse::{self, Spec};
 use super::{render, store, Kind, StudioItem};
-use crate::ai::{self, Engine};
+use crate::ai::{self, boundary::Boundary, Engine};
 use crate::concepts::extract::{Model, Stop};
 use crate::library::{hybrid, BookText, Library};
 use crate::mdfile::split_frontmatter;
 use crate::tutor::chats::Source;
 use crate::tutor::notebook::{self, vault_of};
-use crate::tutor::prompt::{self, safe, Cited, Found};
+use crate::tutor::prompt::{self, Cited, Found};
 use crate::tutor::{calendar, Notebook, Result, TutorError};
 use std::{collections::HashSet, sync::Arc};
 use tauri::State;
@@ -233,29 +233,27 @@ fn task(spec: &Spec) -> String {
 
 /// Today, the goal, preferences, topic and task, then the numbered passages.
 fn message(
+    boundary: &Boundary,
     nb: &Notebook,
     today: &str,
     topic: Option<&str>,
     spec: &Spec,
     cited: &[Cited],
 ) -> String {
-    // Cut first: cutting escaped text could split an escape.
-    let field = |text: &str| safe(head(&one_line(text), CONTEXT_FIELD_BYTES));
-    let goal = field(&nb.goal);
-    let preferences = field(&nb.preferences.join(" | "));
-    let topic = safe(topic.unwrap_or("none: cover the whole notebook"));
+    // Cut before the text is sanitised: cutting escaped text could split an escape.
+    let field =
+        |name: &str, text: &str| boundary.inline(name, head(&one_line(text), CONTEXT_FIELD_BYTES));
+    let notice = boundary.notice();
+    let goal = field("goal", &nb.goal);
+    let preferences = field("preferences", &nb.preferences.join(" | "));
+    let topic = boundary.inline("topic", topic.unwrap_or("none: cover the whole notebook"));
     let exam = nb.exam_date.as_deref().unwrap_or("not set");
     let task = task(spec);
-    let mut out = format!(
-        "Today: {today}\nExam date: {exam}\n<goal>{goal}</goal>\n\
-         <preferences>{preferences}</preferences>\n<topic>{topic}</topic>\n\
-         {task}\n\nPassages; cite them as [n].\n<passages>\n"
-    );
-    for c in cited {
-        out.push_str(&prompt::passage_line(c));
-    }
-    out.push_str("</passages>");
-    out
+    let passages = prompt::passages_block(boundary, cited);
+    format!(
+        "{notice}\nToday: {today}\nExam date: {exam}\n{goal}\n{preferences}\n{topic}\n\
+         {task}\n\nPassages; cite them as [n].\n{passages}"
+    )
 }
 
 /// Checks the input, finds the passages and builds the request. Call inside `blocking`.
@@ -300,7 +298,14 @@ pub fn prepare(
     };
     Ok(Prepared {
         notebook: notebook_id,
-        message: message(&nb, today, topic.as_deref(), &spec, &cited),
+        message: message(
+            &Boundary::new(),
+            &nb,
+            today,
+            topic.as_deref(),
+            &spec,
+            &cited,
+        ),
         notebook_title: nb.title,
         kind,
         topic,

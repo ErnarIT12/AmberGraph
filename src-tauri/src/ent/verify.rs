@@ -7,10 +7,10 @@ use super::{
     model::{Content, Item},
     scoring::{score, Answer},
 };
-use crate::ai::ResponseFormat;
+use crate::ai::{boundary::Boundary, ResponseFormat};
 use crate::concepts::prompt::json_value;
 use crate::tutor::chats::Source;
-use crate::tutor::prompt::{passage_line, safe, Cited};
+use crate::tutor::prompt::{passages_block, Cited};
 use serde_json::{json, Value};
 
 pub const SYSTEM: &str = include_str!("prompts/verify.md");
@@ -40,74 +40,81 @@ fn options(label: &str, options: &[String]) -> String {
     let lines = options
         .iter()
         .enumerate()
-        .map(|(i, o)| format!("{i}) {}\n", safe(o)));
+        .map(|(i, o)| format!("{i}) {o}\n"));
     format!("{label}:\n{}", lines.collect::<String>())
 }
 
 /// The slot's official topic and the item without its key, explanation or difficulty, with the
 /// passages it cites. `passages` are the ones the draft saw; only the cited ones are sent.
-pub fn message(item: &Item, topic: &str, passages: &[&Passage]) -> String {
-    let mut out = String::from("<context>\n<passages>\n");
-    for cite in &item.cites {
-        let found = passages.iter().find(|p| {
-            p.source.document_id == cite.passage.document_id
-                && p.source.start_utf16 == cite.passage.start_utf16
-        });
-        if let Some(passage) = found {
-            out.push_str(&passage_line(&Cited {
+pub fn message(boundary: &Boundary, item: &Item, topic: &str, passages: &[&Passage]) -> String {
+    let cited: Vec<Cited> = item
+        .cites
+        .iter()
+        .filter_map(|cite| {
+            let passage = passages.iter().find(|p| {
+                p.source.document_id == cite.passage.document_id
+                    && p.source.start_utf16 == cite.passage.start_utf16
+            })?;
+            Some(Cited {
                 source: Source {
                     n: cite.passage.n,
                     ..passage.source.clone()
                 },
                 text: passage.text.clone(),
-            }));
-        }
-    }
-    out.push_str(&format!(
-        "</passages>\n<topic>{}</topic>\n</context>\n\n<question>\n",
-        safe(topic)
-    ));
+            })
+        })
+        .collect();
+    let context = format!(
+        "\n{}\n{}\n",
+        passages_block(boundary, &cited),
+        boundary.inline("topic", topic)
+    );
+    let mut question = String::new();
     match &item.content {
         Content::Single {
             stem, options: o, ..
-        } => out.push_str(&format!(
+        } => question.push_str(&format!(
             "Type: single\n{}\n{}",
-            safe(stem),
+            stem,
             options("Options", o)
         )),
         Content::Context {
             stimulus,
             questions,
         } => {
-            out.push_str(&format!("Type: context\n{}\n", safe(stimulus)));
+            question.push_str(&format!("Type: context\n{stimulus}\n"));
             for (i, q) in questions.iter().enumerate() {
-                out.push_str(&format!(
+                question.push_str(&format!(
                     "\nQuestion {}: {}\n{}",
                     i + 1,
-                    safe(&q.stem),
+                    q.stem,
                     options("Options", &q.options)
                 ));
             }
         }
         Content::Matching {
             stem, left, right, ..
-        } => out.push_str(&format!(
+        } => question.push_str(&format!(
             "Type: matching\n{}\nLeft item 1: {}\nLeft item 2: {}\n{}",
-            safe(stem),
-            safe(&left[0]),
-            safe(&left[1]),
+            stem,
+            left[0],
+            left[1],
             options("Options", right)
         )),
         Content::Multiple {
             stem, options: o, ..
-        } => out.push_str(&format!(
+        } => question.push_str(&format!(
             "Type: multiple\n{}\n{}",
-            safe(stem),
+            stem,
             options("Options", o)
         )),
     }
-    out.push_str("</question>");
-    out
+    format!(
+        "{}\n{}\n\n{}",
+        boundary.notice(),
+        boundary.around("context", &context),
+        boundary.block("question", question.trim_end_matches('\n'))
+    )
 }
 
 /// `-1` or `null` is "not settled"; anything else must be one of the `count` option indexes.

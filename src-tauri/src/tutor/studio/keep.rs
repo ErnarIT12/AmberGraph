@@ -3,12 +3,11 @@
 
 use super::data::{Cards, Question, QuestionKind, Quiz};
 use super::{store, Kind, StudioItem};
-use crate::ai::{self, Engine};
+use crate::ai::{self, boundary::Boundary, Engine};
 use crate::concepts::prompt::{capped, json_value};
 use crate::concepts::{self, AcceptedConcept, Concept};
 use crate::library::Library;
 use crate::tutor::notebook::vault_of;
-use crate::tutor::prompt::safe;
 use crate::tutor::{Error, Result, TutorError};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -153,14 +152,19 @@ pub fn question(lib: &Library, notebook: Uuid, item_id: &str, index: u32) -> Res
     }
 }
 
-/// The question, its reference and the student's answer, none able to close its wrapper.
-fn user_message(question: &Question, answer: &str) -> String {
+/// The question, its reference and the student's answer, each in its data tag.
+pub(super) fn user_message(boundary: &Boundary, question: &Question, answer: &str) -> String {
+    let reference = format!(
+        "Answer: {}\nExplanation: {}",
+        question.answer.as_deref().unwrap_or_default(),
+        question.explanation
+    );
     format!(
-        "<question>\n{}\n</question>\n\n<reference>\nAnswer: {}\nExplanation: {}\n</reference>\n\n<student_answer>\n{}\n</student_answer>",
-        safe(&question.prompt),
-        safe(question.answer.as_deref().unwrap_or_default()),
-        safe(&question.explanation),
-        safe(answer)
+        "{}\n{}\n\n{}\n\n{}",
+        boundary.notice(),
+        boundary.block("question", &question.prompt),
+        boundary.block("reference", &reference),
+        boundary.block("student_answer", answer)
     )
 }
 
@@ -192,7 +196,8 @@ pub async fn check(engine: &Arc<Engine>, question: &Question, answer: &str) -> R
         request_id: &request_id,
         cancel: &cancel,
     };
-    match asker.ask(user_message(question, answer), parse).await {
+    let message = user_message(&Boundary::new(), question, answer);
+    match asker.ask(message, parse).await {
         Ok(checked) => Ok(checked),
         Err(concepts::extract::Stop::Failed(error)) => Err(Error::from(error)),
         // Nothing here cancels the request; only a stray `cancel_chat` could.

@@ -3,6 +3,7 @@
 use super::chats::{Mode, Role, Source, Turn};
 use super::notebook::{dedupe, MAX_PREFERENCE, MAX_PREFERENCES};
 use super::Notebook;
+use crate::ai::boundary::{invisible, safe, Boundary};
 use crate::ai::{Message, Role as AiRole};
 use crate::library::hybrid::Passage;
 use uuid::Uuid;
@@ -107,110 +108,84 @@ pub fn number(found: impl IntoIterator<Item = Found>) -> Vec<Cited> {
     cited
 }
 
-/// Every tag the app puts around data or reads from the model's answer; `student` covers
-/// `<student_answer>` and `<student_message>`, and `preference` also covers `<preferences>`.
-const TAGS: [&str; 9] = [
-    "context",
-    "goal",
-    "topic",
-    "passages",
-    "preference",
-    "progress",
-    "question",
-    "reference",
-    "student",
-];
+/// Whether a line reads like the header of a passage, `[2] (…`.
+fn like_a_header(line: &str) -> bool {
+    let line = line.trim_start_matches(|c: char| c.is_whitespace() || invisible(c));
+    let Some(number) = line.strip_prefix('[') else {
+        return false;
+    };
+    let after = number.trim_start_matches(|c: char| c.is_ascii_digit());
+    after.len() < number.len()
+        && after
+            .strip_prefix(']')
+            .is_some_and(|rest| rest.trim_start().starts_with('('))
+}
 
-/// Unicode control (`Cc`) and format (`Cf`) characters. They show nothing, so they must not
-/// hide a tag.
-fn invisible(c: char) -> bool {
-    c.is_control()
-        || matches!(
+/// One passage as the prompts list it. The title goes on one line, and a later line of the
+/// text that looks like a header gets a `| ` in front, so that only Amber numbers passages.
+fn passage_line(passage: &Cited) -> String {
+    let title = one_line(&passage.source.title);
+    let mut out = format!("[{}] ({title}) ", passage.source.n);
+    let breaks = |c| {
+        matches!(
             c,
-            '\u{ad}'
-                | '\u{600}'..='\u{605}'
-                | '\u{61c}'
-                | '\u{6dd}'
-                | '\u{70f}'
-                | '\u{890}'..='\u{891}'
-                | '\u{8e2}'
-                | '\u{180e}'
-                | '\u{200b}'..='\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2060}'..='\u{2064}'
-                | '\u{2066}'..='\u{206f}'
-                | '\u{feff}'
-                | '\u{fff9}'..='\u{fffb}'
-                | '\u{110bd}'
-                | '\u{110cd}'
-                | '\u{13430}'..='\u{1343f}'
-                | '\u{1bca0}'..='\u{1bca3}'
-                | '\u{1d173}'..='\u{1d17a}'
-                | '\u{e0001}'
-                | '\u{e0020}'..='\u{e007f}'
+            '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
         )
-}
-
-/// Whether the text after a `<` starts one of `TAGS`, in any case, past slashes, spaces and
-/// invisible characters.
-fn opens_tag(after: &str) -> bool {
-    let name = after
-        .chars()
-        .filter(|&c| !invisible(c))
-        .skip_while(|&c| c == '/' || c.is_whitespace())
-        .map(|c| c.to_ascii_lowercase());
-    TAGS.iter()
-        .any(|tag| name.clone().take(tag.len()).eq(tag.chars()))
-}
-
-/// Notebook text, passages and model-written text are data: a `<`, or its full-width or small
-/// form, that opens one of the app's tags becomes `&lt;`.
-pub(crate) fn safe(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for (at, c) in text.char_indices() {
-        if matches!(c, '<' | '\u{ff1c}' | '\u{fe64}') && opens_tag(&text[at + c.len_utf8()..]) {
-            out.push_str("&lt;");
-        } else {
-            out.push(c);
+    };
+    for (i, line) in passage.text.split_inclusive(breaks).enumerate() {
+        if i > 0 && like_a_header(line) {
+            out.push_str("| ");
         }
+        out.push_str(line);
     }
     out
 }
 
-/// One passage as the prompts list it. The title goes on one line, so that it cannot pass
-/// for another passage's header.
-pub(crate) fn passage_line(passage: &Cited) -> String {
-    let title = safe(&passage.source.title);
-    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    format!("[{}] ({title}) {}\n", passage.source.n, safe(&passage.text))
+/// The numbered passages in their data tag.
+pub(crate) fn passages_block(boundary: &Boundary, cited: &[Cited]) -> String {
+    let lines: Vec<String> = cited.iter().map(passage_line).collect();
+    boundary.block("passages", &lines.join("\n"))
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Today's date, the goal, the preferences, the progress block and the numbered passages,
 /// as the part of the last message that comes before the question.
-fn context(today: &str, notebook: &Notebook, cited: &[Cited], progress: &str) -> String {
+fn context(
+    boundary: &Boundary,
+    today: &str,
+    notebook: &Notebook,
+    cited: &[Cited],
+    progress: &str,
+) -> String {
+    // Each field stays on its line, so that it cannot write the next one.
+    let field = |text: &str| safe(&one_line(text));
     let mut out = format!("Today: {today}\n");
     out.push_str(&format!(
         "Goal: {}\n",
         match notebook.goal.trim() {
             "" => "not set".to_owned(),
-            goal => safe(goal),
+            goal => field(goal),
         }
     ));
     out.push_str(&format!(
         "Exam date: {}\n",
-        notebook.exam_date.as_deref().unwrap_or("not set")
+        field(notebook.exam_date.as_deref().unwrap_or("not set"))
     ));
     if notebook.preferences.is_empty() {
         out.push_str("Student preferences: none known yet\n");
     } else {
         out.push_str("Student preferences:\n");
         for preference in &notebook.preferences {
-            out.push_str(&format!("- {}\n", safe(preference)));
+            out.push_str(&format!("- {}\n", field(preference)));
         }
     }
     if !progress.is_empty() {
         out.push_str(&format!(
-            "\nThe student's memory of this notebook's concepts.\n<progress>\n{progress}\n</progress>\n"
+            "\nThe student's memory of this notebook's concepts.\n{}\n",
+            boundary.block("progress", progress)
         ));
     }
     if cited.is_empty() {
@@ -219,21 +194,21 @@ fn context(today: &str, notebook: &Notebook, cited: &[Cited], progress: &str) ->
         );
         return out;
     }
-    out.push_str("\nPassages for the student's message below only; cite them as [n], and only these, never a number from an earlier turn.\n<passages>\n");
-    for c in cited {
-        out.push_str(&passage_line(c));
-    }
-    out.push_str("</passages>");
+    out.push_str("\nPassages for the student's message below only; cite them as [n], and only these, never a number from an earlier turn.\n");
+    out.push_str(&passages_block(boundary, cited));
     out
 }
 
 /// The conversation: the last turns of the history, then one user message with the context in
 /// `<context>` and, right after it, the new message in `<student_message>`. Only the second
-/// is the student speaking. The history is cut to alternate from a student turn to an answer.
-/// Until the 12-turn window starts to shift, it is the same bytes from one turn to the next,
-/// which servers that cache the prompt prefix automatically (OpenAI-compatible, local) can use.
+/// is the student speaking. Both tags carry the code of `boundary`, new for each request, and
+/// only the last message has them. The history is cut to alternate from a student turn to an
+/// answer. Until the 12-turn window starts to shift, it is the same bytes from one turn to the
+/// next, which servers that cache the prompt prefix automatically (OpenAI-compatible, local)
+/// can use.
 /// The Anthropic adapter sends no `cache_control`, so nothing is cached there.
 pub fn messages(
+    boundary: &Boundary,
     today: &str,
     notebook: &Notebook,
     cited: &[Cited],
@@ -263,18 +238,14 @@ pub fn messages(
     while out.last().is_some_and(|m| m.role == AiRole::User) {
         out.pop();
     }
-    let context = context(today, notebook, cited, progress);
+    let context = context(boundary, today, notebook, cited, progress);
     out.push(say(
         AiRole::User,
         format!(
-            "<context>
-{context}
-</context>
-
-<student_message>
-{}
-</student_message>",
-            safe(message)
+            "{}\n\n{}\n\n{}",
+            boundary.notice(),
+            boundary.around("context", &format!("\n{context}\n")),
+            boundary.block("student_message", message)
         ),
     ));
     out
@@ -318,7 +289,7 @@ impl Preferences {
                     shown.push_str(OPEN);
                     shown.extend(self.pending.drain(..again));
                 } else if let Some(end) = end {
-                    let text = one_line(&self.pending[..end]);
+                    let text = preference(&self.pending[..end]);
                     if !text.is_empty() {
                         self.found.push(text);
                     }
@@ -359,11 +330,8 @@ impl Preferences {
     }
 }
 
-fn one_line(text: &str) -> String {
-    cut(
-        &text.split_whitespace().collect::<Vec<_>>().join(" "),
-        MAX_PREFERENCE,
-    )
+fn preference(text: &str) -> String {
+    cut(&one_line(text), MAX_PREFERENCE)
 }
 
 /// `existing` plus the new preferences that are not there yet, at most 20 in all.

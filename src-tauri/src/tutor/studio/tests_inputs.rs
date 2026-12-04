@@ -1,4 +1,5 @@
 use super::*;
+use crate::ai::boundary::testing::{assert_enclosed, boundary, hostile};
 
 #[test]
 fn broad_queries_share_the_byte_budget_and_keep_words_whole() {
@@ -56,16 +57,43 @@ fn raw_notebook_fields_are_single_line_and_bounded_in_the_prompt() {
         first_day: 0,
         last_day: 0,
     };
-    let prompt = message(&nb, "2026-12-02", None, &spec, &[]);
+    let prompt = message(&boundary(), &nb, "2026-12-02", None, &spec, &[]);
     for (tag, prefix) in [("goal", "бір екі "), ("preferences", "три четыре ")] {
         let line = prompt
             .lines()
-            .find_map(|line| line.strip_prefix(&format!("<{tag}>")))
+            .find_map(|line| line.strip_prefix(&format!("<{tag}-c0de1234>")))
             .unwrap();
-        let field = line.strip_suffix(&format!("</{tag}>")).unwrap();
+        let field = line.strip_suffix(&format!("</{tag}-c0de1234>")).unwrap();
         assert!(field.starts_with(prefix));
         assert!(field.len() <= 1200);
     }
+}
+
+#[test]
+fn hostile_text_in_every_field_stays_inside_the_tags_of_a_generation_request() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let mut nb = notebook::create(temp.path(), "Math").unwrap();
+    nb.goal = hostile();
+    nb.preferences = vec![hostile()];
+    let cited = prompt::number([Found {
+        document_id: Uuid::from_u128(1),
+        title: hostile(),
+        text: hostile(),
+        start_utf16: 0,
+        end_utf16: 1,
+        page: None,
+        page_end: None,
+    }]);
+    let spec = Spec {
+        kind: Kind::Quiz,
+        count: 2,
+        sources: 1,
+        first_day: 0,
+        last_day: 0,
+    };
+    let topic = hostile();
+    let prompt = message(&boundary(), &nb, "2026-12-02", Some(&topic), &spec, &cited);
+    assert_enclosed(&prompt, &["goal", "preferences", "topic", "passages"]);
 }
 
 #[tokio::test]

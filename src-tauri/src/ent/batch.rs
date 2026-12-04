@@ -8,7 +8,7 @@ use super::{
     verify::{self, Verdict},
     Reason,
 };
-use crate::ai::ResponseFormat;
+use crate::ai::{boundary::Boundary, ResponseFormat};
 use crate::concepts::{
     extract::{Model, Stop},
     ConceptError,
@@ -106,7 +106,7 @@ async fn verdict(
     title: &str,
     passages: &[&Passage],
 ) -> Result<Option<Verdict>, Stop> {
-    let message = verify::message(item, title, passages);
+    let message = verify::message(&Boundary::new(), item, title, passages);
     let parse = |answer: &str| verify::parse(item, answer);
     match askers
         .reader
@@ -149,6 +149,7 @@ pub(super) async fn run(
             })
             .collect();
         let message = draft::message(
+            &Boundary::new(),
             prepared.target.subject,
             prepared.terms.lang,
             &prepared.student,

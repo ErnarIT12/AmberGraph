@@ -10,7 +10,7 @@ use super::notebook::{self, vault_of};
 use super::progress;
 use super::prompt::{self, Preferences};
 use super::{calendar, Error, Notebook, NotebookPatch, Result, TutorError};
-use crate::ai::{self, ChatRequest, Engine, Message, StopReason};
+use crate::ai::{self, boundary::Boundary, ChatRequest, Engine, Message, StopReason};
 use crate::concepts::{self, Concept};
 use crate::library::{hybrid, Library};
 use crate::scheduler;
@@ -83,6 +83,7 @@ impl Prepared {
         let progress = progress_of(&i.vault, reviews, &i.active, &self.sources);
         if !progress.is_empty() {
             self.messages = prompt::messages(
+                &Boundary::new(),
                 &i.today,
                 &i.notebook,
                 &i.cited,
@@ -174,7 +175,15 @@ pub(super) fn prepare(
         prompt::cite(hybrid::retrieve(lib, &query, Some(&sources), LIMIT)?)
     };
     let today = calendar::today();
-    let messages = prompt::messages(&today, &notebook, &cited, &history, message, "");
+    let messages = prompt::messages(
+        &Boundary::new(),
+        &today,
+        &notebook,
+        &cited,
+        &history,
+        message,
+        "",
+    );
     Ok(Prepared {
         notebook: notebook_id,
         chat: chat_id.map(str::to_owned),
